@@ -6,12 +6,14 @@ THE PROCESS gets the open file as its input (no path), `python -I`, an empty
 environment, a neutral folder and a session of its own (a Ctrl-C at the worker's
 terminal does not reach it). It imports the parser and nothing of the settings, the
 database or the storage. Before it reads a byte it limits itself (`confine`): processor
-time, no core file, on Linux its address space, and it dies when its parent does. Then
-it says `ready`, reads, and writes one JSON answer.
+time, no core file, no byte written to any file, on Linux its address space, and it dies
+when its parent does. Then it says `ready`, reads, and writes one JSON answer.
 
-THE PARENT kills it (never asks) at the time limit and on cancel, and waits for it. It
-reads the answer up to a fixed size and checks it by a strict schema. Too long, broken,
-crashed or out of memory is `file_unreadable`. A process that did not start, or that
+THE PARENT kills its whole process group (it never asks) at the time limit and on
+cancel, and waits for it; what is left of its output is drained for a short time only.
+It reads the answer up to a fixed size and checks it by a strict schema and against what
+a reading of ours can give. Too long, broken, crashed or out of memory is
+`file_unreadable`. A process that did not start, or that
 somebody else stopped, says nothing about the file: `ReadingFault`, and the job tries
 again. One line is logged per run: the reason, the exit status and the time; never a
 word of the file or of the process's errors (they are thrown away)."""
@@ -42,6 +44,7 @@ from aibos_api.modules.sources.parsing import (
     DocumentKind,
     Page,
     ParsedDocument,
+    clean_text,
     parse_document,
 )
 
@@ -52,6 +55,8 @@ CPU_SECONDS: Final = 25  # a little over the parent's limit: for when no parent 
 MEMORY_BYTES: Final = 512 * 1024 * 1024
 # Far above the answer for the largest document we keep.
 ANSWER_BYTES: Final = 4 * 1024 * 1024
+# How long the output of a killed process is waited for.
+DRAIN_SECONDS: Final = 2.0
 _READY: Final = b"ready\n"
 _COMMAND: Final = (
     sys.executable,
@@ -196,6 +201,11 @@ class ReadingProcess:
         # What the tables hold at most (cleaning can lengthen a text a little).
         if max(len(document.pages), document.characters) > MAX_CHARACTERS:
             return "refused", Refusal.FILE_TOO_LONG
+        # Every page's text is a cleaned text, and only a page can be without text.
+        if document.pages_without_text > len(document.pages) or any(
+            page.text != clean_text(page.text) for page in document.pages
+        ):
+            return "bad_answer", Refusal.FILE_UNREADABLE
         return "read", document
 
 
@@ -212,15 +222,26 @@ async def _at_most(stream: asyncio.StreamReader, limit: int) -> bytes | None:
 
 
 async def _end(process: asyncio.subprocess.Process) -> None:
-    """Killed, not asked, and waited for."""
-    if process.returncode is None:
-        with contextlib.suppress(ProcessLookupError):
-            process.kill()
+    """Killed, not asked, with whatever it started (it has a process group of its own),
+    and waited for. What left that group can hold the output open or keep writing to
+    it: the drain ends by time and by size, and the pipe is then closed on it."""
+    # PermissionError: macOS answers it for a group whose processes have all ended.
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(process.pid, signal.SIGKILL)
     assert process.stdout is not None
-    # A pipe left unread would keep `wait` waiting.
-    while await process.stdout.read(65536):
-        pass
-    await process.wait()
+    try:
+        async with asyncio.timeout(DRAIN_SECONDS):
+            # A pipe left unread would keep `wait` waiting.
+            drained = 0
+            while piece := await process.stdout.read(65536):
+                drained += len(piece)
+                if drained > ANSWER_BYTES:
+                    raise TimeoutError
+            await process.wait()
+    except TimeoutError:
+        # No public way to close a subprocess's pipes.
+        process._transport.close()  # type: ignore[attr-defined]
+        await process.wait()
 
 
 # --- the process itself ---------------------------------------------------------------
@@ -236,6 +257,9 @@ def confine(
     _die_with(parent)
     _limit(resource.RLIMIT_CPU, cpu_seconds)
     _limit(resource.RLIMIT_CORE, 0)  # a crash must not write the file's text to disk
+    # Nor may anything else: no file can grow. Python ignores the signal, so a write
+    # fails. The answer goes to a pipe, which this does not limit.
+    _limit(resource.RLIMIT_FSIZE, 0)
     if sys.platform == "linux":  # macOS enforces none
         _limit(resource.RLIMIT_AS, memory_bytes)
     sys.stdout.buffer.write(_READY)

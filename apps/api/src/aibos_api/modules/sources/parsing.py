@@ -160,11 +160,12 @@ def clean_text(raw: str) -> str:
     """NFC, `\\n` line ends, no control, invisible, bidi or surrogate marks (the
     categories C*, bar tab and line feed), no trailing spaces, no blank-line runs. What
     a person cannot see cannot hide an instruction or break a quote."""
-    text = unicodedata.normalize("NFC", raw)
-    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\x0c", "\n")
+    text = raw.replace("\r\n", "\n").replace("\r", "\n").replace("\x0c", "\n")
     text = "".join(
         c for c in text if c in "\n\t" or not unicodedata.category(c).startswith("C")
     )
+    # Composed after the marks are out, so cleaning a cleaned text changes nothing.
+    text = unicodedata.normalize("NFC", text)
     text = _TRAILING_SPACE.sub("\n", text)
     return _BLANK_LINES.sub("\n\n", text).strip()
 

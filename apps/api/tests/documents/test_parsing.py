@@ -23,6 +23,7 @@ from aibos_api.modules.sources.parsing import (
     DocumentKind,
     ParsedDocument,
     clean_file_name,
+    clean_text,
     parse_document,
     reorder_line,
 )
@@ -321,3 +322,11 @@ def test_a_long_file_name_keeps_its_extension_within_the_limit() -> None:
     assert len(cleaned) == MAX_NAME_CHARACTERS
     assert cleaned.endswith(".pdf")
     assert clean_file_name("x" * 500) == "x" * MAX_NAME_CHARACTERS
+
+
+def test_cleaning_a_cleaned_text_changes_nothing() -> None:
+    """The parent of the reading process holds its answer to this (T378 review S8): a
+    mark that is taken out can leave two characters that compose."""
+    once = clean_text("cafe\u200b\u0301")
+    assert once == "caf\u00e9"
+    assert clean_text(once) == once

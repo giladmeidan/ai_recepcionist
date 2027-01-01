@@ -8,10 +8,12 @@ rolled back and what the side transactions committed stays, which is what a kill
 process leaves. The job then runs again, as the queue's sweep has it."""
 
 import asyncio
+import fcntl
 import hashlib
 import importlib.util
 import json
 import logging
+import os
 import sys
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
@@ -277,6 +279,24 @@ async def test_an_empty_page_of_a_pdf_is_counted_and_keeps_the_numbers(
         (1, 1),
         (2, 3),
     ]
+
+
+async def test_the_reading_process_gets_the_file_to_read_only(
+    salon: Salon, storage: Storage
+) -> None:
+    """Review S9."""
+    got: list[tuple[int, int]] = []
+
+    class Looks(ReadingProcess):
+        async def read(self, file: Any) -> ParsedDocument:
+            flags = fcntl.fcntl(file.fileno(), fcntl.F_GETFL)
+            got.append((flags & os.O_ACCMODE, os.fstat(file.fileno()).st_nlink))
+            return await super().read(file)
+
+    upload = add_upload(salon, storage)
+    await upload.arun(parser=Looks())
+    assert upload.status() == "done|" and upload.pages() == [(1, 1, PAGE_1)]
+    assert got == [(os.O_RDONLY, 0)]  # and it has no name
 
 
 # --- criterion 3: refused by the worker, whatever got past the screen and the API -----

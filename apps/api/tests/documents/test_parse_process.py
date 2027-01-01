@@ -70,21 +70,26 @@ def stand_in(body: str) -> tuple[str, ...]:
     return (sys.executable, "-I", "-c", script)
 
 
-def says_its_pid(path: Path, then: str = "time.sleep(600)") -> tuple[str, ...]:
+def says_its_pid(path: Path) -> tuple[str, ...]:
+    """A confined process may write no file: it tells its process id as a link's
+    target."""
     return stand_in(f"""
-        with open({str(path)!r} + ".new", "w") as out:
-            out.write(str(os.getpid()))
-        os.replace({str(path)!r} + ".new", {str(path)!r})
-        {then}
+        os.symlink(str(os.getpid()), {str(path)!r})
+        time.sleep(600)
         """)
 
 
-def answers(text: str) -> str:
+def pid_of(path: Path) -> int:
+    return int(os.readlink(path))
+
+
+def answers(text: str, without_text: int = 0) -> str:
     """The body of a stand-in that answers one page holding `text` (an expression)."""
     return f"""
         import json
         page = {{"number": 1, "text": {text}}}
-        document = {{"kind": "txt", "pages": [page], "pages_without_text": 0}}
+        document = {{"kind": "txt", "pages": [page]}}
+        document["pages_without_text"] = {without_text}
         sys.stdout.write(json.dumps({{"document": document}}))
         """
 
@@ -131,10 +136,10 @@ def wait_for(condition: Callable[[], bool], seconds: float = 20.0) -> None:
 
 async def pid_from(path: Path) -> int:
     deadline = time.monotonic() + 20
-    while not path.exists():
+    while not path.is_symlink():
         assert time.monotonic() < deadline, "the process never started"
         await asyncio.sleep(0.02)
-    return int(path.read_text())
+    return pid_of(path)
 
 
 # --- criterion 5: the same pages or code as `parse_document` gives --------------------
@@ -202,7 +207,7 @@ async def test_a_reading_that_never_ends_is_killed_and_waited_for(
 ) -> None:
     pid_file = tmp_path / "pid"
     assert await refusal(says_its_pid(pid_file), seconds=2) is Refusal.FILE_UNREADABLE
-    pid = int(pid_file.read_text())
+    pid = pid_of(pid_file)
     # Not even a zombie: it was waited for.
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
@@ -234,8 +239,8 @@ def test_it_does_not_outlive_a_worker_that_was_killed(tmp_path: Path) -> None:
     parent = subprocess.Popen([sys.executable, "-I", "-c", worker])
     pid = None
     try:
-        wait_for(pid_file.exists)
-        pid = int(pid_file.read_text())
+        wait_for(pid_file.is_symlink)
+        pid = pid_of(pid_file)
         assert not gone(pid)
         parent.send_signal(signal.SIGKILL)
         parent.wait(timeout=20)
@@ -274,6 +279,65 @@ async def test_processor_time_is_limited_from_inside() -> None:
     assert time.monotonic() - started < 30
 
 
+# --- review S7: what a reading started ------------------------------------------------
+
+_SLEEPS = "import time; time.sleep(600)"
+_FLOODS = "import os\nwhile True: os.write(1, b'x' * 65536)"
+
+
+@pytest.mark.parametrize(
+    ("does", "left_the_group"),
+    [(_SLEEPS, False), (_SLEEPS, True), (_FLOODS, True)],
+    ids=["holds the output", "holds it from elsewhere", "floods it from elsewhere"],
+)
+async def test_what_a_reading_started_is_killed_or_not_waited_for(
+    tmp_path: Path, does: str, left_the_group: bool
+) -> None:
+    pid_file = tmp_path / "pid"
+    command = stand_in(f"""
+        import subprocess
+        other = subprocess.Popen(
+            [sys.executable, "-c", {does!r}], start_new_session={left_the_group}
+        )
+        os.symlink(str(other.pid), {str(pid_file)!r})
+        os._exit(0)
+        """)
+    started = time.monotonic()
+    try:
+        async with asyncio.timeout(40):
+            assert await refusal(command, seconds=8) is Refusal.FILE_UNREADABLE
+        assert time.monotonic() - started < 8 + 6
+        if not left_the_group:
+            wait_for(lambda: gone(pid_of(pid_file)))
+    finally:
+        if pid_file.is_symlink() and not gone(pid_of(pid_file)):
+            os.kill(pid_of(pid_file), signal.SIGKILL)
+
+
+# --- review S9: the process writes no file --------------------------------------------
+
+
+async def test_the_process_cannot_write_to_a_file_not_even_its_input(
+    tmp_path: Path,
+) -> None:
+    target = str(tmp_path / "written")
+    tries = f"""
+        said = []
+        for attempt in (
+            lambda: os.write(os.open({target!r}, os.O_WRONLY | os.O_CREAT), b"text"),
+            lambda: os.pwrite(0, b"more", 100),
+        ):
+            try:
+                attempt()
+                said.append("written")
+            except OSError:
+                said.append("refused")
+        """
+    body = textwrap.dedent(tries) + textwrap.dedent(answers("' '.join(said)"))
+    assert (await read(stand_in(body))).pages[0].text == "refused refused"
+    assert Path(target).read_bytes() == b""
+
+
 # --- a broken answer is the file's; a process that did not start is ours --------------
 
 
@@ -299,6 +363,22 @@ async def test_processor_time_is_limited_from_inside() -> None:
     ],
 )
 async def test_a_broken_reading_is_unreadable(body: str) -> None:
+    assert await refusal(stand_in(body)) is Refusal.FILE_UNREADABLE
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        answers("'read '"),
+        answers("'re\\u200bad'"),
+        answers("'one\\r\\ntwo'"),
+        answers("'e\\u0301'"),
+        answers("'read'", without_text=2),
+    ],
+    ids=["a space left", "a hidden mark", "a return", "not composed", "more pages"],
+)
+async def test_an_answer_no_reading_of_ours_would_give_is_unreadable(body: str) -> None:
+    """Review S8: the parent takes nothing on the child's word."""
     assert await refusal(stand_in(body)) is Refusal.FILE_UNREADABLE
 
 

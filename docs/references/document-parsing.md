@@ -80,7 +80,13 @@ would mean re-testing both against pdfminer's own errors for no gain.
 
 ## The reading process (T378, `parse_process.py`)
 - A thread cannot be killed, so each file is read by a child process: `python -I`, an empty environment, a neutral
-  folder, its own session, the open file as its input. It is killed at 20 s and waited for.
+  folder, its own session, the file as its input, open to read only. At 20 s its process group is killed and it is
+  waited for; what is left of its output is drained for 2 s at most.
+- The parent takes nothing on the child's word: a strict schema, every page's text a cleaned text (`clean_text`), and no
+  more pages without text than pages.
+- `RLIMIT_FSIZE` 0: no file can grow (a write fails, because CPython ignores `SIGXFSZ`); pipes are not limited. macOS
+  documents the same limit ([Apple's setrlimit(2)](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/setrlimit.2.html),
+  the BSD page as published for iOS); not run on a Mac.
 - The child limits itself before it reads: processor time 25 s, no core file, and on Linux `RLIMIT_AS` 512 MB
   ([setrlimit(2)](https://man7.org/linux/man-pages/man2/setrlimit.2.html)). macOS enforces no address-space limit.
   285 MB was the most an ordinary file needed.

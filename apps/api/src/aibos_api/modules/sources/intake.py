@@ -17,9 +17,11 @@ file is data, never instructions; nothing of it, its name or its path is logged.
 import asyncio
 import hashlib
 import logging
+import os
 import tempfile
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import BinaryIO, Final
 
 from sqlalchemy import text
@@ -94,17 +96,31 @@ async def take_in(
     """Store the pages of the file at `path`. False when the source is no longer in
     flight (there is nothing left to do). Raises `DocumentRefused`, `DuplicateUpload`,
     `StorageMissing`, `StorageUnavailable` or `ReadingFault`."""
-    # No name on the disk: nothing is left behind, however this process ends.
-    with tempfile.TemporaryFile() as file:
+    with _unnamed_file() as (file, read_only):
         size, sha256 = await _copy(storage, path, file)
         stored = await _claim(context, source_id, sha256)
         if stored is None:
             return False
         if stored:
             return True
-        file.seek(0)
-        document = await parser.read(file)
+        file.flush()
+        document = await parser.read(read_only)
     return await _store(context, source_id, size, document)
+
+
+@contextmanager
+def _unnamed_file() -> Iterator[tuple[BinaryIO, BinaryIO]]:
+    """An empty file, open twice: to write here, and to read only, for the reading
+    process. It loses its name before a byte is written to it: nothing is left behind,
+    however this process ends."""
+    descriptor, name = tempfile.mkstemp()
+    with os.fdopen(descriptor, "w+b") as file:
+        try:
+            read_only = open(name, "rb")  # noqa: SIM115 - closed below
+        finally:
+            os.unlink(name)
+        with read_only:
+            yield file, read_only
 
 
 def _refuse_size(size: int) -> None:
