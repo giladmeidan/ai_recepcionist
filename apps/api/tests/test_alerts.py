@@ -1,4 +1,4 @@
-"""Alerts to the operator (T381, ADR-050): the fixed log line, the mail and its
+"""Alerts to the operator (T381, ADR-051): the fixed log line, the mail and its
 settings. The mail server is a small sink of this file; nothing leaves the machine."""
 
 import asyncio

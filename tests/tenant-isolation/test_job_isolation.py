@@ -157,7 +157,7 @@ JOB_HOLDS: dict[str, set[str]] = {
     "public.diary_time_off": {"SELECT"},
     "public.diary_appointments": {"SELECT", "INSERT", "UPDATE"},
 }
-# T381 (the owner's yes of 2027-01-01; ADR-050): what a refused send found out, the two
+# T381 (the owner's yes of 2027-01-01; ADR-051): what a refused send found out, the two
 # "last check" columns and `updated_at` of the job's own business's connection.
 JOB_HOLDS["public.channel_connections"] |= {"UPDATE"}
 # What T381's migration added, by table.

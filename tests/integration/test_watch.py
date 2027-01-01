@@ -1,4 +1,4 @@
-"""The watch's database side (T381, ADR-050): who may call its functions, what counts
+"""The watch's database side (T381, ADR-051): who may call its functions, what counts
 as a message left waiting, how often one is picked up, one open incident however many
 watch, and the job role's two "last check" columns. On a throwaway database with every
 migration; rows are aged, nothing waits."""

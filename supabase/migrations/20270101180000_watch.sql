@@ -1,4 +1,4 @@
--- T381 (ADR-050): the watch. Somebody is told when the receptionist stops working, and a
+-- T381 (ADR-051): the watch. Somebody is told when the receptionist stops working, and a
 -- customer's message that was left behind gets its job again. Additive: three tables in
 -- `private`, bounded definer functions, one index on the queue's events. No column, row or
 -- grant of an existing table changes here (the job role's two "last check" columns are in
@@ -648,9 +648,9 @@ grant execute on function private.watch_mail_done(
 grant execute on function private.service_health(pg_catalog.int4) to aibos_api;
 
 comment on table private.watch_beats is
-  'Each worker lane''s last sign of life (T381, ADR-050).';
+  'Each worker lane''s last sign of life (T381, ADR-051).';
 comment on table private.watch_incidents is
-  'One row per fault the watch saw (T381, ADR-050): kind, connection and business ids, a count and times. No name, phone, text or key.';
+  'One row per fault the watch saw (T381, ADR-051): kind, connection and business ids, a count and times. No name, phone, text or key.';
 comment on table private.watch_pickups is
   'How often a contact''s waiting message got its job again (T381): ids and a count.';
 comment on function private.service_health(pg_catalog.int4) is

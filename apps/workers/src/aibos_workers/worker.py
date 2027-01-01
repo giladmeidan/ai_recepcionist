@@ -39,7 +39,7 @@ then exits 130; a second SIGTERM kills the process at once and can leave the run
 job `doing` (docs/runbooks/job-queue.md section 4).
 
 Every serving process, whatever its lane, also keeps the watch (`watch.py`, T381,
-ADR-050; `docs/runbooks/alerts.md`): a look every `WATCH_INTERVAL_SECONDS` and a loop
+ADR-051; `docs/runbooks/alerts.md`): a look every `WATCH_INTERVAL_SECONDS` and a loop
 that sends the owed alert mails, each on the watch's own few connections.
 """
 

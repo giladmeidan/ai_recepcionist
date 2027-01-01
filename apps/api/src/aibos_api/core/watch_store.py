@@ -1,4 +1,4 @@
-"""The watch's database side (T381, ADR-050): one function per bounded definer function
+"""The watch's database side (T381, ADR-051): one function per bounded definer function
 of `..._watch.sql`, on a session the caller opened on the worker's login. No table is
 read or written here: the login holds no right on any of them."""
 

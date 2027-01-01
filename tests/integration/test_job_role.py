@@ -1401,7 +1401,7 @@ T353_COLUMNS: dict[tuple[str, str], list[str]] = {
 }
 
 
-# T381 (the owner's yes of 2027-01-01; ADR-050): what a refused send found out about its
+# T381 (the owner's yes of 2027-01-01; ADR-051): what a refused send found out about its
 # own business's connection.
 T381_COLUMNS: dict[tuple[str, str], list[str]] = {
     ("channel_connections", "UPDATE"): [

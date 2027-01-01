@@ -2,7 +2,7 @@
 use `/v1/...`.
 
 `/health` says the process answers and reaches the database. `/health/service` (T381,
-ADR-050) is for an outside monitor and says whether the receptionist is working: 200, or
+ADR-051) is for an outside monitor and says whether the receptionist is working: 200, or
 503 with the names of the parts that are not, and nothing else. It is absent (404)
 unless `HEALTH_SERVICE_KEY` is set and given in `X-Health-Key`, and its answer is kept
 for `HEALTH_SERVICE_CACHE_SECONDS`, so asking it cannot load the database."""

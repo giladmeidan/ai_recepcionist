@@ -11,7 +11,7 @@ lane: project thread
 branch: task/T381-no-silent-failures
 pr:
 done:
-waits: T353 (#228) merges first
+waits: the Mac (migration, mailbox, merge), after the reviews
 spend:
 ---
 # T381: Somebody is told when the receptionist stops working

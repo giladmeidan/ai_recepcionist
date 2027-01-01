@@ -1,4 +1,4 @@
-"""The watch (T381, ADR-050): every serving worker process looks, once a tick, whether
+"""The watch (T381, ADR-051): every serving worker process looks, once a tick, whether
 the receptionist is still answering, tells the operator when it is not, and gives a
 waiting message its job again.
 

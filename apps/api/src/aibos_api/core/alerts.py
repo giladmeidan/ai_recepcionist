@@ -1,4 +1,4 @@
-"""Telling the operator that something stopped working (T381, ADR-050).
+"""Telling the operator that something stopped working (T381, ADR-051).
 
 An alert is a kind, since when, and a count: never a name, a phone number, a message's
 text, an id in the mail, or a key. Every alert is a log line at ERROR with a fixed name,

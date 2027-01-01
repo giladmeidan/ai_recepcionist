@@ -422,7 +422,7 @@ class Settings(BaseSettings):
     # T303: a fake Google in the API process for the e2e test. On with anything but an
     # explicit `APP_ENV=local` and the settings do not load (as CALENDAR_DEMO).
     google_calendar_fake: bool = False
-    # --- T381 (ADR-050): alerts to the operator, the watch and the health address ---
+    # --- T381 (ADR-051): alerts to the operator, the watch and the health address ---
     # The mail server. An empty host: mail is off and an alert is the log line only. The
     # password is a secret of the server's `.env`, never printed.
     alert_smtp_host: str = ""

@@ -1,4 +1,4 @@
--- T381 (the owner's yes of 2027-01-01; ADR-050): the worker may mark its own business's
+-- T381 (the owner's yes of 2027-01-01; ADR-051): the worker may mark its own business's
 -- connection as refused. When Meta refuses the token on a send, the worker makes the same
 -- free read as "בדיקת חיבור" and writes what it said, so the card says so with no press
 -- (`integrations` has had the same right since T303).

@@ -797,7 +797,7 @@ COLLECT_SIG = "private.billing_collect_due(integer)"
 # with claims to reconcile or sweep, executable by the worker's login only. Expected
 # where `job["claims_sweep"]` (the migration is applied); allowed nowhere else.
 CLAIMS_DUE_SIG = "private.calendar_claims_due(integer, integer, integer)"
-# T381 (ADR-050): the watch. Across businesses, so definer functions: the worker's login
+# T381 (ADR-051): the watch. Across businesses, so definer functions: the worker's login
 # alone, except the health one (the API's login alone) and the definition of a waiting
 # message, which no role but the owner calls. Expected where `job["watch"]`.
 WATCH_SIGS: dict[str, str | tuple[str, ...]] = {
