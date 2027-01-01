@@ -58,10 +58,18 @@ function Blockers({ codes }: { codes: string[] }) {
   );
 }
 
-function Refusal({ state, businessId }: { state: StartState; businessId: string }) {
+function Refusal({
+  state,
+  businessId,
+  nobodyAtAll,
+}: {
+  state: StartState;
+  businessId: string;
+  nobodyAtAll: boolean;
+}) {
   const t = useTranslations("Simulation");
   const locale = useLocale();
-  const why = useWhyNotShort();
+  const why = useWhyNotShort(nobodyAtAll);
   if (state.status === "refused") {
     // The short test run again from its results: why it may not (T369).
     const short = state.code === "simulation_not_ready" ? whyOfRefusal(state.blockers) : null;
@@ -182,6 +190,17 @@ export function SimulationScreen(props: SimulationScreenProps) {
   const shortCard = shortToShow(overview, ended !== null && run?.scope === "full");
   const card = shortCard?.why_not === "no_full_pass" && run === null ? null : shortCard;
   const wasShort = run?.scope === "short";
+  // T387: nobody works at any open time. Said once: by the short test's card when that is its own reason.
+  const nobodyNotice = overview.nobody_works && card?.why_not !== "nobody_works_then";
+  // Review E2: a full run that asked by the diary's hours (`-team-` in its name) and failed to book, while there are notes
+  // about the team, which she answers by.
+  const notesDisagree =
+    overview.team_notes &&
+    !overview.nobody_works &&
+    run?.state === "finished" &&
+    !stale &&
+    run.generator_version.includes("-team-") &&
+    detail?.scenarios.some((item) => item.key === "booking_free" && item.state === "failed");
   // With no result for this draft, the next step is to run, not to publish. A run that could not be read is not
   // "never run", and whoever cannot run has no other step to be offered.
   const runFirst = canRun && (stale || (run === null && !detailError));
@@ -276,7 +295,7 @@ export function SimulationScreen(props: SimulationScreenProps) {
         </p>
       )}
       {!canRun && <p className="text-sm text-muted-foreground">{t("viewerOnly")}</p>}
-      <Refusal state={state} businessId={businessId} />
+      <Refusal state={state} businessId={businessId} nobodyAtAll={overview.nobody_works} />
       {!ready && (
         <Alert tone="warning" title={t("notReady.title")}>
           {t("notReady.text")}
@@ -306,15 +325,20 @@ export function SimulationScreen(props: SimulationScreenProps) {
       )}
 
       {/* T387: by the diary, no booking the full test asks for can rightly be made. It runs and counts as ever. */}
-      {overview.nobody_works && (
-        <Alert tone="warning" title={t("nobodyWorks.title")}>
+      {nobodyNotice && (
+        <Alert
+          tone="warning"
+          title={t("nobodyWorks.title")}
+          actions={
+            <a
+              href={getPathname({ href: staffPath(businessId), locale })}
+              className={buttonVariants({ variant: "secondary", size: "sm" })}
+            >
+              {t("short.toStaff")}
+            </a>
+          }
+        >
           {t("nobodyWorks.text")}
-          <a
-            href={getPathname({ href: staffPath(businessId), locale })}
-            className={buttonVariants({ variant: "secondary", size: "sm", className: "mt-2" })}
-          >
-            {t("short.toStaff")}
-          </a>
         </Alert>
       )}
 
@@ -325,6 +349,7 @@ export function SimulationScreen(props: SimulationScreenProps) {
           canRun={canRun}
           going={going}
           onStarted={() => setShortStarted(true)}
+          nobodyAtAll={overview.nobody_works}
         />
       )}
       {wasShort && (
@@ -332,11 +357,21 @@ export function SimulationScreen(props: SimulationScreenProps) {
           {t("short.wasText")}
           {run?.state === "finished" && run.failed > 0 && !stale && short?.team_note != null && (
             <p data-team-note className="mt-1">
-              {t("short.teamNote.after")}
+              {t(
+                short.team_note === "diary"
+                  ? "short.teamNote.after"
+                  : "short.teamNote.afterOpeningHours",
+              )}
             </p>
           )}
           {/* The offer above says it already. */}
           {!(card !== null && card.why_not == null) && <NotTested done />}
+        </Alert>
+      )}
+
+      {notesDisagree && (
+        <Alert tone="info">
+          <p data-notes-disagree>{t("notesDisagree")}</p>
         </Alert>
       )}
 

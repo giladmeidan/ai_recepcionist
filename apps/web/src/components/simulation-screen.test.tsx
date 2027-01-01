@@ -684,6 +684,91 @@ describe.each(["he", "en"] as const)("the short test of a small change in %s (T3
     expect(ran(false)).not.toContain("/diary/staff");
   });
 
+  const toStaff = (out: string) => out.split("/diary/staff").length - 1;
+
+  it("says it once, and promises no time, when nobody works at any time (review U1)", () => {
+    const card = offer({ why_not: "nobody_works_then", scenarios: [] });
+    const shown = (nobody_works: boolean) =>
+      draw(locale, props({ overview: overview({ nobody_works, short: card, latest: run() }) }));
+    const all = shown(true);
+    expect(cardOf(all)).toContain(esc(m.short.nobodyAtAll));
+    expect(all).not.toContain(esc(m.short.why.nobody_works_then));
+    expect(all).not.toContain(esc(m.nobodyWorks.text));
+    expect(toStaff(all)).toBe(1);
+    // Nobody at the new hours only: the full test does find a time, and the card says so.
+    const newHours = shown(false);
+    expect(cardOf(newHours)).toContain(esc(m.short.why.nobody_works_then));
+    expect(newHours).not.toContain(esc(m.short.nobodyAtAll));
+    // Another reason on the card: its own sentence, and the notice beside it.
+    const other = draw(
+      locale,
+      props({
+        overview: overview({
+          nobody_works: true,
+          short: offer({ why_not: "too_many_changes", scenarios: [] }),
+          latest: run(),
+        }),
+      }),
+    );
+    expect(other).toContain(esc(m.nobodyWorks.text));
+    expect(toStaff(other)).toBe(1);
+    // A start that was refused says the same as the card.
+    const refused = draw(
+      locale,
+      props({ overview: overview({ nobody_works: true, short: card, latest: run() }) }),
+      { status: "refused", code: "simulation_not_ready", blockers: ["nobody_works_then"] },
+    );
+    expect(refused).not.toContain(esc(m.short.why.nobody_works_then));
+  });
+
+  it("puts the team's button where an alert's actions go (review U2)", () => {
+    const out = draw(locale, props({ overview: overview({ nobody_works: true }) }));
+    const after = out.split(esc(m.nobodyWorks.text))[1]!;
+    expect(after).toMatch(/^<\/div><\/div><div[^>]*><a [^>]*diary\/staff/);
+  });
+
+  it("after a failed short test advises by where the time came from (review E1)", () => {
+    const google = draw(locale, afterShort({ team_note: "opening_hours" }));
+    expect(google).toContain(esc(m.short.teamNote.afterOpeningHours));
+    expect(google).not.toContain(esc(m.short.teamNote.after));
+    const diary = draw(locale, afterShort({ team_note: "diary" }));
+    expect(diary).not.toContain(esc(m.short.teamNote.afterOpeningHours));
+  });
+
+  it("says the notes and the diary may disagree after a failed booking of a full run (review E2)", () => {
+    const TEAM = { generator_version: "scenarios-v2-team-30a000" };
+    const booked = (
+      runOver: Record<string, unknown> = {},
+      state = "failed",
+      over: Record<string, unknown> = {},
+    ) => {
+      const full = { ...TEAM, ...runOver };
+      const booking = { ...status(0, state), key: "booking_free", title: "booking_free" };
+      return draw(
+        locale,
+        props({
+          overview: overview({
+            team_notes: true,
+            latest_on_draft: run(full),
+            latest: run(full),
+            ...over,
+          }),
+          run: { run: run(full), scenarios: [booking] } as unknown as RunDetail,
+        }),
+      ).includes(esc(m.notesDisagree));
+    };
+    expect(booked()).toBe(true);
+    expect(booked({}, "passed")).toBe(false);
+    expect(booked({}, "failed", { team_notes: false })).toBe(false);
+    expect(booked({}, "failed", { nobody_works: true })).toBe(false); // that notice says why
+    expect(booked({ generator_version: "scenarios-v2" })).toBe(false); // not by the diary
+    expect(booked({ generator_version: "scenarios-v2-short-v4-30a000", scope: "short" })).toBe(
+      false,
+    );
+    expect(booked({ state: "running" })).toBe(false);
+    expect(booked({ matches_draft: false })).toBe(false);
+  });
+
   it("a result links to the detail it is about", () => {
     const out = draw(locale, finishedWithFailure());
     const prefix = locale === "he" ? "" : "/en";

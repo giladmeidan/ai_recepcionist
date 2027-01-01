@@ -100,6 +100,7 @@ export function PublishScreen({
           short={short}
           canRun={simulation.can_run}
           going={running}
+          nobodyAtAll={simulation.nobody_works}
         />
       )}
       {!nothing && (
