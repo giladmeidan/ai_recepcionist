@@ -71,7 +71,13 @@ screen; revisit with messages outside the app (T407) or if the reads cost too mu
 - **Her full WhatsApp number** is in no list, search or chat response, for any role. An owner or an administrator opens
   it with `POST .../conversations/{chat}/phone`, and each opening writes `contact.phone_viewed` (ids only) in the same
   transaction (T367-1).
+- **The exception is our own diary** (T349, not changed here): `GET .../appointments` gives every member, a viewer
+  included, each appointment's full `phone`, which for a WhatsApp booking is her number, and nothing records it. Open for
+  the owner to decide (`tasks/BEFORE_PILOT.md`, "Who may read chats").
 - **A number she left** in a message or a lead goes whole to an owner or an administrator, as `phone_last4` only to
   others. One that IS her WhatsApp number (what the tools store on WhatsApp) is sent whole to nobody: the phone route
-  opens it, so that no opening goes unrecorded.
+  opens it, so that the chat never holds it.
+- **The record is of openings, not of everything a manager can learn.** A digit search is not recorded, and by many
+  searches (one digit added at a time) an owner or an administrator can work out a customer's whole number with no
+  `contact.phone_viewed` event. Neither the search nor the phone route has a per-user limit yet (BEFORE_PILOT).
 - Free text (a chat line, a message's words, a handoff's summary, a name) is read as written, by every member.
