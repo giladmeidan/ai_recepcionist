@@ -186,6 +186,9 @@ export function WhatsappCard({
   const state: State = card === null ? (configured ? "not_connected" : "not_set_up") : card.status;
   const when = (iso: string) =>
     format.dateTime(new Date(iso), { dateStyle: "medium", timeStyle: "short", timeZone });
+  // Under "איפה הלקוחות כותבים" the card is one level down.
+  const Title = wide ? "h3" : "h2";
+  const Sub = wide ? "h4" : "h3";
   const busy = connecting || checking || disconnecting;
   // She answers only on a connected number that this machine can reach.
   const available = state === "connected" && configured;
@@ -235,9 +238,9 @@ export function WhatsappCard({
           className="shrink-0"
         />
         <div className="flex min-w-0 flex-1 flex-col">
-          <h2 ref={heading} tabIndex={-1} className="text-h3 text-foreground">
+          <Title ref={heading} tabIndex={-1} className="text-h3 text-foreground">
             {t("name")}
-          </h2>
+          </Title>
           {card !== null && (
             // The name Meta shows for the number, then the number; the number reads left to right inside the page.
             // On two lines (no separator to be left dangling when they do not fit one).
@@ -269,9 +272,9 @@ export function WhatsappCard({
         data-capabilities={available ? "now" : "later"}
       >
         <div className="flex flex-col gap-2">
-          <h3 className="text-sm font-medium text-foreground">
+          <Sub className="text-sm font-medium text-foreground">
             {t(available ? "canTitle" : "canTitleLater")}
-          </h3>
+          </Sub>
           <ul className="flex flex-col gap-1.5 text-sm">
             {CAPABILITIES.map((capability) => (
               <li
@@ -293,10 +296,10 @@ export function WhatsappCard({
           </ul>
         </div>
         <div className="flex flex-col gap-2">
-          <h3 className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">
+          <Sub className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">
             {t("cannotTitle")}
             <Badge tone="neutral">{t("notSupported")}</Badge>
-          </h3>
+          </Sub>
           <ul className="flex flex-col gap-1.5 text-sm text-muted-foreground">
             {LIMITS.map((limit) => (
               <li key={limit} className="flex items-start gap-2">
@@ -462,8 +465,9 @@ export function WhatsappCard({
 }
 
 // The card's own error: the WhatsApp read failed, the calendar's card is still there.
-export function WhatsappLoadError() {
+export function WhatsappLoadError({ wide = false }: { wide?: boolean }) {
   const t = useTranslations("Integrations.whatsapp");
+  const Title = wide ? "h3" : "h2";
   return (
     <Card className="flex flex-col gap-2" data-whatsapp-state="error">
       <div className="flex items-center gap-3">
@@ -477,7 +481,7 @@ export function WhatsappLoadError() {
           aria-hidden="true"
           className="shrink-0"
         />
-        <h2 className="text-h3 text-foreground">{t("name")}</h2>
+        <Title className="text-h3 text-foreground">{t("name")}</Title>
       </div>
       <Alert tone="warning" title={t("loadError.title")}>
         <p>{t("loadError.text")}</p>

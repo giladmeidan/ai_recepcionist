@@ -111,9 +111,15 @@ export function ActionResult({ said }: { said: CalendarActionState }) {
 
 // The strip at the top of a card of the choice: whether the appointments are booked here. Google may be the one chosen
 // and still not work (`waiting`): then it is a warning, because she books nowhere.
-export function UseBand({ use, waiting = false }: { use: "here" | "other"; waiting?: boolean }) {
+export function UseBand({
+  use,
+  waiting = null,
+}: {
+  use: "here" | "other";
+  waiting?: "waiting" | "unreachable" | null;
+}) {
   const t = useTranslations("Diary.mode.use");
-  const tone = use === "other" ? "other" : waiting ? "waiting" : "here";
+  const tone = use === "other" ? "other" : (waiting ?? "here");
   return (
     <p
       className={cn(
@@ -121,6 +127,7 @@ export function UseBand({ use, waiting = false }: { use: "here" | "other"; waiti
         {
           here: "bg-accent text-accent-foreground",
           waiting: "bg-warning-soft text-warning",
+          unreachable: "bg-warning-soft text-warning",
           other: "bg-secondary text-muted-foreground",
         }[tone],
       )}
@@ -149,8 +156,9 @@ export function CalendarCard({
   configured: boolean;
   card: CalendarCardView | null;
   notice: Notice | null;
-  // Beside our own diary (T390): "here", appointments are booked in Google; "other", in our diary. Null: no choice shown.
-  use?: "here" | "other" | null;
+  // Beside our own diary (T390): "here", appointments are booked in Google; "other", in our diary;
+  // "unknown", it could not be read. Null: no choice is shown.
+  use?: "here" | "other" | "unknown" | null;
   // The button that moves the bookings back to Google.
   switcher?: React.ReactNode;
 }) {
@@ -201,12 +209,13 @@ export function CalendarCard({
   const when = (iso: string) =>
     format.dateTime(new Date(iso), { dateStyle: "medium", timeStyle: "short", timeZone });
   // Under "היומן לתורים" the card is one level down.
+  const band = use === "here" || use === "other" ? use : null;
   const Title = use === null ? "h2" : "h3";
   const Sub = use === null ? "h3" : "h4";
   const busy = connecting || checking || disconnecting;
   // She checks free times and books only with a connected calendar that this machine can reach.
   const reachable = state === "connected" && configured;
-  const available = reachable && use !== "other";
+  const available = reachable && (use === null || use === "here");
   // Shown until the owner does anything else here.
   const shownNotice = said.status === "idle" && !busy ? kept : null;
   // One paragraph for the state: "not set up here" wins over what the connection says; someone who cannot connect
@@ -219,7 +228,12 @@ export function CalendarCard({
         ? t("stateText.not_connected_read")
         : use === "other" && state !== "not_set_up"
           ? t(`unusedText.${state}`)
-          : t(`stateText.${state}`);
+          : // Which calendar is used could not be read: only what is true either way.
+            use === "unknown" && state === "needs_reconnect"
+            ? t("result.checked.invalid_grant")
+            : use === "unknown" && state === "not_connected"
+              ? t("stateText.not_connected_read")
+              : t(`stateText.${state}`);
   const [local, domain] = card?.account_email ? splitAddress(card.account_email) : [null, null];
 
   const pill = {
@@ -246,12 +260,14 @@ export function CalendarCard({
     <Card
       className={cn(
         "flex flex-col gap-4",
-        use !== null && "overflow-hidden pt-0",
+        band !== null && "overflow-hidden pt-0",
         use === "here" && (reachable ? "border-brand" : "border-warning/50"),
       )}
       data-calendar-state={state}
     >
-      {use !== null && <UseBand use={use} waiting={!reachable} />}
+      {band !== null && (
+        <UseBand use={band} waiting={reachable ? null : configured ? "waiting" : "unreachable"} />
+      )}
       {/* The pill stays at the end of the title row, as in the design; the name and the address wrap instead. */}
       <div className="flex items-start gap-3">
         {/* The brand's own file, unchanged and undecorated (docs/references/connector-logos.md): a plain image, as in google-button.tsx. */}
@@ -298,7 +314,12 @@ export function CalendarCard({
           title={t(`notices.${shownNotice}.title`)}
           data-notice={shownNotice}
         >
-          <p>{t(`notices.${shownNotice}.text`)}</p>
+          {/* Connected while our diary is in use: nothing is booked in Google yet. */}
+          {use === "other" && GOOD_NOTICES.includes(shownNotice) ? (
+            <p>{t("unusedText.connected")}</p>
+          ) : use === "unknown" && GOOD_NOTICES.includes(shownNotice) ? null : (
+            <p>{t(`notices.${shownNotice}.text`)}</p>
+          )}
         </Alert>
       )}
 
@@ -310,7 +331,15 @@ export function CalendarCard({
 
       <div className="flex flex-col gap-2" data-capabilities={available ? "now" : "later"}>
         <Sub className="text-sm font-medium text-foreground">
-          {t(available ? "canTitle" : use === "other" ? "canTitleUnused" : "canTitleLater")}
+          {t(
+            available
+              ? "canTitle"
+              : use === "other"
+                ? "canTitleUnused"
+                : use === "unknown"
+                  ? "canTitleUnknown"
+                  : "canTitleLater",
+          )}
         </Sub>
         <ul className="flex flex-col gap-1.5 text-sm">
           {CAPABILITIES.map((capability) => (
@@ -397,7 +426,13 @@ export function CalendarCard({
           startTransition(() => disconnectAction(data));
         }}
         title={t("dialog.title")}
-        description={t("dialog.description")}
+        description={t(
+          use === "other"
+            ? "dialog.descriptionUnused"
+            : use === "unknown"
+              ? "dialog.descriptionUnknown"
+              : "dialog.description",
+        )}
         confirmLabel={t("dialog.confirm")}
         cancelLabel={t("dialog.cancel")}
         tone="destructive"

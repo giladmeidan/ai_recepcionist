@@ -2252,7 +2252,9 @@
         "title": "Disconnect Google Calendar?",
         "description": "The receptionist will stop checking free times and booking in the calendar, and will offer customers to leave a message. Appointments already booked stay in the calendar.",
         "confirm": "Disconnect",
-        "cancel": "Cancel"
+        "cancel": "Cancel",
+        "descriptionUnused": "Appointments are booked in our diary, so they are not affected. Appointments already booked in Google stay there.",
+        "descriptionUnknown": "If the receptionist books in this calendar, she will stop and offer customers to leave a message. Appointments already booked stay in the calendar."
       },
       "result": {
         "checked": {
@@ -2329,8 +2331,10 @@
       "canTitleUnused": "What she will do if you switch to this calendar",
       "unusedText": {
         "needs_reconnect": "Access to the calendar expired or was revoked. Appointments are not affected now: they are booked in our diary.",
-        "not_connected": "Appointments are booked in our diary. To switch to Google, connect the business calendar first."
-      }
+        "not_connected": "Appointments are booked in our diary. If you go back to Google before you connect the calendar, no appointments will be booked.",
+        "connected": "Appointments are still booked in our diary until you switch to Google."
+      },
+      "canTitleUnknown": "What the receptionist does in this calendar when it is in use"
     },
     "whatsapp": {
       "name": "WhatsApp",
@@ -3322,8 +3326,6 @@
     "mode": {
       "title": "The calendar for appointments",
       "local": "Local trial",
-      "google": "Now: Google Calendar.",
-      "own": "Now: our diary.",
       "note": "Switching moves and cancels no appointment.",
       "toOwn": "Switch to our diary",
       "toGoogle": "Back to Google Calendar",
@@ -3344,7 +3346,8 @@
       "use": {
         "here": "In use: appointments are booked here",
         "waiting": "Chosen, but not connected: no appointments are booked now",
-        "other": "Not in use"
+        "other": "Not in use",
+        "unreachable": "Chosen, but not available on this machine"
       },
       "ownName": "Our diary",
       "ownWhat": "A built-in diary, by team member",
@@ -3355,8 +3358,9 @@
         "create_booking": "Book an appointment",
         "change_booking": "Cancel and move appointments"
       },
-      "ownEvents": "Appointments appear on the \"Diary\" screen, with the customer's name and phone.",
-      "openDiary": "Open the diary"
+      "ownEvents": "Appointments are booked only with the people on the \"Team\" screen. They appear on the \"Diary\" screen, with the customer's name and phone.",
+      "openDiary": "Open the diary",
+      "canUnknown": "What the receptionist does in this calendar when it is in use"
     },
     "day": {
       "pageTitle": "Diary – AI Business OS",

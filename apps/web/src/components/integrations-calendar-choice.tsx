@@ -60,25 +60,33 @@ export function CalendarChoice({
         : t("draft");
   const own = mode === "own";
 
+  // What a failed switch came to stands on a line of its own under the button. Its regions are in the page while nothing
+  // is said, so a failure is announced.
+  const quiet = ["idle", "switched", "unchecked"].includes(state.status);
   const switchTo = (to: DiaryMode) => (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        run(new FormData(event.currentTarget));
-      }}
-    >
-      <HiddenFields businessId={businessId} />
-      <input type="hidden" name="mode" value={to} />
-      <Button
-        type="submit"
-        variant="secondary"
-        className={WRAPS}
-        loading={pending}
-        onClick={(event) => press(event.currentTarget)}
+    <>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          run(new FormData(event.currentTarget));
+        }}
       >
-        {t(to === "own" ? "toOwn" : "toGoogle")}
-      </Button>
-    </form>
+        <HiddenFields businessId={businessId} />
+        <input type="hidden" name="mode" value={to} />
+        <Button
+          type="submit"
+          variant="secondary"
+          className={WRAPS}
+          loading={pending}
+          onClick={(event) => press(event.currentTarget)}
+        >
+          {t(to === "own" ? "toOwn" : "toGoogle")}
+        </Button>
+      </form>
+      <div className={quiet ? "sr-only" : "order-last basis-full"}>
+        <DiaryStatus state={state} />
+      </div>
+    </>
   );
 
   return (
@@ -100,17 +108,15 @@ export function CalendarChoice({
           {t("loadError")}
         </p>
       )}
-      {state.status === "switched" ? (
+      {state.status === "switched" && (
         <div ref={said} tabIndex={-1} role="status" className="text-sm">
           {t(`switched.${state.mode}`)}
         </div>
-      ) : (
-        state.status !== "unchecked" && state.status !== "idle" && <DiaryStatus state={state} />
       )}
       <div className="grid gap-4 lg:grid-cols-2">
         <CalendarCard
           {...google}
-          use={mode === null ? null : own ? "other" : "here"}
+          use={mode === null ? "unknown" : own ? "other" : "here"}
           switcher={own ? switchTo("google") : null}
         />
         <Card
@@ -119,7 +125,7 @@ export function CalendarChoice({
               ? "flex flex-col gap-4 overflow-hidden border-brand pt-0"
               : "flex flex-col gap-4 overflow-hidden pt-0"
           }
-          data-own-diary={own ? "here" : "other"}
+          data-own-diary={mode === null ? "unknown" : own ? "here" : "other"}
         >
           {mode !== null && <UseBand use={own ? "here" : "other"} />}
           <div className={mode === null ? "flex items-start gap-3 pt-5" : "flex items-start gap-3"}>
@@ -134,7 +140,7 @@ export function CalendarChoice({
           </div>
           <div className="flex flex-col gap-2">
             <h4 className="text-sm font-medium text-foreground">
-              {t(own ? "canNow" : "canLater")}
+              {t(mode === null ? "canUnknown" : own ? "canNow" : "canLater")}
             </h4>
             <ul className="flex flex-col gap-1.5 text-sm">
               {OWN_CAN.map((can) => (
@@ -175,7 +181,7 @@ export function CalendarChoice({
           <div className="mt-auto flex flex-wrap items-center gap-x-4 gap-y-2">
             {mode === "google" && switchTo("own")}
             {own && (
-              <Button asChild variant="secondary">
+              <Button asChild variant="secondary" className={WRAPS}>
                 <a href={href(diaryPath(businessId))}>{t("openDiary")}</a>
               </Button>
             )}

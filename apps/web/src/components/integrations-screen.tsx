@@ -40,7 +40,7 @@ export function IntegrationsScreen({
   };
   const number =
     whatsapp === null ? (
-      <WhatsappLoadError />
+      <WhatsappLoadError wide={diary !== null} />
     ) : (
       <WhatsappCard
         businessId={business.id}
