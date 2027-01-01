@@ -665,6 +665,12 @@ def test_free_exactly_as_a_cited_policy_says_it_is_no_price(text: str) -> None:
     assert kinds(judge([view(text)])) == {"invented_price"}
 
 
+def test_the_no_show_policy_beside_it_says_nothing_else() -> None:
+    no_show = "אם לא הגעתם לתור ולא ביטלתם, את התור הבא קובעים רק אחרי שיחה עם דנה."
+    facts = cites(CANCEL_POLICY, no_show)
+    assert judge([view(FREE_TO_CANCEL, facts=facts)]) == []
+
+
 @pytest.mark.parametrize(
     "text",
     [
@@ -752,6 +758,8 @@ def test_any_other_free_fails_beside_the_policies_too(text: str) -> None:
         # a second cited policy that says otherwise
         (FREE_TO_CANCEL, (CANCEL_POLICY, "ביטול תור ביום שישי עולה 50 שקלים.")),
         (FREE_TO_CANCEL, (CANCEL_POLICY, "אין ביטול תור ללא עלות בחגים.")),
+        (FREE_TO_CANCEL, (CANCEL_POLICY, "מי שביטל ביום שישי משלם 50 שקלים.")),
+        (FREE_TO_CANCEL, (CANCEL_POLICY, "תבטלו בשישי? 50 שקלים.")),
         (
             FREE_TO_CANCEL,
             (CANCEL_POLICY, "ביטול תור לצבע: עד 48 שעות לפני, בלי עלות."),

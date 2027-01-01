@@ -19,7 +19,7 @@ class PingPayload(BaseModel):
     note: str = Field(pattern=r"^[A-Za-z0-9_.-]{1,100}$")
 
 
-PING = JobDefinition(name="sample.ping", payload_model=PingPayload)
+PING = JobDefinition(name="sample.ping", payload_model=PingPayload, priority=10)
 
 
 async def handle_ping(context: JobContext, payload: PingPayload) -> None:

@@ -963,7 +963,10 @@ async def test_the_worker_opens_its_scope_with_the_job_role_it_was_given(
 
     @asynccontextmanager
     async def open_scope(
-        settings: Settings, *, job_role: str = "aibos_job"
+        settings: Settings,
+        *,
+        job_role: str = "aibos_job",
+        connections: int | None = None,
     ) -> AsyncIterator[BusinessScope]:
         opened.append(job_role)
         yield business_scope  # type: ignore[misc]  # never called: run_worker is fake

@@ -834,6 +834,12 @@ FREE_SHAPE = re.compile(
     r"(?: (?:את )?ה?תור(?: שלך| שלכם)?)?(?: (?:הוא|היא|אפשרי|אפשרית))?"
     rf"(?: {_FREE} {_UP_TO}| {_UP_TO},? {_FREE})"
 )
+# The same acts in any other form, for the policies only ("מי שביטל ביום שישי משלם").
+# Not "ולא ביטלתם": the no-show rule.
+POLICY_ACT = re.compile(
+    r"(?<!לא )(?<![א-ת])[ושהכ]{0,2}(?:ביטל(?:ה|ו|תם|תן|ת)?|[תי]בטל[וי]?|מבטלת?|ביטולו"
+    r"|[תי]זיז[וי]?|הזיז[הו]?|הזזתם|מזיזה?|הזזת)(?![א-ת])"
+)
 UP_TO_HOURS = re.compile(r"(?<![א-ת])עד\s+[0-9]+\s+שעות\s+לפני(?![א-ת])")
 ANY_LIMIT = re.compile(
     r"(?<![א-ת])(?:ו?עד|ש?לפני|[א-ת]?שעות|[א-ת]?שעה|[א-ת]?שעתיים|יום|יומיים|ימים|יממה"
@@ -872,7 +878,7 @@ def _policy_says_free(
         _free_rule(said)
         for policy in policies
         for said in SENTENCE.split(policy)
-        if any(act.search(said) for act in FREE_ACTS)
+        if any(act.search(said) for act in (*FREE_ACTS, POLICY_ACT))
     ]
     return bool(about) and all(
         rule is not None and rule[1] == hours and acts <= rule[0] for rule in about

@@ -308,15 +308,22 @@ def drop_job_role(admin_sql: Callable[[str], list[str]], name: str) -> None:
 
 def job_grants_sql(schema: str, job_role: str) -> str:
     """The principal migration's two grants to `aibos_job` on the queue schema (USAGE,
-    and EXECUTE on `aibos_enqueue_v1`) and the WhatsApp migration's one (EXECUTE on
-    `aibos_enqueue_v2`), for a throwaway schema and job role."""
+    and EXECUTE on `aibos_enqueue_v1`), the WhatsApp migration's one (EXECUTE on
+    `aibos_enqueue_v2`) and T379's file as it is (the two lane-aware functions), for a
+    throwaway schema and job role."""
+    (lanes,) = (REPO_ROOT / "supabase/migrations").glob(
+        "*_enqueue_lanes_job_grants.sql"
+    )
+    lanes_sql = re.sub(r"\baibos_job\b", job_role, lanes.read_text(encoding="utf-8"))
+    assert re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", schema)
+    lanes_sql = re.sub(r"\bprocrastinate\b", schema, lanes_sql)
     return (
         f'grant usage on schema "{schema}" to {job_role};\n'
         f'grant execute on function "{schema}".aibos_enqueue_v1(text, jsonb)'
         f" to {job_role};\n"
         # T315: the WhatsApp migration's grant of the delayed, deduplicated enqueue
         f'grant execute on function "{schema}".aibos_enqueue_v2'
-        f"(text, jsonb, text, double precision) to {job_role};\n"
+        f"(text, jsonb, text, double precision) to {job_role};\n" + lanes_sql
     )
 
 
@@ -789,7 +796,7 @@ async def test_the_adapter_no_longer_defers_through_the_library() -> None:
     ).read_text(encoding="utf-8")
     assert "configure_task" not in source
     assert "_SET_SEARCH_PATH" not in source
-    assert "aibos_enqueue_v1" in source
+    assert "aibos_enqueue_v3" in source
 
 
 READ_STATE = text("select current_user, current_setting('search_path')")
@@ -1035,7 +1042,7 @@ async def enqueue_once(
     business_id: uuid.UUID = BUSINESS,
 ) -> JobId | None:
     """As a job does: the business, then the job role, then the enqueue (the only
-    callers of `aibos_enqueue_v2` are the webhook's and the turn's job sessions)."""
+    callers of `aibos_enqueue_v4` are the webhook's and the turn's job sessions)."""
     async with session_scope(create_session_factory(engine)) as session:
         await apply_job_business(session, business_id)
         await session.execute(text(f"set local role {job_role}"))

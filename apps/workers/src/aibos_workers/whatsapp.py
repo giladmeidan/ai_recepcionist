@@ -27,7 +27,8 @@ settings it loaded; a handler never reads settings itself):
   each turn;
 - the job queue (`use_queue`, called by `worker.py` once it has built it): a turn
   that must wait (the quiet gap, a running turn) schedules ITSELF again through it
-  instead of sleeping, because the worker is one process for every business;
+  instead of sleeping, because it would hold its place, and one of the lane's jobs
+  that every business shares;
 - the messaging ports (T318): the simulator's (`WHATSAPP_SIM=1`, local only; `make
   start`) for a connection the database marks `simulated`, and Meta's Graph adapter for
   every other one. The choice is made per job by ONE answer, the connection's generated
@@ -86,6 +87,7 @@ __all__ = [
     "GraphFactory",
     "WhatsappConfig",
     "business_calendar",
+    "calendar_directory",
     "configure",
     "handle_whatsapp_turn",
     "use_queue",
@@ -173,6 +175,20 @@ def graph_factory(
     return build
 
 
+def calendar_directory(settings: Settings) -> CalendarDirectory:
+    """The calendars a process reaches: our own diary, a connected Google calendar, the
+    local demo's. The HTTP client to Google lives as long as the process."""
+    http = (
+        FakeGoogle(redirect_uri=settings.google_calendar_redirect_uri).client()
+        if settings.google_calendar_fake
+        else httpx.AsyncClient(timeout=GOOGLE_HTTP_SECONDS)
+    )
+    google = GoogleCalendars.from_settings(settings, http, _utc_now)
+    return demo_directory(
+        settings, _utc_now, google=google, diaries=OwnDiaries(as_job=True)
+    )
+
+
 def configure(
     settings: Settings,
     *,
@@ -182,19 +198,11 @@ def configure(
     """Build and keep the process's WhatsApp configuration from its settings.
     `messaging` is the simulator's adapter, for a simulated connection (or none).
     `graph_http` is the HTTP client of Meta's adapter, for a test (the fake Graph's).
-    The HTTP clients to Google and to Meta live as long as the process."""
-    http = (
-        FakeGoogle(redirect_uri=settings.google_calendar_redirect_uri).client()
-        if settings.google_calendar_fake
-        else httpx.AsyncClient(timeout=GOOGLE_HTTP_SECONDS)
-    )
-    google = GoogleCalendars.from_settings(settings, http, _utc_now)
+    The HTTP client to Meta lives as long as the process."""
     made = WhatsappConfig(
         limits=limits_from_settings(settings),
         quiet_gap_seconds=settings.whatsapp_quiet_gap_seconds,
-        calendars=demo_directory(
-            settings, _utc_now, google=google, diaries=OwnDiaries(as_job=True)
-        ),
+        calendars=calendar_directory(settings),
         messaging=messaging,
         graph=graph_factory(settings, graph_http),
         keyring=CredentialKeyring.from_setting(settings.connection_credentials_key),

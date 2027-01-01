@@ -661,6 +661,8 @@ each time, and stop at the first failure (`keep 2f-four-chats-1`, `-2`). Only if
 **After run 2f (11 of 12, the judge's own false alarm; 0.6725 spent):** the owner
 said yes to the narrow fix, so the same four chats ONE time (`keep 2g-four-chats`, cap 0.04), then the
 full set (`keep 2h-diary-3-runs`, 0.33) and steps 3 to 5: at most 1.7725.
+**Done at 9b23f313 (1.1312 spent):** the four chats 12 of 12, the set 99 of 99 (the baseline is from it), the
+cassette; step 4 (`booking`) missed its marks (117 of 120, 49 of 51), which the owner accepted for T353; step 5 is the last run (cap 0.20).
 
 ```
 EVAL_BUDGET_USD=0.04 uv run python tests/e2e/support/throwaway_run.py \

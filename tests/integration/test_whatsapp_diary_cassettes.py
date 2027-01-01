@@ -73,7 +73,7 @@ MAX_RECORDED_CALLS = 10
 NAME = "diary_booking"
 CHANGE = "diary_change"
 CHANGE_TEST = "test_record_diary_change_cassette"
-PENDING_RECORDING: frozenset[str] = frozenset({CHANGE})
+PENDING_RECORDING: frozenset[str] = frozenset()
 QUESTION = "מה אורך השיער?"
 TURNS = [
     "אפשר תספורת אישה אצל מיכל ביום שלישי ב-10:00? שמי תמר לוי",

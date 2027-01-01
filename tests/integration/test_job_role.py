@@ -64,6 +64,7 @@ from tests.support.migration_window import (
     t206_applied,
     t207_applied,
     t315_applied,
+    t379_applied,
 )
 from tests.support.throwaway_db import (
     CLUSTER_WIDE_PINS,
@@ -1474,6 +1475,12 @@ def expected_job_acl(database: str) -> list[str]:
     sweep_relations = (
         ["relation public.booking_claims DELETE"] if t331_applied(database) else []
     )
+    # T379: the lane-aware enqueues, the plain one and the delayed one.
+    lanes = (
+        [f"function procrastinate.aibos_enqueue_v{n} EXECUTE" for n in (3, 4)]
+        if t379_applied(database)
+        else []
+    )
     diary = T352_COLUMNS if t352_applied(database) else {}
     changes = T353_COLUMNS if t353_applied(database) else {}
     diary_relations = (
@@ -1498,6 +1505,7 @@ def expected_job_acl(database: str) -> list[str]:
         + token_relations
         + block_relations
         + sweep_relations
+        + lanes
         + chat_relations
         + calendar_relations
         + simulation_relations
@@ -1696,6 +1704,7 @@ T206_SUFFIXES = (
     "_booking_claims_sweep.sql",  # T331's: DELETE on the claims, and the due lookup
     "_diary_receptionist.sql",  # T352's: the job role's diary reads and its insert
     "_diary_customer_changes.sql",  # T353's: the job role's diary update
+    "_enqueue_lanes_job_grants.sql",  # T379's: the job role's two EXECUTE
     "_inbox_indexes.sql",  # T380's: it needs T315's channel_messages
 )
 
