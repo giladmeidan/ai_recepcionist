@@ -383,9 +383,10 @@ class Settings(BaseSettings):
     # the webhook cap their own bodies while reading and are exempt, `core/body_limit`);
     # an error's `details` carry at most `error_details_max_items` items, each text cut
     # to `error_details_max_chars`. The rate limits count per ACCOUNT (the verified user
-    # id), in this process only (`core/rate_limit`): Brain writes, and publish with
-    # rollback as one counter; one account may create at most
-    # `max_businesses_per_account` businesses. Read by the API at start.
+    # id), in the database, one count for every copy of the API (T383,
+    # `core/rate_limit`): Brain writes, and publish with rollback as one counter; one
+    # account may create at most `max_businesses_per_account` businesses. Read by the
+    # API at start: every copy needs the same numbers.
     request_body_max_bytes: int = Field(default=262144, ge=1024, le=4194304)
     error_details_max_items: int = Field(default=50, ge=1, le=500)
     error_details_max_chars: int = Field(default=200, ge=20, le=2000)
