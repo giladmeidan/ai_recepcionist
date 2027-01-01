@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. In flight, live: `make flow`. Waiting for the owner: `make inbox`. Open and done
-tasks: `make board`. Traps: `docs/process/gotchas.md`. Last updated: 2027-01-01, 19:45 UTC (T353, T378, T379, T381, T387, T388 and T389 merged).
+tasks: `make board`. Traps: `docs/process/gotchas.md`. Last updated: 2027-01-01, 22:35 UTC (T383 and T390 merged).
 
 ## Where we are
 
@@ -16,11 +16,11 @@ the Brain ("מוח עסקי"), filled from suggestions, documents and websites, 
 - **Setup Agent v2** V1–V4 and T236 merged, off by default (`SETUP_AGENT_V2=1 make start`; ADR-035); naturalness judged 2.0 of 5 (target 4.3).
 **Our own booking diary** (a paid add-on; Google Calendar stays the default; `docs/plan/booking-service-plan.md`, ADR-046), T347 to T353 merged:
 "צוות", "יומן", "הגדרת התורים"; the setup fills it from what the owner already said (T351); she books in it with a named person (T352). The switch is on
-"חיבורים", on a local setup only (`APP_ENV=local make start`). A customer moves or cancels an appointment in WhatsApp (T353), and gets no message when the salon changes something.
+"חיבורים", beside Google as one choice (T390), on a local setup only (`APP_ENV=local make start`). A customer moves or cancels an appointment in WhatsApp (T353), and gets no message when the salon changes something.
 **Screens of 2026-12-31** (T360 to T371, asked for by the owner; none tried on a real phone). Merged: T360 to T363, T365 and T366 (waiting, billing and welcome,
 "שיחות" on a phone, what waits to be published, the go-live checklist, "סקירה"), T371 (the menu, with no full reload), T364 (the setup saves one-off days and extra charges),
 T367 (find a customer by name or number), T370 (the setup after publishing), T368 ("שיחת ניסיון" on the draft), T369 and T385 (a small change goes live after a short test, ADR-036: at most 3 changes of a price, a length or a day's hours; in our diary it asks for a time the team works). The full test asks for such a time too (T387). Neither choice of times was tried on the real model.
-**Production review** (2027-01-01, T378 to T384). Merged: T380 ("שיחות", its badge and "סקירה" stay fast with thousands of customers), T379 (a customer's reply never waits behind a file reading; two workers, ADR-047), T378 (the browser sends a document straight to file storage, S3-like, no vendor chosen or tried), T388 (two customers asking for one hour at once on a Google salon), T381 (somebody is told when she stops working; no real mail account yet, T382).
+**Production review** (2027-01-01, T378 to T384). Merged: T380 ("שיחות", its badge and "סקירה" stay fast with thousands of customers), T379 (a customer's reply never waits behind a file reading; two workers, ADR-047), T378 (the browser sends a document straight to file storage, S3-like, no vendor chosen or tried), T388 (two customers asking for one hour at once on a Google salon), T381 (somebody is told when she stops working; no real mail account yet, T382), T383 (two copies of the server share the same limits, counted in the database; tried on one machine only, ADR-050).
 **Billing: T451–T458 and T460 merged** (guide `docs/runbooks/billing.md`); a card is added on a local test page only, no real provider (the owner's later choice), no real money, nothing is ever blocked (`BILLING_ENFORCEMENT=shadow` only).
 
 ## What a new session would get wrong
@@ -35,14 +35,13 @@ T367 (find a customer by name or number), T370 (the setup after publishing), T36
 - **The receptionist is `receptionist-v11`** (T343), and `receptionist-diary-v11` in a salon on our diary, where code writes the summary the customer says yes
   to. Told to book only what the salon can keep, she still makes mistakes at times. T344's simpler one is merged, off, and does not book in the diary.
 - **T352 and T353 missed the `booking` and `whatsapp` paid marks, accepted by the owner for them only** (T353: 117 of 120, 106 of 108; `diary` 99 of 99). What is left: `tasks/BEFORE_PILOT.md`.
-- **The Mac's database has every migration up to T381's**. "סטודיו ניסיון" there is a small business to try things on.
+- **The Mac's database has every migration up to T381's**, T383's included. "סטודיו ניסיון" there is a small business to try things on.
 - The demo salon's draft holds T303's verifier edits (a test service, a removed FAQ, Friday to 14:00): undo them before `make demo-versions`.
 - Leave the owner's untracked files alone (`docs/audit/`, `docs/product/*.md` that git does not know, `overview/`, two evidence folders).
 
 ## Next
 
-1. **In flight** (`make flow` is the truth): T383 (#249, two copies of the server with the same limits; its migration goes on the Mac next);
-   T373 (#250, the small gift); T386 (the receptionist's language and unfinished Google bookings). T384 (keeping data) is approved with **deletion off**; turning it on is always the owner's own yes. T354 (switching on and off, copy to Google), T355 (the price): **not approved**; T356 waits for the pilot.
+1. **In flight** (`make flow` is the truth): T373 (#250, the small gift); T386 (#255, the receptionist's language and unfinished Google bookings). T384 (#254, keeping data) is approved with **deletion off**; turning it on is always the owner's own yes. T354 (switching on and off, copy to Google), T355 (the price): **not approved**; T356 waits for the pilot.
 2. `plan-phase` 4 (Pilot). Every row there is paid or needs an owner account: plan first, build nothing without the owner's yes.
    Before the first real salon: the phone run and T331's cleanup against the real Google (`tasks/BEFORE_PILOT.md`, T313), T322 (WhatsApp cost),
    then T232 (a salon's own number, 360dialog: the owner's yes).
