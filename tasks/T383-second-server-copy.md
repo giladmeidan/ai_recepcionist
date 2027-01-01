@@ -6,56 +6,82 @@ track: full
 tags: schema, security
 depends: T378, T379
 touches: `apps/api/src/aibos_api/core` (`rate_limit.py`, `turns.py`, `db.py`), `modules/identity/limits.py`, `modules/llm/platform_cap.py`, `modules/channels/door.py`, `modules/onboarding`, `app.py`, settings, a migration, `tests/load`
-status: planned
+status: building
 lane: project thread
 branch: task/T383-second-server-copy
 pr:
 done:
-waits: T378 merges first
+waits: T378 (#242) merges first; built on its branch meanwhile (coordinator, 2027-01-01)
 spend:
 ---
 # T383: The server can run as two copies with the same limits
 
-## Proposed plan (2027-01-01; planning only, nothing is built; the full brief and its review panel follow the owner's yes)
-
-From the production review (owner, 2027-01-01). No hosting vendor is assumed: copies are plain processes behind any load balancer.
+## Brief (`planner`, 2027-01-01, read at 11a200c6: main with T353, plus T378; the scope is the plan the owner approved that day)
 
 ### Goal
-When one copy of the server is not enough, or stops, a second one takes requests too, and no limit becomes looser because of it. A restart forgets no limit either.
-
-### What counts per copy today (read in the code at 10b5737)
-| What | Today with two copies | Plan |
-|---|---|---|
-| Changes to the Brain, changes to the diary, publishing, practice chats on the draft, per user (`core/rate_limit.py`) | Twice as many, and a restart starts from zero | Counted in the database |
-| 5 practice or setup answers at once per salon (`core/turns.py`) | 10 | Counted in the database |
-| One suggestion of preferences at a time per salon (`onboarding/preferences.py`) | 2 | The same count |
-| 20 answers at once per copy (`core/turns.py`); 3 inbox lists at once per user (`channels/inbox_gate.py`) | Each copy has its own | Stays: they protect one copy, and its connections bound what reaches the database |
-| The platform's daily AI cap (`llm/platform_cap.py`) | Spent money is read from the database, so it is shared. Only calls running in the other copy are not seen | Stays, with the bound in ADR-039 and a test (question 1) |
-| One reading of the team's notes at a time for the diary's draft (`diary/draft.py`) | Two presses at once may ask the model twice; one draft is kept | Stays: a daily cap of its own bounds it |
-| The demo calendar | Follows the stored bookings | Local only |
-
-Businesses per account, WhatsApp's limits per contact, daily spend per salon, one answer at a time per chat and WhatsApp's repeated deliveries are already decided by the database. The brief checks each again with two copies.
+When one copy of the server is not enough, or stops, a second one takes requests too, and no limit becomes looser because of it. A restart forgets no limit either. No hosting vendor is assumed: copies are plain processes behind any load balancer. From the production review (owner, 2027-01-01).
 
 ### In scope
 1. One small table and its functions, which keep only a user's or a salon's id, the kind and the time. Nobody can read or change it except through the functions, and a user can only use up their own allowance. Old rows go as new ones come.
-2. The limits marked "in the database" use it, with the numbers, messages and settings of today. A refused request still counts for nothing. If the count cannot be read, the change is refused (503), never let through.
+2. The limits marked "moves" use it, with the numbers, messages and settings of today. A refused request still counts for nothing. If the count cannot be read, the change is refused (503), never let through.
 3. A place held by a copy that died frees itself after the longest time an answer may take.
-4. The API's database connections become settings, sized from what it does. Today up to 45 a copy, and the whole system may use 94 of 97. The runbook gets one table with the sum for any number of copies and workers.
-5. A load test with two copies behind a small local balancer. An ADR.
+4. The API's database connections become settings, sized from what it does. The runbook gets one table with the sum for any number of copies and workers.
+5. A load test with two copies behind a small local balancer. ADR-050 (the next free number; T381 needs one too and takes 051).
 
 ### Out of scope
-- New limits, also on the routes that have none today, and spend per account (`BEFORE_PILOT.md`, T051 (2) and (3)).
-- Containers, the balancer, rolling updates and web copies of different versions (T382; Next.js wants a deployment id and one key for all copies, its self-hosting guide). Web copies of one build keep nothing in memory that a user needs, as far as read; the load test tries it.
-- A connection pooler in front of the database.
+- New limits, also on the routes that have none today, and spend per account (`BEFORE_PILOT.md`, T051 (2) and (3)). A connection pooler in front of the database.
+- Containers, the balancer, rolling updates and web copies of different versions (T382). Web copies of one build keep nothing in memory that a user needs, as far as read; the load test tries it.
+
+### Every count kept in one process, and its place (rule: protects one copy, stays; protects a user's or a salon's allowance, moves)
+| What, and where | Decision |
+|---|---|
+| `core/rate_limit.py`, four per user: `brain_write` 120 in 60 s, `diary_write` the same numbers counted apart, `publish` 20 in 600 s (publish and rollback together), `draft_start` 30 in 600 s. Used by `identity/limits.py` and `receptionist/router.py` | **Moves** |
+| `core/turns.py`, 5 practice and setup answers together per salon (`MAX_RUNNING_PER_BUSINESS`) | **Moves**, kind `turn` |
+| `onboarding/preferences.py` `SuggestGate`, 1 per salon | **Moves**, kind `preferences_suggest`; the class and `GATE` go |
+| `core/turns.py`, 20 answers per copy; `channels/inbox_gate.py`, 3 lists per user, 40 waiting (one line of its docstring changes) | Stays |
+| `llm/platform_cap.py`, calls in flight | Stays (question 1): a dated note in ADR-039 and a test |
+| `diary/draft.py` `_PRESSES`, one reading of notes per salon; T373's `diary/gift_read.py` has the same kind | Stays: a daily cap in the database bounds each |
+| The demo calendar; each copy's Google access tokens, sign-in keys and pools | Stays: local only, or a cache and no limit |
+| T378's daily cap of documents (lock `sources.daily_cap`; its `sources/gate.py` is gone; T353 added no count in memory); businesses per account (lock), WhatsApp's limits per contact and its repeated deliveries (unique id), daily spend per salon (`llm_calls`), one answer per chat and publishing (locks) | Shared already, checked in the code |
+
+### Design, for the builder
+1. **Migration `20270101170000_shared_limits.sql`** (T373 holds 20270101160000): `private.limit_uses (id uuid primary key default gen_random_uuid(), kind text, subject_id uuid, expires_at timestamptz)`, all not null. `kind` is one of the six above (a check). Indexes `(kind, subject_id, expires_at)` and `(expires_at)`. RLS on and forced, no policy, no grant to anyone. No foreign key and no `business_id`: `subject_id` is a user or a salon, and a row lives minutes (a day at most, by the settings).
+2. **Three functions in `private`**: `SECURITY DEFINER`, `volatile`, plpgsql, `search_path = ''`, owner `postgres`, every name qualified. Revoke from `public`; EXECUTE to `authenticated` alone: not `aibos_api` itself, `aibos_worker`, `aibos_job` or `anon`.
+   - `take_allowance(p_kind text, p_limit int4, p_window_seconds float8) returns int4`: 0 means allowed and counted; a number above 0 means refused, in whole seconds. Never null, so a missing answer cannot read as a yes. The user comes from the claims, exactly as `private.is_business_member` reads them, never from the caller; no user is 42501.
+   - `take_place(p_kind text, p_business_id uuid, p_limit int4, p_lease_seconds float8) returns uuid`: the place, or null when all are taken. It calls `private.is_business_member`; a stranger is 42501 and takes nothing.
+   - `leave_place(p_place uuid) returns void`: deletes that row only when its kind is a place, so nobody can give themselves an allowance back.
+   - A null, a wrong kind, or a number outside its bounds is 22023: limit 1 to 100000, window 1 to 86400, lease 1 to 600.
+3. **The count, in this order:** `pg_advisory_xact_lock(hashtextextended('limits:' || kind || ':' || subject, 0))`; then `clock_timestamp()` (`now()` would be the time before the wait); count rows with `expires_at >` it; below the limit, insert with `expires_at` = it + window or lease.
+   At the limit, insert nothing and answer `greatest(1, ceil(seconds until the row at offset (used - limit), oldest first, expires))`. That is today's sliding window and today's `Retry-After`, also right after a limit was lowered.
+   A successful take then deletes at most 50 expired rows of anyone, `for update skip locked`. No new job, and no deadlock: a transaction holds one lock and waits for nothing after it. The planner tried it on a scratch database: 20 clients, 3 users, 71,575 calls gave exactly 120 each, no deadlock, 0.2 ms a call alone.
+4. **Each take is a short transaction of its own** through the user's scope (`UserScopeDep`), finished before the route's session or the claim opens. Time is the database's: copies' clocks may differ. No function takes a time; a test that needs time to pass ages the rows as `postgres`.
+5. **Port and fake.** `core/rate_limit.py` holds `LimitStore` and `DatabaseLimits`; `core/rate_limit_fake.py` gets `MemoryLimits(clock)`, on today's `SlidingWindow`. `create_app(..., limits: LimitStore | None = None)`: none means `DatabaseLimits()`, never the fake. `RequestLimits` keeps the numbers from the settings.
+   - `async take(scope, user_id, kind, *, limit, window_seconds) -> int`; `async take_place(scope, kind, business_id, *, limit, lease_seconds) -> UUID | None`; `async leave_place(scope, place) -> None`. `core` imports no module: `scope` is a plain callable that opens a session.
+   - **Fails closed:** any exception while counting, and an answer that is not a number of 0 or more, is 503 `database_unavailable`, logged by class name. A missing function too, so the migration is applied before the code runs. `leave_place` never raises: it logs, and the lease does the rest.
+6. **The practice chat's start** counts in a dependency that takes the body (as `read_suggestion` does) and stands before `UserSessionDep` (inside the handler it would hold two connections). Still: a wrong body (422) counts nothing, only `draft: true` counts, and a start that then fails has counted.
+7. **An answer, both send routes:** the member or role is checked first (404, 403), then the copy's own place out of 20 (no await), then the salon's (429 `receptionist_busy`, `Retry-After: 5`, nothing stored), then the claim, then the task.
+   All of it, the task's start included, runs in a dependency before `UserSessionDep`; today these two routes hold two connections at once. The salon's place is given back inside the task, in a `finally`, so before `turn_runner.running` goes down; and at once when the claim fails or the key was seen before.
+8. **The lease is 120 s for both kinds**, one constant in `core/rate_limit.py`: a model may work 90 s (60 s for preferences), and the short reads and writes around it are held too. It equals `STALE_TURN_SECONDS`, after which both chats already call an answer dead. A test ties them together. No renewing.
+9. **Connections.** New settings, all with no overflow: `API_DATABASE_CONNECTIONS` 12 (2 to 100), `API_SPEND_GATE_CONNECTIONS` 2 (1 to 20), `API_WEBHOOK_CONNECTIONS` 4 (1 to 50), used in `app.py` and, through `process_llm`, in `build_platform_gate`. Scripts keep `create_engine`'s default. The workers' pools do not change (ADR-047).
+
+| At most, each | One API copy | `customers` | `background` | Sign-in and storage | Two copies and both workers |
+|---|---|---|---|---|---|
+| Connections | 12 + 2 + 4 = 18 (was 45) | 28 | 19 | 4 (seen today: 3 + 1; the runbook says 2) | 36 + 47 + 4 = **87 of 97**, 10 free |
+
+   For A copies, C customers and B background processes, 18A + 28C + 19B + 4 must stay at 87 or less; a third copy needs a higher `max_connections` or smaller numbers.
+   Measure before cutting: run `full` (below) with 15, 15, 15, then with 12, 2, 4. If a request waits out its 3 s, move numbers inside the 18. If 18 is not enough, stop and report: never eat into the 10 free.
+
+Rejected, simpler or heavier: one row per user with a list of times (one update, but 120 times rewritten on each save, and places need rows); a fixed window per minute (one number, but not today's limits); Redis (not before Phase 4).
 
 ### Steps (each leaves the checks green)
-1. The migration, with its refusals tested. 2. The four per-user limits. 3. The places per salon. 4. The connections, measured first. 5. Two copies under load, the ADR, the runbook.
+1. **The migration**, its self-check and isolation entries, its refusals tested; `security-reviewer` reads this step when it is ready.
+2. **The four limits per user**: port, fake, `identity/limits.py`, the practice start, the tests' fixtures. 3. **The places per salon**: `core/turns.py`, both routers, `preferences.py`.
+4. **The connections**: the load script's `full` first, then the settings, the runbook's table. 5. **Two copies under load**, the cap's test, ADR-050, the docs.
 
-### Acceptance criteria
-All on the local stack, scripted model, no paid call.
+### Acceptance criteria (the owner's nine, same numbers; all on the local stack, scripted model, no paid call)
 1. With two copies and requests spread over both, a user gets exactly the allowed number of changes, publishes and practice starts, and then 429 with a true waiting time.
 2. Restarting a copy, or both, gives nobody a new allowance.
-3. Six answers of one salon started at the same moment on two copies: five run and one is refused as busy. A copy killed in the middle of an answer frees its place within the time limit of an answer.
+3. Six answers of one salon started at the same moment on two copies: five run and one is refused as busy. A copy killed in the middle of an answer frees its place within the time limit of an answer (the 120 s of design 8).
 4. One user's requests never use up another's allowance, and no role can read, add or remove counts directly (isolation tests).
 5. A change to the Brain takes at most 10 ms longer (median) than today.
 6. Two copies and both workers at full work stay under the database's limit, with the peak measured and at least 10 connections free, and no request fails for want of one.
@@ -63,18 +89,69 @@ All on the local stack, scripted model, no paid call.
 8. The platform's AI cap with two copies is passed by no more than ADR-039 says.
 9. With one copy, everything behaves as before; the existing limit tests pass unchanged except for where the count is kept.
 
-### Risks
-- **One more database write per change.** Measured in criterion 5; reading screens is not touched.
-- **Smaller pools can make requests wait.** So they are measured before they are cut.
-- **A count that fails closed** refuses changes when the database is unwell; those changes would fail then anyway.
-- T378 changes `app.py` and the upload limits, T381 and T373 may touch settings: T383 starts after T378 merges.
+### Files likely touched
+- `supabase/migrations/20270101170000_shared_limits.sql`; `apps/api/src/aibos_api/app.py`; `core/{rate_limit,rate_limit_fake,turns,settings}.py`; `modules/identity/limits.py`; `modules/receptionist/{router,deps}.py`; `modules/onboarding/{router,preferences}.py`; docstrings only in `core/db.py`, `modules/llm/platform_cap.py`, `modules/channels/inbox_gate.py`.
+- `apps/api/tests/{test_request_limits,test_settings,test_db,test_receptionist_wiring}.py`; `tests/integration/{test_request_limits,test_receptionist_routes,test_interview,test_preferences}.py`, new `test_two_copies.py`; `tests/support/migration_window.py`; `tests/tenant-isolation/`; new `tests/load/{two_copies,api_process,balancer}.py`.
+- `.env.example`, contracts only if they change, `docs/decisions/` (ADR-050; dated notes in 039 and 047), `docs/runbooks/job-queue.md`, `docs/security/README.md` (lines 19 to 23), `overview.md`. Evidence in `tasks/evidence/T383/`.
+- **Also changed by T373** (`origin/task/T373-regular-customer-gift`): `apps/api/tests/test_request_limits.py` (its one line, 16 to 19 diary writes) and `test_settings.py`. Its three diary routes use `diary_write_limit`: keep that name and call. **T381**: no code file but settings. Shared on purpose: settings, `.env.example`, contracts, docs, isolation tests.
 
-### Needs the Mac
-The migration and the merge (standing yes). No paid test.
+### Tests
+- **Unit:** the existing limit tests, on `MemoryLimits`; the counting that fails or answers null is 503 and the handler never runs; the real app gets `DatabaseLimits`; the new settings' bounds; the lease against both 120 s values.
+- **Integration, in CI** (`test_two_copies.py`: two `create_app` on one throwaway database): criteria 1, 2 and 3 with requests at the same moment, places freed by ageing; a lowered limit; old rows go; 503 and nothing written while the lock is held elsewhere (the 3 s statement limit); a place given back after an answer, a failure, a cancel, a repeated key. With a pool of 1, both sends, the suggestion and the practice start succeed (no request holds two). Criterion 8: two `PlatformSpendGate`s on one database.
+- **Isolation:** user B and a stranger against all three functions; every role against the table; an allowance's id given to `leave_place`; a planted `pg_temp` type. Self-check: `private` may hold exactly this one table (pinned: owner, RLS forced, no policy, no grant), and the three functions join the allowed list for `authenticated`. Gate all of it with a `t383_applied` beside T379's.
+- **Load, by hand** (`uv run --all-packages python -m tests.load.two_copies limits|places|writes|full|web`, each with `--small`; together under 10 minutes; exits 1 when a criterion is missed). It starts real `uvicorn` processes on a throwaway database as `worker_lanes.py` does, and reuses its `Load` and `Peak`.
+  `api_process.py` gives the real app a scripted model **with** the real spend gate (an app that is handed a model opens none by itself). `balancer.py` is a TCP forwarder on `asyncio` alone: a new connection goes to the next copy, or to the other when one does not answer.
+  `limits`: 1 and 2, at the default numbers. `places`: 3 and 7, with `kill -9`. `writes`: 5, 300 saves each on `DatabaseLimits` and `MemoryLimits`, taken in turn, limits raised by settings. `full`: 6, 20 answers on each copy, saves, lists and webhooks, both workers busy; the peak of **all** client connections, polled every 20 ms.
+  `web`: two `next start` of one `make build` behind the balancer, left running until Ctrl-C; the verifier signs in, saves a detail and chats in a browser. Two sign-ups at most (local Auth allows 30 in 5 minutes). Then `make e2e` once: its API processes now share one count.
 
-### Questions for the owner, with the recommendation
-1. May the platform's daily AI cap be passed by the answers already running in the other copy? **Yes**; it is money of a few calls, and an exact cap needs two more database writes for every AI call.
-2. If a limit cannot be checked, refuse the change? **Yes**; letting it through would switch the limit off exactly when the system is unwell.
+### Review panel
+`reviewer`; `security-reviewer` (`security`: functions that run as the owner, a new table, a limit that guards tenants); `qa-reviewer` (`schema`, `security`; requests at the same moment, kills, tests that must not be flaky). Then `verifier`. Not `ux-reviewer` (no screen changes) nor `eval-engineer` (no prompt, tool or model call changes).
+
+### Risks, invariants and what to read first
+- **Invariants 1 to 3** (`overview.md` section 6): no business or user id from a request decides whose count is used. `user_session_scope` stays the only door, and every user route keeps `UserSessionDep` (`test_user_routes.py`).
+- **One more database write per change** (criterion 5; reading screens is not touched). **Smaller pools can make requests wait**, so they are measured first. **A count that fails closed** refuses changes when the database is unwell; those would fail anyway.
+- **Moving the sends' claim** (design 7): if the route's own session then fails (503), the answer still runs and is stored, and the same `message_key` returns it. The order of refusals must not change: 401, 503 for no model, 422, 404, 403, 429. The stop must still fit `start.sh`'s 10 s (its test). **All copies need the same limit settings**: say it in the runbook.
+- Read: `.claude/rules/{database,api}.md`, the `db-migration` skill, ADR-017, 019, 039, 044, 047; `docs/runbooks/job-queue.md` ("Connections, at most"); `gotchas.md`; `testing.md` ("Running tests as an agent"). No design is needed. **Needs the Mac:** the migration and the merge (standing yes). T378 merges first. No paid test.
 
 ### Owner approval
+Questions: none open. Both are answered with the plan: (1) the platform's daily AI cap may be passed by the answers already running in the other copy; (2) a limit that cannot be checked refuses the change.
 Needed: yes (`schema`, `security`). Given on: 2027-01-01, 13:15 UTC, "Yes, build it" on the card for this plan, with its recommendations (project thread "Find parts not ready for production").
+
+---
+
+## Build log — written by `builder`
+
+What was built · decisions and deviations from the brief · commands run and their result lines · not
+done and open questions.
+
+---
+
+## Review — one round
+
+One heading per reviewer. The orchestrator fills Status after the fix pass (`fixed in <commit>`, `not
+fixed`, `before pilot` or `dropped`).
+
+<!-- `flow.py land` reads rows under Severity and Status (blocker, major, minor, nit, note) or the line `No findings.`; a blocker or major closes
+only as `fixed in <commit>` or `dropped (<answered decision id>)`. Full track: `AC 3: ...` for every criterion, nothing "not run" or "unverified". -->
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Verification — written by `verifier` (full track only)
+
+Per acceptance criterion: the command or steps, and the output lines that prove it.
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request:
+- Added to `BEFORE_PILOT.md`:
+- Docs, rules or skills changed because of what we learned:
