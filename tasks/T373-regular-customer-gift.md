@@ -6,7 +6,7 @@ track: full
 tags: ai, paid, schema, ui
 depends: T349, T353
 touches: supabase/migrations/, apps/api/src/aibos_api/modules/diary/, apps/api/src/aibos_api/modules/audit/service.py, apps/api/src/aibos_api/core/settings.py, packages/api-contracts/, packages/eval-datasets/, scripts/, Makefile, .github/workflows/evals.yml, apps/web/, tests/, docs/
-status: planned
+status: building
 lane: project
 branch: task/T373-regular-customer-gift
 pr:
