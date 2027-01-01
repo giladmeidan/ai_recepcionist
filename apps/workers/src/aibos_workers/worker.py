@@ -396,7 +396,7 @@ def watch_loops(
             else None
         ),
     )
-    loops = [
+    loops: list[asyncio.Future[None]] = [
         asyncio.ensure_future(tick_forever(watching.tick, interval, stop, what="watch"))
     ]
     alerts = build_alerts(settings)

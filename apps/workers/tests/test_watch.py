@@ -10,10 +10,11 @@ from aibos_api.core.alerts import ALERT_KINDS
 from aibos_api.core.settings import Settings
 from aibos_api.core.watch_store import Incident, Numbers
 from aibos_workers.watch import State, decide
+from pydantic import SecretStr
 
 SETTINGS = Settings(
     _env_file=None,
-    database_url="postgresql://u:pw@127.0.0.1:1/db",
+    database_url=SecretStr("postgresql://u:pw@127.0.0.1:1/db"),
     supabase_url="http://127.0.0.1:54321",
 )
 CAP = Decimal(10)

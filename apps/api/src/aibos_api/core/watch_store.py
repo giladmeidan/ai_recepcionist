@@ -129,7 +129,8 @@ async def numbers(
 async def now(session: AsyncSession) -> datetime:
     """The transaction's time: what a row opened in it says."""
     result = await _run(session, "select pg_catalog.now()")
-    return result.scalar_one()
+    value: datetime = result.scalar_one()
+    return value
 
 
 async def open_incidents(session: AsyncSession) -> list[Incident]:

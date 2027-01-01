@@ -38,7 +38,7 @@ PASSWORD = "sentinel-mail-password"
 def settings(**values: Any) -> Settings:
     return Settings(
         _env_file=None,
-        database_url=DATABASE,
+        database_url=SecretStr(DATABASE),
         supabase_url="http://127.0.0.1:54321",
         **values,
     )
