@@ -55,18 +55,12 @@
 --    `customer.erased`, actor null, target the salon, counts only: the second exception to
 --    "nothing but `record` writes `audit_events`" (`record` needs a signed-in member).
 --
--- 6. TWO INDEXES. Deleting a chat makes the database look for rows that name it in every
---    table that could. `tool_invocations` and `simulation_results` had no index a lookup by
---    chat could use (partial ones do not serve the foreign key's check), so each chat read
---    all of its salon's rows. The cost is one more index entry for each tool call and each
---    simulated scenario.
+-- 6. NO NEW INDEX. Deleting a chat makes the database look for its rows in every table that
+--    could name it, and `tool_invocations` and `simulation_results` have no index that look-up
+--    can use, so it reads the salon's rows there. Measured with 300,000 old messages in 10,000
+--    chats of one salon (`tests/load/retention.py`): 41 s with an index on each, 45 s without.
 --
 -- Nothing here is cluster-wide. Nothing is granted to `anon`, `service_role` or `public`.
-
-create index tool_invocations_conversation_idx
-  on public.tool_invocations (business_id, conversation_id);
-create index simulation_results_conversation_idx
-  on public.simulation_results (business_id, conversation_id);
 
 -- A booking outlives its chat (12 months against 24).
 alter table public.bookings alter column conversation_id drop not null;
