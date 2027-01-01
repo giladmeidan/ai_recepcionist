@@ -32,7 +32,9 @@ def process_llm(
     is for tests of this function; the process passes none and the root `.env` is read.
     Raises `ValueError` naming `LLM_PLATFORM_DAILY_CAP_USD` when the cap is not set
     outside an explicit `APP_ENV=local`, key or no key: the API does not start."""
-    gate = build_platform_gate(settings)
+    gate = build_platform_gate(
+        settings, connections=settings.api_spend_gate_connections
+    )
     try:
         return build_claude_port(llm_settings, platform=gate)
     except LLMConfigurationError:  # no key: no model, and routes say 503

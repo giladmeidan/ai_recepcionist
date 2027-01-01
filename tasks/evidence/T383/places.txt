@@ -1,0 +1,14 @@
+Criteria 3 and 7: a salon's answers over two copies, and one copy killed.
+Each answer's model takes 8 s.
+  six at once: {'done': 5, '429 receptionist_busy': 1}; model calls on the copies: [2, 3]
+  held   five run and one is refused as busy
+  copy 1 killed with five answers running. A chat it was answering, read through the balancer 13 ms later: 200; 20 more requests: {200: 20}
+  held   the stored chat can be read at once
+  held   new requests are answered by the other copy
+  the killed copy's sends ended {'RemoteProtocolError': 3}, the other's {'done': 2}; places still held: 3; then three at once: {'done': 2, '429 receptionist_busy': 1}
+  held   the other copy's answers ended, and the dead copy's three places are still taken (two of three run)
+  no place held 120.0 s after the kill; five at once then: {'done': 5}
+  held   the dead copy's places are free within the 120 s of an answer
+  held   no copy logged a warning or an error
+  took 146 s
+exit 0

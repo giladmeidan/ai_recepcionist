@@ -1,0 +1,165 @@
+Verifier's runs at ee531ddc, 2027-01-01, local stack, scripted model. Outputs unedited but for uv's warning and the throwaway-database preamble (grep -v).
+
+$ python -m tests.load.two_copies limits
+Criteria 1 and 2: each limit spread over two copies, then copies restarted.
+  Brain changes: 130 asked (65 and 65 on the copies), answered {200: 120, 429: 10}, Retry-After 59 to 59 s
+  held   Brain changes: exactly 120 in 60 s, the other 10 get 429
+  diary changes: 130 asked (65 and 65 on the copies), answered {200: 120, 429: 10}, Retry-After 60 to 60 s
+  held   diary changes: exactly 120 in 60 s, the other 10 get 429
+  publishes: 30 asked (15 and 15 on the copies), answered {409: 20, 429: 10}, Retry-After 600 to 600 s
+  held   publishes: exactly 20 in 600 s, the other 10 get 429
+  practice starts: 40 asked (20 and 20 on the copies), answered {201: 30, 429: 10}, Retry-After 600 to 600 s
+  held   practice starts: exactly 30 in 600 s, the other 10 get 429
+  after restarting copy [1]: {'Brain changes': {429: 2}, 'diary changes': {429: 2}, 'publishes': {429: 2}, 'practice starts': {429: 2}}
+  held   copy [1] restarted: no new allowance for any kind
+  after restarting copy [2]: {'Brain changes': {429: 2}, 'diary changes': {429: 2}, 'publishes': {429: 2}, 'practice starts': {429: 2}}
+  held   copy [2] restarted: no new allowance for any kind
+  after restarting copy [1, 2]: {'Brain changes': {429: 2}, 'diary changes': {429: 2}, 'publishes': {429: 2}, 'practice starts': {429: 2}}
+  held   copy [1, 2] restarted: no new allowance for any kind
+  Brain changes: told to wait 35 s; 30 s later 429 (5 s left); after that 200 (waited)
+  held   the waiting time it was told is true
+  held   publishes: passes once the 542 s it was told are over (rows aged, not waited): 409
+  held   practice starts: passes once the 543 s it was told are over (rows aged, not waited): 201
+  held   no copy logged a warning or an error
+  took 71 s
+exit 0
+
+$ python -m tests.load.two_copies places
+Criteria 3 and 7: a salon's answers over two copies, and one copy killed.
+Each answer's model takes 8 s.
+  six at once: {'done': 5, '429 receptionist_busy': 1}; model calls on the copies: [3, 2]
+  held   five run and one is refused as busy
+  copy 1 killed with five answers running. A chat it was answering, read through the balancer 16 ms later: 200; 20 more requests: {200: 20}
+  held   the stored chat can be read at once
+  held   new requests are answered by the other copy
+  the killed copy's sends ended {'RemoteProtocolError': 3}, the other's {'done': 2}; places still held: 3; then three at once: {'done': 2, '429 receptionist_busy': 1}
+  held   the other copy's answers ended, and the dead copy's three places are still taken (two of three run)
+  no place held 120.0 s after the kill; five at once then: {'done': 5}
+  held   the dead copy's places are free within the 120 s of an answer
+  held   no copy logged a warning or an error
+  took 146 s
+exit 0
+
+$ python -m tests.load.two_copies writes
+Criterion 5: 300 Brain changes on a copy that counts in the database and on one that counts in its memory, one after the other in turn.
+  held   no copy logged a warning or an error
+  database: median 17.1 ms, 95th 22.2 ms over 300
+  memory: median 13.2 ms, 95th 17.4 ms over 300
+  held   only the first copy's changes were counted in the database: 310 rows
+  held   added to a change, median: 3.9 ms (at most 10)
+  took 20 s
+exit 0
+
+$ python -m tests.load.two_copies full
+Criterion 6: 20 answers on each of two copies, with saves,
+lists and webhooks, and both workers busy, for 30 s.
+  answers: {'done': 466}
+  saves: {'200': 1405}
+  lists: {'200': 1999}
+  webhooks: {'200': 692}
+  held   requests that failed: 0
+  held   every kind of request got through
+  held   answers at once on each copy: [20, 20] (20)
+  worker jobs: {'succeeded': 226}; customer turns at once: 8; readings ran: 36
+  held   every job succeeded
+  held   turns that failed: 0
+  copy 1, database pool: taken 5641 times, waited 1 ms or more 668 times, longest 315 ms
+  copy 1, gate pool: taken 233 times, waited 1 ms or more 30 times, longest 199 ms
+  copy 1, webhook pool: taken 694 times, waited 1 ms or more 0 times, longest 1 ms
+  copy 2, database pool: taken 4830 times, waited 1 ms or more 287 times, longest 198 ms
+  copy 2, gate pool: taken 233 times, waited 1 ms or more 26 times, longest 226 ms
+  copy 2, webhook pool: taken 702 times, waited 1 ms or more 0 times, longest 0 ms
+  held   waits of 3 s or more for a connection: 0
+  held   no process logged a warning or an error
+  max_connections 100, 3 kept for superusers: 97 for everyone (1737 looks at pg_stat_activity)
+  each at most: aibos-tests-admin 2, background 15, copy 1 18, copy 2 18, customers 23, harness 1, supabase_auth_admin@postgres 3, supabase_storage_admin@postgres 1
+  all client connections at one moment, at most: 81 (this script's own among them), 78 without them
+  at that moment: aibos-tests-admin 2, background 15, copy 1 18, copy 2 18, customers 23, harness 1, supabase_auth_admin@postgres 3, supabase_storage_admin@postgres 1
+  held   free at the peak: 19 (at least 10)
+  held   by the pools, at most: 2 x 18 + 47 (workers) + 4 (sign-in and storage) = 87 of 97, 10 free (at least 10)
+  took 65 s
+exit 0
+
+$ uv run pytest tests/integration/test_two_copies.py tests/integration/test_limit_functions.py tests/integration/test_request_limits.py apps/api/tests/test_request_limits.py -q -p no:randomly | tail -1
+93 passed in 43.55s
+
+$ uv run pytest tests/tenant-isolation/test_shared_limits.py tests/tenant-isolation/test_schema_self_check.py -q | tail -1
+223 passed in 41.88s
+
+$ uv run pytest tests/integration/test_spend_caps.py -k two_ports -q | tail -1
+2 passed, 33 deselected in 9.93s
+
+$ uv run pytest tests/integration/test_interview.py tests/integration/test_preferences.py tests/integration/test_receptionist_routes.py apps/api/tests/test_receptionist_wiring.py apps/api/tests/test_db.py apps/api/tests/test_settings.py -q -k "limit or running or busy or place or suggest or rate or connection or lease or wiring or turn or pool" | tail -1
+71 passed, 259 deselected in 44.86s
+
+$ pnpm vitest run apps/web/src/chat/failure.test.ts | grep Tests
+      Tests  14 passed (14)
+
+C1: one-off driver, not committed. Two real uvicorn copies; the route's own session made to refuse once (503) by a dependency override.
+  [same copy] first send: 503 database_unavailable; rows ['customer_message=1']
+  [same copy] same key 6 s later: 200, last event: done
+  [same copy] rows ['customer_message=1', 'reply=1']; model calls begun: 1; places ['none']
+  [other copy] first send: 503 database_unavailable; rows ['customer_message=1']
+  [other copy] same key 6 s later: 200, last event: done
+  [other copy] rows ['customer_message=1', 'reply=1']; model calls begun: 1; places ['none']
+  copy 1 logged: {}
+  copy 2 logged: {}
+  took 22 s
+
+C2: one-off driver, not committed. A real copy stopped while its suggestion's model call (30 s, scripted) ran.
+  [ordinary stop (SIGTERM)] held ['preferences_suggest=1']; a second press on copy 2: 429 preferences_suggest_busy
+  [ordinary stop (SIGTERM)] copy exited 0
+  [ordinary stop (SIGTERM)] 3.5 s; places afterwards: ['none']
+  [ordinary stop (SIGTERM)] the press ended: 500
+  [ordinary stop (SIGTERM)] next press at once: accepted (its model call began)
+  [ordinary stop (SIGINT, Ctrl-C)] held ['preferences_suggest=1']; a second press on copy 2: 429 preferences_suggest_busy
+  [ordinary stop (SIGINT, Ctrl-C)] copy exited 0
+  [ordinary stop (SIGINT, Ctrl-C)] 3.2 s; places afterwards: ['none']
+  [ordinary stop (SIGINT, Ctrl-C)] the press ended: 500
+  [ordinary stop (SIGINT, Ctrl-C)] next press at once: accepted (its model call began)
+  [kill -9] held ['preferences_suggest=1']; a second press on copy 2: 429 preferences_suggest_busy
+  [kill -9] 0.0 s; places afterwards: ['preferences_suggest=1']
+  [kill -9] the press ended: RemoteProtocolError
+  [kill -9] next press at once: 429 preferences_suggest_busy
+  copy 2 logged: {}
+  took 26 s
+
+C1 in Chrome: one-off driver, not committed. Two 'next start' of 'make build' in front of the two copies; answers take 8 s.
+  patient: retry after the answer is over
+  chat 8a1231e7
+  http POST 503 key f696890d
+  after the failed send: 1 lines on screen; field="כמה עולה תספורת?"; tryAgain=1; 
+      alerts=["ההודעה לא נשלחה. נסו שוב בעוד רגע. ההודעה שלכם נשארה בשדה ההודעה.\n\nנסו שוב"]
+      lines=["מזכירה שלום, אני המזכירה הדיגיטלית של מספרת דנה. איך אפשר לע"]
+  pressing try again
+  http POST 200 key f696890d
+  after the retry: 2 lines on screen; field=""; tryAgain=0; 
+      alerts=["במה אפשר לעזור?"]
+      lines=["מזכירה שלום, אני המזכירה הדיגיטלית של מספרת דנה. איך אפשר לע","לקוח: כמה עולה תספורת? מזכירה במה אפשר לעזור?"]
+  impatient: retry while it is still answered
+  chat 0a1ca5e4
+  http POST 503 key 17f27a1d
+  after the failed send: 1 lines on screen; field="כמה עולה תספורת?"; tryAgain=1; 
+      alerts=["ההודעה לא נשלחה. נסו שוב בעוד רגע. ההודעה שלכם נשארה בשדה ההודעה.\n\nנסו שוב"]
+      lines=["מזכירה שלום, אני המזכירה הדיגיטלית של מספרת דנה. איך אפשר לע"]
+  pressing try again
+  http POST 409 key 17f27a1d
+  after the retry: 2 lines on screen; field="כמה עולה תספורת?"; tryAgain=1; 
+      alerts=["המזכירה עדיין עונה להודעה קודמת בשיחה הזאת. חכו רגע ונסו שוב. ההודעה שלכם נשארה בשדה ההודעה.\n\nנסו שוב"]
+      lines=["מזכירה שלום, אני המזכירה הדיגיטלית של מספרת דנה. איך אפשר לע","לקוח: כמה עולה תספורת? מזכירה ממתינים לתשובה…"]
+  later: 2 lines on screen; field="כמה עולה תספורת?"; tryAgain=1; 
+      alerts=["ההודעה לא נשלחה. נסו שוב בעוד רגע. ההודעה שלכם נשארה בשדה ההודעה.\n\nנסו שוב","במה אפשר לעזור?"]
+      lines=["מזכירה שלום, אני המזכירה הדיגיטלית של מספרת דנה. איך אפשר לע","לקוח: כמה עולה תספורת? מזכירה במה אפשר לעזור?"]
+  pressing try again
+  http POST 200 key 3435cff9
+  after one more press: 3 lines on screen; field=""; tryAgain=0; 
+      alerts=["במה אפשר לעזור?"]
+      lines=["מזכירה שלום, אני המזכירה הדיגיטלית של מספרת דנה. איך אפשר לע","לקוח: כמה עולה תספורת? מזכירה במה אפשר לעזור?","לקוח: כמה עולה תספורת? מזכירה במה אפשר לעזור?"]
+  browser script exit 0
+  db: 0a1ca5e4-ff16-479e-bd7e-87b8a550ba74 customer_message=2
+  db: 0a1ca5e4-ff16-479e-bd7e-87b8a550ba74 reply=2
+  db: 8a1231e7-b019-4aa2-b6b7-d4fe8e46002f customer_message=1
+  db: 8a1231e7-b019-4aa2-b6b7-d4fe8e46002f reply=1
+  copy 1 logged: {}
+  copy 2 logged: {}
+  took 51 s

@@ -19,6 +19,7 @@ import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import httpx
 import jwt
@@ -32,6 +33,9 @@ from dotenv import dotenv_values
 from pydantic import SecretStr, ValidationError
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.pool import Pool
+
+from tests.support.throwaway_db import OPEN_DATABASES, psql
 
 CONNECT_SECONDS = 3
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -127,6 +131,48 @@ def api_login_holds_nothing_but_authenticated(stack_is_up: None) -> Iterator[Non
         f"this run left aibos_api holding {after}: a fixture committed a grant to a "
         "real role (role|grantor)"
     )
+
+
+# T383: a database before the migration (`real` until its merge window) is left alone.
+_NO_COUNTS = (
+    "do $$ begin if to_regclass('private.limit_uses') is not null then "
+    "delete from private.limit_uses{where}; end if; end $$"
+)
+# The users this process signed up. On the shared database only their counts and their
+# businesses' are removed: another run's, and a running app's, stay.
+_SIGNED_UP: set[uuid.UUID] = set()
+
+
+def _own_counts() -> str:
+    users = f"any('{{{','.join(sorted(map(str, _SIGNED_UP)))}}}'::uuid[])"
+    return _NO_COUNTS.format(
+        where=f" where subject_id = {users} or subject_id in "
+        f"(select id from public.businesses where created_by = {users})"
+    )
+
+
+# The databases an engine of this process has used since the counts were last emptied.
+_USED: set[str] = set()
+
+
+@event.listens_for(Pool, "checkout")
+def _note_the_database(_connection: Any, record: Any, _proxy: Any) -> None:
+    _USED.add(record.driver_connection.info.dbname)
+
+
+@pytest.fixture(autouse=True)
+def no_limit_is_used_yet(stack_is_up: None) -> None:
+    """T383: the per-user limits are counted in the database, so a count outlives the
+    app that made it, and the run's two users are shared by every test. Each test starts
+    with nothing of theirs counted on the shared database, and nothing at all on a
+    throwaway one. Only the databases used since the last time are emptied: most
+    files keep theirs open until the run ends, and a connection to each would fill
+    Postgres."""
+    if _SIGNED_UP:
+        psql("postgres", _own_counts())
+    for database in _USED & OPEN_DATABASES:
+        psql(database, _NO_COUNTS.format(where=""))
+    _USED.clear()
 
 
 @pytest.fixture
@@ -555,7 +601,9 @@ def sign_up(settings: Settings, email: str) -> AuthUser:
     print(f"token clock skew: {token_skew_seconds(token, now):+.1f} s")
     message = token_clock_skew(token, now)
     assert message is None, message
-    return AuthUser(id=uuid.UUID(body["user"]["id"]), email=email, token=token)
+    user = AuthUser(id=uuid.UUID(body["user"]["id"]), email=email, token=token)
+    _SIGNED_UP.add(user.id)
+    return user
 
 
 @pytest.fixture(scope="session")
