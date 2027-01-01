@@ -23,6 +23,10 @@ const world = vi.hoisted(() => ({
   onEnded: null as null | ((source: unknown) => void),
   onContinue: null as null | (() => void),
   watched: 0,
+  // The upload of this tab, as the uploader holds it, and the "try again" the screen was given for it.
+  upload: null as unknown,
+  retried: vi.fn(),
+  onRetry: null as null | (() => void),
 }));
 
 vi.mock("react", async (original) => {
@@ -60,6 +64,27 @@ vi.mock("react", async (original) => {
       return [world.cells[i], dispatch];
     },
     useEffect: (effect: () => unknown) => void world.effects.push(effect),
+    // The server snapshot is what a static render reads; the test stands where the browser does.
+    useSyncExternalStore: (_subscribe: unknown, get: () => unknown) => get(),
+  };
+});
+vi.mock("../sources/upload", () => ({
+  uploader: {
+    get: () => world.upload,
+    subscribe: () => () => undefined,
+    retry: world.retried,
+    start: vi.fn(),
+    dismiss: vi.fn(),
+  },
+}));
+vi.mock("./sources-panel", async (original) => {
+  const real = await original<typeof import("./sources-panel")>();
+  return {
+    ...real,
+    UploadStatus: (props: Parameters<typeof real.UploadStatus>[0]) => {
+      world.onRetry = props.onRetry;
+      return real.UploadStatus(props);
+    },
   };
 });
 vi.mock("../setup/actions", () => ({
@@ -239,6 +264,9 @@ function open() {
   world.watched = 0;
   world.onAnswer = null;
   world.answer = null;
+  world.upload = null;
+  world.onRetry = null;
+  world.retried.mockClear();
   world.focus.mockClear();
   vi.mocked(sendMessage)
     .mockReset()
@@ -492,6 +520,41 @@ describe.each(["he", "en"] as const)("the setup screen over time, in %s", (local
   });
 
   // T345: the number of suggestions that wait is read with the setup, not once with the page.
+  describe("an upload of this tab, on a step other than the sources", () => {
+    const d = catalogues[locale].Documents;
+    const row = (over: Partial<SourceView> = {}) =>
+      source({ kind: "file", name: "prices.pdf", address: null, status: "uploading", ...over });
+    const words = (message: string) =>
+      esc(message.replace(/<\/?(file|link)>/g, "").split("{name}")[0]!);
+
+    it("lost: why, and a way to try it again", () => {
+      world.upload = { phase: "interrupted", name: "prices.pdf", why: "lost", source: row() };
+      const out = draw(locale, { sources: [row()] });
+      expect(out).toMatch(/<p role="alert"[^>]*>(?:(?!<\/p>).)*prices\.pdf/);
+      expect(out).toContain(words(d.interrupted.lost));
+      expect(out).toContain(`>${esc(d.tryUpload)}</button>`);
+      world.onRetry!();
+      expect(world.retried).toHaveBeenCalledWith(ID);
+    });
+
+    it("refused: why, with nothing to try again", () => {
+      world.upload = { phase: "refused", name: "prices.pdf", code: "upload_limit", source: null };
+      const out = draw(locale);
+      expect(out).toContain(esc(d.refusal.uploadLimit.replace("{count}", "50")));
+      expect(out).not.toContain(`>${esc(d.tryUpload)}</button>`);
+    });
+
+    it("on its way: how far it got; once its reading has ended, nothing", () => {
+      world.upload = { phase: "sending", name: "prices.pdf", percent: 40, source: row() };
+      expect(draw(locale, { sources: [row()] })).toContain('aria-valuenow="40"');
+      open();
+      world.upload = { phase: "done", name: "prices.pdf", source: row({ status: "queued" }) };
+      expect(draw(locale, { sources: [row({ status: "done" })] })).not.toContain("data-upload");
+      open();
+      expect(draw(locale)).not.toContain("data-upload");
+    });
+  });
+
   describe("the waiting count", () => {
     const t = createTranslator({ locale, messages: m });
     const inReview = session({ state: "review", chapter: "review", has_sources: true });

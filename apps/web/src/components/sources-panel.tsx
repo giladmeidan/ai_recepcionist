@@ -327,6 +327,7 @@ export function SourcesPanel({
   website = "",
   onChange,
   foldList = false,
+  keepsRefusal = false,
 }: {
   businessId: string;
   // The list as the server read it; null when it could not be read.
@@ -344,6 +345,8 @@ export function SourcesPanel({
   // Fold the list, closed, under its title and count (T221: the setup's sources step, where the chat says what each
   // reading found; on a phone the rows would push the chat ~1,600 px down). What the rows do is the same inside.
   foldList?: boolean;
+  // The screen around this list shows a refusal too, and forgets it itself (the setup's other steps, T378).
+  keepsRefusal?: boolean;
 }) {
   const t = useTranslations("Documents");
   const w = useTranslations("Website");
@@ -386,7 +389,14 @@ export function SourcesPanel({
     saidFailed.current = failure !== null ? upload?.source?.id : undefined;
   });
   // A refusal is over once the screen that showed it is left.
-  useEffect(() => () => uploader.dismiss(businessId, saidFailed.current), [businessId]);
+  useEffect(
+    () => () => {
+      if (!keepsRefusal || saidFailed.current !== undefined) {
+        uploader.dismiss(businessId, saidFailed.current);
+      }
+    },
+    [businessId, keepsRefusal],
+  );
 
   // The row of the upload, as soon as the server made it and again once it is queued (state taken in the render that
   // sees it, as the setup screen does with its announcements).
