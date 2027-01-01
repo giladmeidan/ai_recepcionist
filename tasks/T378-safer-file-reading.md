@@ -133,6 +133,10 @@ done and open questions.
 - Step 3: migration `20270101120000_direct_uploads`, `POST .../sources/uploads` (201, `no-store`) and `.../{source_id}/finished` (200); list statuses `uploading` and `upload_unfinished`. Not applied to the shared stack; `flow.py land` calls it Red (drops a policy).
 - Outside the brief: 4 lines in the web so the new status compiles, `test_flow.py`'s Red list, `storage_settings.py` reads `ENV_FILE` when called. No audit event for "finished". Once applied, the old upload on the real stack is refused (until step 5).
 - Isolation: `rest` 960 passed, `matrix` 1337 passed (1 skip each on `real`); routes, jobs, extraction, job role: 236 passed.
+- Step 4: `sources/intake.py` and `sources/parse_process.py`; a source with stored pages needs no storage. A reader that did not start, or was stopped from outside, retries (`internal_error`), so a broken install deletes no file.
+- Outside the brief: `service.py` (two names made public), `tests/e2e/support/e2e_worker.py` (passes the storage), new `test_document_intake.py`, two unused ignores of step 3 that failed mypy.
+- Step 4 results: `make test` 8424 passed, 2 skipped (web 6117); `integration` 4428 passed, 10 skipped; lint, typecheck, imports green; e2e `documents.spec.ts` 2 passed. Cassettes unchanged.
+- Not tried: CI, macOS (no memory limit there; its parent watch ran once, forced, on Linux), a killed worker under `make start`. Tenant isolation not run (no grant, policy or test of it changed).
 
 ---
 
