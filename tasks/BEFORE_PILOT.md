@@ -41,12 +41,13 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   the customer's gender in 100 of 387 chats (v1: 19), takes a customer called like a stylist for a request for that stylist, and gives up after code's
   one correction. (5) The owner reads the Hebrew of the card and its lines (`receptionist/simple_texts.py`).
 
-- **T343** `ai` · *the first real salon's simulation, or T344*
+- **T343** `ai` · *the first real salon*
 
-  The FULL test's `booking_free` books the first service on the first open day and does not look at the team, so since
-  `receptionist-v11` she may rightly refuse and the scenario fails. It is not a safety check, but it counts toward the 90%
-  "פרסום" needs (the demo salon is safe). T385 gave the short test the hours of our own diary (`TeamPicks`); use them in the full test
-  too, with a new generator version and newly recorded cassettes. A salon on Google has its team only in words: still open.
+  On Google the FULL test's `booking_free` books the first service on the first open day and does not look at the team, which is only in
+  words that code cannot read for certain: since `receptionist-v11` she may rightly refuse, and the scenario fails (not a safety check, but
+  it counts toward the 90% "פרסום" needs). On our own diary (T385, T387) the diary chooses the time, while she answers by the team's notes:
+  where the two disagree she refuses and the scenario fails; the screen says so, nothing prevents it. Nor does a passed one show that the
+  diary books: the run plays the salon-wide calendar, not the diary's own booking path (T352, point 3, above).
 
 - **T343** `ai` · *T344's comparison, or the next task that changes the receptionist's checks*
 

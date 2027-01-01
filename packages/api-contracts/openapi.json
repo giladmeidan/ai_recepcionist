@@ -8448,6 +8448,7 @@
       },
       "SimulationOverview": {
         "additionalProperties": false,
+        "description": "`nobody_works` (T387): the business books in our own diary and nobody of its\nteam works at any time the full test could ask for, so its booking scenario asks as\nit would with no team, and she may rightly refuse it. `team_notes`: on our diary,\nthe draft has notes about the team, which she answers by and which may disagree\nwith the diary that chooses the time.",
         "properties": {
           "can_run": {
             "title": "Can Run",
@@ -8484,6 +8485,10 @@
             "title": "Mark",
             "type": "number"
           },
+          "nobody_works": {
+            "title": "Nobody Works",
+            "type": "boolean"
+          },
           "scenarios": {
             "items": {
               "$ref": "#/components/schemas/ScenarioInfo"
@@ -8504,12 +8509,18 @@
           "spent_today_usd": {
             "title": "Spent Today Usd",
             "type": "number"
+          },
+          "team_notes": {
+            "title": "Team Notes",
+            "type": "boolean"
           }
         },
         "required": [
           "draft",
           "mark",
           "scenarios",
+          "nobody_works",
+          "team_notes",
           "short",
           "latest_on_draft",
           "latest",
