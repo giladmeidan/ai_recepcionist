@@ -193,6 +193,15 @@ async def gift(throwaway: Target, auth_users: AuthUsers) -> AsyncIterator[Gift]:
         yield made
 
 
+def assert_unsaid(gift: Gift, caplog: pytest.LogCaptureFixture, *more: str) -> None:
+    """Neither a log line nor an audit event holds the words, a phone or a name."""
+    said = "\n".join(f"{r.getMessage()} {r.__dict__}" for r in caplog.records)
+    assert said  # something was logged, so there was something to read
+    said += json.dumps(gift.audits(), ensure_ascii=False)
+    for planted in (GIFT, PHONE, PHONE[1:], OTHER_PHONE, NAME, *more):
+        assert planted not in said, planted
+
+
 @contextmanager
 def statements() -> Iterator[list[str]]:
     """Every statement any engine runs meanwhile."""
@@ -327,8 +336,9 @@ async def test_on_google_the_rule_is_not_saved(gift: Gift) -> None:
 
 
 async def test_the_due_visit_is_marked_given_once_and_the_next_starts_again(
-    gift: Gift,
+    gift: Gift, caplog: pytest.LogCaptureFixture
 ) -> None:
+    caplog.set_level(logging.DEBUG)
     await gift.on(3)
     first, second = gift.visit(5), gift.visit(3)
     today, later = gift.visit(0, "07:00"), gift.visit(-1)
@@ -369,6 +379,7 @@ async def test_the_due_visit_is_marked_given_once_and_the_next_starts_again(
         "diary_gift.undone",
     ]
     assert gift.gift_audits()[-1][1] == {"staff_id": gift.noa, "appointments": 1}
+    assert_unsaid(gift, caplog)
 
 
 async def test_a_no_show_or_a_cancel_counts_for_nothing_and_its_undo_returns(
@@ -520,8 +531,9 @@ async def test_another_business_s_appointment_is_not_there(gift: Gift) -> None:
 async def test_a_viewer_sees_and_an_operator_presses_and_neither_saves_or_asks(
     gift: Gift,
 ) -> None:
+    gift.history()  # enough that an owner's press would call the model
     await gift.on(3)
-    gift.visit(5), gift.visit(3)
+    gift.visit(5, "07:00"), gift.visit(3)
     today = gift.visit(0, "07:00")
     other = gift.users[1]
     for path, method, body in (
@@ -550,6 +562,7 @@ async def test_a_viewer_sees_and_an_operator_presses_and_neither_saves_or_asks(
     gift.member(other, "operator")
     await refused(user=other)
     assert (await gift.give(today, user=other)).status_code == 200
+    assert (await gift.ok("GET", "/gift/terms"))["little_data"] is False
     assert gift.model.requests == []
 
 
@@ -683,6 +696,28 @@ async def test_the_plain_terms_come_from_the_history(gift: Gift) -> None:
     }
 
 
+async def test_the_diarys_age_is_this_business_s_first_visit_on_its_local_day(
+    gift: Gift,
+) -> None:
+    (other,) = seed(gift.target, Seed(gift.users[1].id, "B"))
+    gift.target.sql(
+        "insert into public.diary_staff (id, business_id, name) values "
+        f"('{other}', '{other}', 'x'); "
+        "insert into public.business_members (business_id, user_id, role) values "
+        f"('{other}', '{gift.users[0].id}', 'owner')"
+    )
+    gift.visit(400, business=other)
+
+    async def under_a_year() -> bool:
+        return bool((await gift.ok("GET", "/gift/terms"))["under_a_year"])
+
+    # 00:30 in Israel is the day before in UTC: 364 local days old, 365 UTC ones.
+    gift.visit(364, "00:30")
+    assert await under_a_year()
+    gift.visit(400)
+    assert not await under_a_year()
+
+
 async def test_with_little_data_the_page_shows_five_and_asks_no_model(
     gift: Gift,
 ) -> None:
@@ -752,11 +787,7 @@ async def test_one_press_is_one_call_with_no_customer_and_no_transaction(
         ):
             assert planted not in sent, planted
 
-        await gift.give(gift.visit(0, "06:00", phone=OTHER_PHONE), False)
-        said = "\n".join(f"{r.getMessage()} {r.__dict__}" for r in caplog.records)
-        said += json.dumps(gift.audits(), ensure_ascii=False)
-        for planted in (GIFT, str(GOOD["gift"]), PHONE, OTHER_PHONE, NAME):
-            assert planted not in said, planted
+        assert_unsaid(gift, caplog, str(GOOD["gift"]))
 
 
 @pytest.mark.parametrize(
