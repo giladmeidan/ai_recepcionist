@@ -5,6 +5,7 @@ copy."""
 
 import asyncio
 import contextlib
+from collections import Counter
 from collections.abc import AsyncIterator, Sequence
 
 HOST = "127.0.0.1"
@@ -22,8 +23,11 @@ async def _pipe(source: asyncio.StreamReader, sink: asyncio.StreamWriter) -> Non
 
 
 @contextlib.asynccontextmanager
-async def balancer(ports: Sequence[int]) -> AsyncIterator[int]:
-    """Serve on a free port, and yield it."""
+async def balancer(
+    ports: Sequence[int], served: Counter[int] | None = None
+) -> AsyncIterator[int]:
+    """Serve on a free port, and yield it. `served` counts the connections that each
+    port took."""
     turn = 0
     open_now: set[asyncio.Task[None]] = set()
 
@@ -35,12 +39,17 @@ async def balancer(ports: Sequence[int]) -> AsyncIterator[int]:
         assert task is not None
         open_now.add(task)
         task.add_done_callback(open_now.discard)
-        for _ in ports:
-            port, turn = ports[turn % len(ports)], turn + 1
+        # Its own first choice, then the others: connections that arrive together
+        # must not send one of them to the same dead copy twice.
+        first, turn = turn, turn + 1
+        for step in range(len(ports)):
+            port = ports[(first + step) % len(ports)]
             try:
                 back, out = await asyncio.open_connection(HOST, port)
             except OSError:
                 continue
+            if served is not None:
+                served[port] += 1
             with contextlib.suppress(asyncio.CancelledError):  # the balancer stops
                 await asyncio.gather(_pipe(reader, out), _pipe(back, writer))
             return

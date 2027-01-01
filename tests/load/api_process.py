@@ -5,7 +5,9 @@ happened is written down, one JSON line each, in `LOAD_LOG`: each model call, an
 end every wait for a connection of each pool.
 
 `LOAD_PORT` is where it listens, `LOAD_TURN` a turn's model time in seconds, `low,high`.
-`LOAD_JOB_ROLE` is the throwaway database's job role, which the webhook door becomes."""
+`LOAD_JOB_ROLE` is the throwaway database's job role, which the webhook door becomes.
+`LOAD_LIMITS=memory` counts the per-user limits in the process, as before T383: what
+`two_copies writes` compares with."""
 
 import asyncio
 import functools
@@ -18,6 +20,7 @@ from typing import Any
 
 import uvicorn
 from aibos_api import app as application
+from aibos_api.core.rate_limit_fake import MemoryLimits
 from aibos_api.modules.llm import (
     Capabilities,
     LLMRequest,
@@ -99,7 +102,10 @@ def main() -> None:
     application.DatabaseDoor = functools.partial(  # type: ignore[assignment,misc]
         application.DatabaseDoor, job_role=os.environ["LOAD_JOB_ROLE"]
     )
-    app = application.create_app()
+    memory = os.environ.get("LOAD_LIMITS") == "memory"
+    app = application.create_app(
+        limits=MemoryLimits(time.monotonic) if memory else None
+    )
     time_the_pools(app)
     # uvicorn raises the signal again once it has stopped: ours lets the end be written.
     signal.signal(signal.SIGTERM, lambda *_: None)
