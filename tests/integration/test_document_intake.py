@@ -625,6 +625,28 @@ async def test_a_late_refusal_of_one_run_leaves_what_another_run_stored(
     assert upload.status() == "done|" and proposals(salon) == 4
 
 
+async def test_the_refused_file_of_a_source_someone_else_ended_is_still_deleted(
+    salon: Salon, storage: Storage
+) -> None:
+    """Another upload of the same bytes times this one out, and then its reading
+    refuses the file: nothing is marked, and no run is left to delete it."""
+
+    class EndedThenRefused(ReadingProcess):
+        async def read(self, file: Any) -> ParsedDocument:
+            salon.target.sql(
+                "update public.knowledge_sources set status = 'failed', "
+                f"failure_code = 'timed_out' where id = '{upload.source}'"
+            )
+            raise DocumentRefused(Refusal.FILE_UNREADABLE)
+
+    upload = add_upload(salon, storage)
+    job = await upload.arun(silent(), parser=EndedThenRefused())
+    assert (job.status, job.attempts) == (JobStatus.FAILED, 1)
+    assert upload.status() == "failed|timed_out"
+    assert not upload.kept and storage.did()[-1] == "delete"
+    assert upload.pages() == [] and upload.failures() == []
+
+
 # --- review Q5: the source changes while its first run works -------------------------
 
 

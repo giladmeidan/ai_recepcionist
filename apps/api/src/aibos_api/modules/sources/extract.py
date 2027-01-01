@@ -254,8 +254,10 @@ async def extract_source(
             raise  # the queue runs the second attempt
         marked = await fail(context, source_id, code)
         if code in _DELETED:
-            if not marked:
-                return  # another run has the source: it and its file are that run's
+            if not marked and await pages_stored(context.session, context, source_id):
+                return  # another run read the file: it and its file are that run's
+            # Also where the source was ended by somebody else: no run is left that
+            # would delete its file.
             await discard(context, storage, source.path, again=again)
         raise PermanentJobError(code) from None
     await finish(context, source_id, result)
