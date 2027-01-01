@@ -300,6 +300,16 @@
             "title": "Answers",
             "type": "array"
           },
+          "customer_change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CustomerChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "customer_name": {
             "title": "Customer Name",
             "type": "string"
@@ -351,7 +361,8 @@
           "customer_name",
           "phone",
           "status",
-          "answers"
+          "answers",
+          "customer_change"
         ],
         "title": "AppointmentView",
         "type": "object"
@@ -1930,6 +1941,15 @@
         "title": "CreateBusinessRequest",
         "type": "object"
       },
+      "CustomerChange": {
+        "description": "What the customer themself did to an appointment through the receptionist\n(T353). A change at the desk clears it.",
+        "enum": [
+          "moved",
+          "cancelled"
+        ],
+        "title": "CustomerChange",
+        "type": "string"
+      },
       "DateKind": {
         "description": "What `source_date` is: the document's own date, or the day it was read.",
         "enum": [
@@ -2971,7 +2991,6 @@
           "file_encrypted",
           "file_type_unsupported",
           "file_unreadable",
-          "upload_in_progress",
           "upload_limit",
           "address_invalid",
           "website_in_progress",
@@ -8448,6 +8467,7 @@
       },
       "SimulationOverview": {
         "additionalProperties": false,
+        "description": "`nobody_works` (T387): the business books in our own diary and nobody of its\nteam works at any time the full test could ask for, so its booking scenario asks as\nit would with no team, and she may rightly refuse it. `team_notes`: on our diary,\nthe draft has notes about the team, which she answers by and which may disagree\nwith the diary that chooses the time.",
         "properties": {
           "can_run": {
             "title": "Can Run",
@@ -8484,6 +8504,10 @@
             "title": "Mark",
             "type": "number"
           },
+          "nobody_works": {
+            "title": "Nobody Works",
+            "type": "boolean"
+          },
           "scenarios": {
             "items": {
               "$ref": "#/components/schemas/ScenarioInfo"
@@ -8504,12 +8528,18 @@
           "spent_today_usd": {
             "title": "Spent Today Usd",
             "type": "number"
+          },
+          "team_notes": {
+            "title": "Team Notes",
+            "type": "boolean"
           }
         },
         "required": [
           "draft",
           "mark",
           "scenarios",
+          "nobody_works",
+          "team_notes",
           "short",
           "latest_on_draft",
           "latest",
@@ -8711,6 +8741,7 @@
       },
       "SourceStatus": {
         "enum": [
+          "uploading",
           "queued",
           "reading",
           "done",
@@ -8721,7 +8752,7 @@
         "type": "string"
       },
       "SourceView": {
-        "description": "One uploaded document, with what reading it found. `failure_code` is set when\n`status` is `failed`. The counts are 0 until it is `done`.",
+        "description": "One uploaded document, with what reading it found. `failure_code` is set when\n`status` is `failed`. The counts are 0 until it is `done`. An upload nobody said\nwas finished for 15 minutes is `failed`, `upload_unfinished` (computed).",
         "properties": {
           "address": {
             "anyOf": [
@@ -9171,6 +9202,22 @@
           "mode"
         ],
         "title": "StartRun",
+        "type": "object"
+      },
+      "StartedUpload": {
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/SourceView"
+          },
+          "upload": {
+            "$ref": "#/components/schemas/UploadAddress"
+          }
+        },
+        "required": [
+          "source",
+          "upload"
+        ],
+        "title": "StartedUpload",
         "type": "object"
       },
       "StatementView": {
@@ -9853,6 +9900,56 @@
           "state"
         ],
         "title": "TurnView",
+        "type": "object"
+      },
+      "UploadAddress": {
+        "description": "`PUT` the file's bytes to `url` with exactly `headers`, before `expires_at`. The\nbrowser sets the length itself. `url` is a secret while it lives.",
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Headers",
+            "type": "object"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "headers",
+          "expires_at"
+        ],
+        "title": "UploadAddress",
+        "type": "object"
+      },
+      "UploadRequest": {
+        "additionalProperties": false,
+        "description": "The file the browser is about to send: its name (which decides only the signed\ntype) and its size. What they may be is the route's rule, with the refusal codes.",
+        "properties": {
+          "name": {
+            "maxLength": 1000,
+            "title": "Name",
+            "type": "string"
+          },
+          "size": {
+            "minimum": 0.0,
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "size"
+        ],
+        "title": "UploadRequest",
         "type": "object"
       },
       "UploadedSource": {
@@ -18958,7 +19055,7 @@
     },
     "/v1/businesses/{business_id}/diary/free-times": {
       "get": {
-        "description": "The free starts of every active person who does the treatment, for at most 14\nlocal days. Empty for a treatment with no length. Any member.",
+        "description": "The free starts of every active person who does the treatment, for at most 14\nlocal days. Empty for a treatment with no length, unless an appointment is being\nmoved. Any member.",
         "operationId": "list_diary_free_times",
         "parameters": [
           {
@@ -19028,6 +19125,25 @@
               "description": "True: the shortest notice and the last bookable day hold, as for a customer. False: for the desk, only the past is left out.",
               "title": "For Customer",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "The appointment being moved: its own time counts as free, and the times are for its own length.",
+            "in": "query",
+            "name": "moving",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The appointment being moved: its own time counts as free, and the times are for its own length.",
+              "title": "Moving"
             }
           }
         ],
@@ -24629,10 +24745,10 @@
         ]
       }
     },
-    "/v1/businesses/{business_id}/sources/files": {
+    "/v1/businesses/{business_id}/sources/uploads": {
       "post": {
-        "description": "Upload one business document (PDF, DOCX, TXT or CSV with a text layer) as the\nrequest body, its name in `name`. 201 with a `queued` source and one job; 200 when\nthe same bytes were uploaded before. Owner and administrator only.",
-        "operationId": "upload_source_file",
+        "description": "Start the upload of one document (PDF, DOCX, TXT or CSV, at most 10 MB) straight\nto file storage: 201 with an `uploading` source and the address to `PUT` the file\nto, valid 10 minutes. Send \"finished\" once the file is there. Owner and\nadministrator only.",
+        "operationId": "start_source_upload",
         "parameters": [
           {
             "in": "path",
@@ -24643,47 +24759,24 @@
               "title": "Business Id",
               "type": "string"
             }
-          },
-          {
-            "in": "query",
-            "name": "name",
-            "required": false,
-            "schema": {
-              "default": "",
-              "maxLength": 1000,
-              "title": "Name",
-              "type": "string"
-            }
           }
         ],
         "requestBody": {
           "content": {
-            "application/octet-stream": {
+            "application/json": {
               "schema": {
-                "format": "binary",
-                "type": "string"
+                "$ref": "#/components/schemas/UploadRequest"
               }
             }
           },
-          "description": "The file itself (at most 10 MB), not a form.",
           "required": true
         },
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UploadedSource"
-                }
-              }
-            },
-            "description": "The same bytes were uploaded before (`duplicate`): the existing source, queued again only if it had failed or stalled."
-          },
           "201": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UploadedSource"
+                  "$ref": "#/components/schemas/StartedUpload"
                 }
               }
             },
@@ -24737,7 +24830,7 @@
                 }
               }
             },
-            "description": "file_is_image or file_type_unsupported, or a form was sent instead of the file itself."
+            "description": "file_type_unsupported."
           },
           "422": {
             "content": {
@@ -24747,7 +24840,7 @@
                 }
               }
             },
-            "description": "file_empty, file_too_long, file_no_text, file_encrypted, file_unreadable, or an invalid query. Nothing was stored."
+            "description": "file_empty, or an invalid body."
           },
           "429": {
             "content": {
@@ -24757,7 +24850,7 @@
                 }
               }
             },
-            "description": "upload_in_progress (another upload of this business is being read; `Retry-After`) or upload_limit (50 new documents a day, in the business's time zone; the same bytes of a failed or stalled source count like a new one when they queue it again)."
+            "description": "upload_limit (50 new sources a day, in the business's time zone; an upload that was refused, unfinished or a duplicate counts)."
           },
           "503": {
             "content": {
@@ -24767,7 +24860,7 @@
                 }
               }
             },
-            "description": "unavailable (Storage or the job queue cannot take it; nothing was kept), auth_unavailable or database_unavailable."
+            "description": "unavailable (there is no file storage; nothing was kept), auth_unavailable or database_unavailable."
           },
           "default": {
             "content": {
@@ -24785,7 +24878,116 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Upload Source File",
+        "summary": "Start Source Upload",
+        "tags": [
+          "sources"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/sources/uploads/{source_id}/finished": {
+      "post": {
+        "description": "Say the file of an upload is in storage: the source is `queued` and one job\nreads it. Sent again, or after the worker moved the source on, it answers the\nsource as it is and queues nothing. Owner and administrator only.",
+        "operationId": "finish_source_upload",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Source Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "unavailable (the job queue cannot take it; the source is still `uploading` and this may be sent again), auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Finish Source Upload",
         "tags": [
           "sources"
         ]

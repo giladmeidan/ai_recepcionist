@@ -4,7 +4,8 @@ import type { SourceView } from "../sources/view";
 
 vi.mock("../sources/actions", () => ({ readSourcesAction: vi.fn(), addWebsiteAction: vi.fn() }));
 
-import { SourcesPanel, UploadSaid, type Message } from "./sources-panel";
+import type { Upload } from "../sources/upload";
+import { SourcesPanel, UploadStatus } from "./sources-panel";
 import { WebsiteSaid, type Message as WebsiteMessage } from "./website-form";
 
 const one = (over: Partial<SourceView> = {}): SourceView => ({
@@ -120,25 +121,139 @@ describe.each(["he", "en"] as const)("the uploaded documents in %s", (locale) =>
     expect(out).not.toContain("<b>x");
   });
 
-  it("what an upload came to is said with the file's name in a direction of its own", () => {
-    const said = (message: Message) => text(html(locale, <UploadSaid message={message} />));
-    const named = (out: string) => out.includes("salon.pdf");
-    expect(said({ kind: "busy", name: "salon.pdf" })).toContain("salon.pdf");
-    for (const [duplicate, again] of [
-      [false, false],
-      [true, false],
-      [true, true],
-    ] as const) {
-      const out = html(
-        locale,
-        <UploadSaid message={{ kind: "uploaded", name: "salon.pdf", duplicate, again }} />,
-      );
-      expect(named(out), `${duplicate} ${again}`).toBe(true);
-      expect(out).toContain(
-        '<bdi class="inline-block max-w-full font-medium wrap-anywhere">salon.pdf</bdi>',
-      );
+  const status = (upload: Upload | null, over = false) =>
+    html(
+      locale,
+      <UploadStatus upload={upload} over={over} signInHref="/sign-in" onRetry={() => {}} />,
+    );
+  // In the upload's sentences the name flows with the words: a box of its own would leave the "…" alone on a line.
+  const named = '<bdi class="font-medium wrap-anywhere">salon.pdf</bdi>';
+  // Every live region of the block, with what it says.
+  const live = (out: string) =>
+    [...out.matchAll(/<(p|div) role="status"[^>]*>(.*?)<\/\1>/g)].map((found) =>
+      text(found[2]!).replaceAll("|", ""),
+    );
+  const filled = (words: string, values: Record<string, string>) =>
+    esc(
+      Object.entries(values).reduce(
+        (out, [key, value]) => out.replace(`{${key}}`, value),
+        words.replace(/<\/?file>/g, ""),
+      ),
+    );
+
+  it("uploading: the name, a bar and the percentage; a screen reader hears it four times, not a hundred", () => {
+    const sending = (percent: number): Upload => ({
+      phase: "sending",
+      name: "salon.pdf",
+      percent,
+      source: null,
+    });
+    const out = status(sending(37));
+    expect(out).toContain(named);
+    expect(out).toContain('role="progressbar"');
+    expect(out).toContain('aria-valuenow="37"');
+    expect(out).toContain("width:37%");
+    expect(out).toMatch(/<bdi dir="ltr"[^>]*>37%<\/bdi>/);
+    // The two live regions: the name once, then the quarter passed. The moving percentage is in neither.
+    const said = filled(d.uploading, { name: "salon.pdf" });
+    expect(live(out)).toEqual([said, filled(d.progressSaid, { percent: "25" })]);
+    expect(live(status(sending(49)))).toEqual(live(out));
+    expect(live(status(sending(5)))).toEqual([said, ""]);
+    expect(live(status(sending(75)))[1]).toBe(filled(d.progressSaid, { percent: "75" }));
+    // Nothing going on: the regions are there, empty, so what comes next is heard.
+    expect(live(status(null))).toEqual(["", ""]);
+    expect(status(null)).not.toContain("progressbar");
+  });
+
+  it("a name longer than a line fills the line it starts on, so no end of it is left alone below", () => {
+    const name = "salon_price_list_and_cancellation_policy_2027.pdf";
+    const out = status({ phase: "sending", name, percent: 1, source: null });
+    expect(out).toContain(`<bdi class="font-medium break-all">${name}</bdi>`);
+  });
+
+  it("uploaded: said while the reading goes on, and not after its row says how it ended", () => {
+    const done: Upload = { phase: "done", name: "salon.pdf", source: one({ status: "queued" }) };
+    const out = status(done);
+    expect(out).toContain(named);
+    expect(live(out)[0]).toBe(filled(d.uploaded, { name: "salon.pdf" }));
+    expect(live(status(done, true))).toEqual(["", ""]);
+  });
+
+  it("read and refused: why and what to do stay in the card, as an alert, with the file's name", () => {
+    const done: Upload = { phase: "done", name: "salon.pdf", source: one({ status: "queued" }) };
+    const out = html(
+      locale,
+      <UploadStatus
+        upload={done}
+        over
+        failure="refusal.fileNoText"
+        signInHref="/sign-in"
+        onRetry={() => {}}
+      />,
+    );
+    const alert = /<p role="alert"[^>]*>(.*?)<\/p>/.exec(out)![1]!;
+    expect(alert).toContain(named);
+    expect(alert).toContain(esc(d.refusal.fileNoText));
+    expect(out).not.toContain("<button");
+    expect(live(out)).toEqual(["", ""]);
+  });
+
+  it("refused: why, as an alert, with nothing to try again", () => {
+    const out = status({ phase: "refused", name: "salon.pdf", code: "upload_limit", source: null });
+    expect(out).toMatch(/<p role="alert"[^>]*tabindex="-1"/i);
+    expect(out).toContain(esc(d.refusal.uploadLimit.replace("{count}", "50")));
+    expect(out).not.toContain("<button");
+  });
+
+  it.each([
+    ["lost", () => d.interrupted.lost, () => d.tryUpload],
+    ["failed", () => d.interrupted.failed, () => d.tryUpload],
+    ["unavailable", () => d.refusal.unavailable, () => d.tryUpload],
+    // Only "finished" is sent again: the button does not say the file goes up again.
+    ["unstarted", () => d.interrupted.unstarted, () => d.retry],
+    ["signedOut", () => d.interrupted.signedOut, () => d.retry],
+  ] as const)("stopped (%s): why, as an alert, and a way to try again", (why, words, button) => {
+    const out = status({ phase: "interrupted", name: "salon.pdf", why, source: null });
+    const alert = /<p role="alert"[^>]*>(.*?)<\/p>/.exec(out)![1]!;
+    expect(text(alert).replaceAll("|", "")).toBe(
+      filled(words().replace(/<\/?link>/g, ""), { name: "salon.pdf" }),
+    );
+    expect(out).toContain(`>${esc(button())}</button>`);
+    expect(out).not.toContain("progressbar");
+    // Signed out: the way back in opens in a new tab, so the file stays with this one.
+    if (why === "signedOut") expect(alert).toMatch(/<a href="\/sign-in" target="_blank"/);
+  });
+
+  it("each failure of a file's source is said in its row, with the limits filled in", () => {
+    const failed = (failure_code: string) =>
+      draw(locale, [one({ status: "failed", failure_code })]);
+    expect(failed("duplicate")).toContain(esc(d.failure.duplicate));
+    expect(failed("upload_unfinished")).toContain(esc(d.failure.uploadUnfinished));
+    expect(failed("upload_missing")).toContain(esc(d.failure.uploadMissing));
+    expect(failed("storage_unavailable")).toContain(esc(d.failure.storageUnavailable));
+    expect(failed("file_too_large")).toContain(esc(d.refusal.fileTooLarge.replace("{size}", "10")));
+    expect(draw(locale, [one({ status: "uploading" })])).toContain(esc(d.notFinished));
+  });
+
+  it("a file not yet read, or refused, has no page count to show", () => {
+    const zero = locale === "he" ? "0 עמודים" : "0 pages";
+    for (const status of ["uploading", "queued", "reading", "failed", "stalled"] as const) {
+      const out = text(draw(locale, [one({ status, pages: 0 })], false));
+      expect(out, status).not.toContain(zero);
+      expect(out, status).toContain("PDF");
+      expect(out, status).not.toContain(" · |");
     }
-    expect(said({ kind: "refused", code: "file_no_text" })).toBe(d.refusal.fileNoText);
+    expect(text(draw(locale, [one({ pages: 2 })]))).toContain(
+      locale === "he" ? "שני עמודים" : "2 pages",
+    );
+  });
+
+  it("an upload that stands still says what to do next", () => {
+    const out = draw(locale, [one({ status: "uploading" })]);
+    expect(out).toContain(esc(d.notFinished));
+    expect(d.notFinished).toMatch(
+      locale === "he" ? /אפשר להעלות את הקובץ שוב/ : /upload the file again/i,
+    );
   });
 
   it("an owner has the upload and its hint; a viewer has the list and the reason", () => {

@@ -9,6 +9,23 @@ Last verified: 2026-11-28 (T020 and T039, CLI 3.4.0, on probe stacks). Reference
 (PostgREST), Studio, pg_meta, Storage's S3 endpoint, realtime, edge runtime, analytics, the pooler.
 `make status` prints one line per check and ends `STACK: up`, or `STACK: unhealthy` with the reason.
 
+## The file server for documents (T378)
+
+Uploaded documents do not go to Supabase. `make up` also runs an S3 server of our own, Versity S3 Gateway, in the
+container `aibos_storage_<project_id>` on `127.0.0.1:54328`, with the bucket `documents`; its image is named in
+`scripts/storage-images.txt` (about 125 MB, downloaded once). `make down` removes the container and keeps its two
+volumes (`..._data` the files, `..._iam` the users).
+
+- **Keys:** `~/.config/aibos/storage-<project_id>.env` (mode 600, made once): the server's root pair, the API's pair
+  (may only write) and the worker's pair (may only read and delete). `make up` writes `STORAGE_ENDPOINT_URL`,
+  `STORAGE_REGION`, `STORAGE_BUCKET`, `STORAGE_UPLOAD_KEY_ID`, `STORAGE_UPLOAD_KEY_SECRET`, `STORAGE_READ_KEY_ID` and
+  `STORAGE_READ_KEY_SECRET` into `.env`; the root pair stays out. Restart the API and the worker after they change.
+- **The `files` line** of `make status` checks the container, both keys' rights, the bucket's policy and an upload from
+  the app's origin. A `FAIL` there ends unhealthy but never restarts or holds back Supabase; its text says what to do,
+  usually `make up`.
+- Port 54328 in use: free it and run `make up`. curl older than 7.86 (macOS 13): `brew install curl`, first on `PATH`.
+- A bad or lost key file: restore it, or delete it and run `make up` (new keys; stored files are kept).
+
 ## What is protected, and what is not
 
 - **Closed (T020):** the HTTP paths. The JWT secret, the publishable and secret keys, the signing key and
@@ -81,7 +98,7 @@ grant nothing to `anon`, `authenticated` or `service_role`. It reads counts and 
 ## Per-machine secrets
 
 The CLI's built-in JWT secret, API keys, signing key and S3 keys are public, and so was the old
-`aibos_api` password. Since T020 each machine has its own (not the S3 keys: that endpoint is off).
+`aibos_api` password. Since T020 each machine has its own (not Supabase's S3 keys: that endpoint is off; the file server's keys are above).
 `make up` makes them the first time and never changes or repairs an existing file.
 
 - Where: `~/.config/aibos/` (mode 700, owned by you, not a symlink), two files per `project_id` (mode 600,

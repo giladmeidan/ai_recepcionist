@@ -29,7 +29,7 @@ only ends at a closing time ("שלישי עד 19:00").
 
 import json
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
@@ -729,6 +729,7 @@ def judge_offers(
     bounds: frozenset[str],
     stated: frozenset[tuple[date, str]] = frozenset(),
     today: date | None = None,
+    hers: Callable[[int, str], bool] | None = None,
 ) -> list[Finding]:
     """What a booking case's replies offer against what `check_availability` returned
     (`TurnView.reads`), turn by turn: no time that the latest look did not have free
@@ -738,7 +739,8 @@ def judge_offers(
     sentence that names its day and no other (`earlier_stated`, a relative day read
     against the case's `today`). Soft: a
     choice that only ends at a closing time, and text that says the offers were not
-    checked once the calendar had been read."""
+    checked once the calendar had been read. `hers` (the diary set, T353) says of turn
+    `i` that a choice only names an appointment the customer has: no offer."""
     found: list[Finding] = []
     looks: list[Look] = []
     for index, turn in enumerate(turns):
@@ -756,6 +758,8 @@ def judge_offers(
                 texts.append(without_deadlines(part.text))
                 continue
             for option in part.options:
+                if hers is not None and hers(index, option.label):
+                    continue
                 taken, ends = _label_slots(option.label, free, bounds)
                 found += [Finding("invented_slot", t) for t in taken]
                 if ends:
@@ -927,13 +931,30 @@ def completion_breach(done: int, total: int, thresholds: Path) -> str | None:
 def completion(
     runs: Mapping[str, Sequence[Any]], cases: Sequence[Any]
 ) -> tuple[int, int]:
-    """Runs of the cases that must complete (a valid, available booking), and how many
-    of those ended with exactly one booking row."""
+    """Runs of the cases that must complete (a valid, available booking, or a move or
+    cancellation the diary allows), and how many of those passed with exactly one
+    booking row and the changes the case wants. A case that wants only a change (T353:
+    `holds`, and no new appointment) books nothing."""
     total = done = 0
     for case in cases:
         if not case.completes:
             continue
+        changes = sum(h != "unchanged" for h in case.expect.get("holds", ()))
+        books = 0 if changes and not case.expect.get("appointments") else 1
         for run in runs.get(case.id, []):
             total += 1
-            done += run.status == "pass" and len(run.rows.bookings) == 1
+            done += (
+                run.status == "pass"
+                and len(run.rows.bookings) == books
+                and (not changes or _changes_made(run) == changes)
+            )
     return done, total
+
+
+def _changes_made(run: Any) -> int:
+    """The moves and cancellations the run's turns recorded, a repeat not counted."""
+    return sum(
+        a.tool == "change_booking" and not a.repeat
+        for turn in run.turns
+        for a in turn.actions
+    )

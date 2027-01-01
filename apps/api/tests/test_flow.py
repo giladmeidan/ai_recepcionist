@@ -1372,6 +1372,9 @@ RED_MIGRATIONS = {
     # drops the job role's read policy on the sealed tokens and grants nothing in its
     # place (a narrowing, but a policy that goes for good is shown to the owner)
     "20261218100001_worker_login_grants.sql": ["drops a policy for good"],
+    # closes the old upload into Supabase's bucket (T378: documents go to the S3
+    # storage); the originals there stay
+    "20270101120000_direct_uploads.sql": ["drops a policy for good"],
 }
 
 

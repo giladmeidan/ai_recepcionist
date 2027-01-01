@@ -1048,6 +1048,8 @@
       "handed_off": "The receptionist handed the chat to a person",
       "booked": "The receptionist booked an appointment in the calendar",
       "lead_captured": "The receptionist saved a lead for the owner",
+      "moved": "The customer moved an appointment in the calendar",
+      "cancelled": "The customer cancelled an appointment in the calendar",
       "other": "The receptionist did something",
       "repeat": "(already recorded earlier, not recorded again)",
       "technical": "Technical details",
@@ -1055,7 +1057,9 @@
         "message_taken": "Recorded",
         "handed_off": "Handed off",
         "booked": "Booked",
-        "lead_captured": "Recorded"
+        "lead_captured": "Recorded",
+        "moved": "Moved",
+        "cancelled": "Cancelled"
       }
     },
     "facts": {
@@ -1403,6 +1407,7 @@
       "review": "Review the suggestions",
       "failedWebsite": "I couldn't read the website <file>{name}</file>.",
       "failedFile": "I couldn't read the file <file>{name}</file>.",
+      "duplicateFile": "I already had the file <file>{name}</file> from before, so I didn't read it again.",
       "kinds": {
         "location": "{count, plural, one {1 detail about the location and contact} other {# details about the location and contact}}",
         "hours": "{count, plural, one {1 day of opening hours} other {# days of opening hours}}",
@@ -1750,12 +1755,19 @@
     "tab": "Sources",
     "title": "Documents about the business",
     "upload": "Upload a document",
-    "uploading": "Uploading {name}…",
+    "uploading": "Uploading <file>{name}</file>…",
+    "progressLabel": "Upload progress of {name}",
+    "progressSaid": "{percent}% of the file uploaded.",
     "hint": "A PDF, Word, TXT or CSV file with text, up to {size}MB and {pages} pages. The setup agent reads it and suggests details for the Business Brain, and you decide what to approve.",
     "hintReadOnly": "You can see the documents and websites that were read. Only owners and administrators can upload documents or have a website read.",
     "uploaded": "<file>{name}</file> was uploaded, and the setup agent is starting to read it.",
-    "duplicate": "<file>{name}</file> was already uploaded, so it was not added again.",
-    "duplicateAgain": "<file>{name}</file> was already uploaded, so reading it started again.",
+    "interrupted": {
+      "lost": "The connection dropped, and <file>{name}</file> did not finish uploading.",
+      "failed": "<file>{name}</file> could not be uploaded.",
+      "unstarted": "<file>{name}</file> was uploaded, but reading it has not started yet.",
+      "signedOut": "<file>{name}</file> was uploaded, but you were signed out, so reading it has not started yet. <link>Sign in again in a new tab</link>, come back here and try again."
+    },
+    "tryUpload": "Try the upload again",
     "listLabel": "Documents and websites that were read",
     "listTitle": "Documents and websites that were read",
     "empty": "No documents have been uploaded and no websites read yet.",
@@ -1769,6 +1781,7 @@
     },
     "pages": "{count, plural, one {1 page} other {# pages}}",
     "status": {
+      "uploading": "Uploading",
       "queued": "Waiting to be read",
       "reading": "Being read",
       "done": "Read",
@@ -1777,6 +1790,7 @@
     },
     "stalled": "Reading got stuck. Upload the file again to start it over.",
     "reading": "The setup agent is reading the document. You can carry on, and the list updates by itself.",
+    "notFinished": "The upload has not finished yet. If it isn't moving, upload the file again.",
     "queued": "The document is waiting for its turn.",
     "found": {
       "new": "{count, plural, one {1 new suggestion} other {# new suggestions}}",
@@ -1802,7 +1816,11 @@
       "modelFailed": "Reading failed. Upload the file again.",
       "modelCutOff": "The document is too long to read in one go. Split it into several files.",
       "timedOut": "Reading took too long. Upload the file again.",
-      "internalError": "Something went wrong while reading. Upload the file again."
+      "internalError": "Something went wrong while reading. Upload the file again.",
+      "duplicate": "This file was uploaded before, so it was not read again.",
+      "uploadMissing": "The file did not reach us. Upload it again.",
+      "uploadUnfinished": "The upload did not finish. Upload the file again.",
+      "storageUnavailable": "Something went wrong with our file storage. Upload the file again later."
     },
     "refusal": {
       "fileEmpty": "The file is empty. Choose another file.",
@@ -1814,14 +1832,11 @@
       "fileTypeUnsupported": "This type of file isn't supported. Upload a PDF, Word, TXT or CSV file.",
       "fileUnreadable": "We couldn't open the file. Try saving it again and uploading it.",
       "unavailable": "Documents can't be uploaded right now, and the file was not saved. Try again in a moment.",
-      "uploadInProgress": "Another document is being uploaded right now. Try again in a few seconds.",
       "uploadLimit": "You've reached the limit of {count} new documents a day. You can carry on tomorrow.",
       "signedOut": "You were signed out, and the file was not saved. Sign in again.",
-      "forbidden": "Only owners and administrators can upload documents.",
-      "unsure": "The connection dropped, and we're not sure the file was saved. Refresh the list to check."
+      "forbidden": "Only owners and administrators can upload documents."
     },
-    "pollFailed": "We couldn't refresh the list, so it may be out of date.",
-    "refresh": "Refresh the list"
+    "pollFailed": "We couldn't refresh the list, so it may be out of date."
   },
   "Website": {
     "title": "Read a website",
@@ -2579,6 +2594,11 @@
     "chat": {
       "offered": "Ready answers offered to the customer"
     },
+    "nobodyWorks": {
+      "title": "The booking scenario of the next full test may fail",
+      "text": "According to the diary, there is no open time in the next 14 days at which someone on the team works and gives a bookable service. In the next full test the receptionist may rightly refuse to book, and that scenario then counts as failed. Update the hours and services on \"Team\"."
+    },
+    "notesDisagree": "The booking scenario failed. The notes about the team may not agree with \"Team\": the time was chosen by the team's hours in the diary, and the receptionist answers by the notes. Make them agree, then test again.",
     "short": {
       "title": "A short test is enough for this change",
       "refusedTitle": "This change needs the full test",
@@ -2589,9 +2609,11 @@
       "notTestedText": "The other services, policies, complaints, questions with no information, and switching to English. If an old price or time is also written in an FAQ or a policy, the short test will not find it.",
       "teamNote": {
         "opening_hours": "The test picks a time by the opening hours, and does not read what the notes about the team say. If nobody works at that time, the receptionist will rightly refuse and the scenario will not pass. In that case, run the full test.",
-        "diary": "The time was chosen by the team's hours in the diary, and the receptionist answers by the notes about the team. If they say otherwise, she will refuse and the scenario will not pass. In that case, run the full test.",
-        "after": "If the receptionist refused to book because, by the notes, nobody on the team works at that time, she was right. Running it again will not help; you can run the full test."
+        "diary": "The time was chosen by the team's hours in the diary, and the receptionist answers by the notes about the team. If they say otherwise, she will refuse and the scenario will not pass. Make the notes about the team and \"Team\" agree.",
+        "after": "If the receptionist refused to book because, by the notes, nobody on the team works at that time, the notes about the team and \"Team\" do not agree. Make them agree, then test again.",
+        "afterOpeningHours": "If the receptionist refused to book because, by the notes, nobody on the team works at that time, she was right. Running it again will not help; you can run the full test."
       },
+      "nobodyAtAll": "According to the diary, there is no open time in the next 14 days at which someone on the team works and gives a bookable service, so there is no short test. The booking scenario of a full test may fail too: the receptionist may rightly refuse to book. Update the hours and services on \"Team\".",
       "toStaff": "Go to Team",
       "run": "Run the short test",
       "running": "Running…",
@@ -2608,7 +2630,7 @@
         "last_full_run_failed": "The last full test did not pass. A full test that passes is needed first.",
         "closed_now": "The business is closed now, and the receptionist only takes messages outside opening hours. Run the short test when the business is open, or the full test now.",
         "full_run_going": "A full test is running now, and at least one scenario in it did not pass. When it ends it will be clear whether a short test is possible.",
-        "nobody_works_then": "According to the diary, nobody on the team gives the service at the times the short test has to try, so no appointment can be booked then. Update the hours and services on \"Team\", or run the full test. The full test does not look at the team's hours in the diary.",
+        "nobody_works_then": "According to the diary, nobody on the team gives the service at the times the short test has to try, so no appointment can be booked then. Update the hours and services on \"Team\", or run the full test, which looks for a time when someone on the team does work.",
         "nothing_changed": "Nothing changed since the last version that passed the full test.",
         "unknown": "This change needs all the scenarios to be run."
       }
@@ -3340,12 +3362,16 @@
       "noShow": "No-show",
       "fromBefore": "Started the day before",
       "toAfter": "Goes on to the next day",
+      "movedByCustomer": "Moved by the customer",
+      "movedShort": "Moved",
+      "cancelledByCustomer": "Cancelled by the customer",
       "week": "Days of the week",
       "filter": "Whose appointments to show",
       "all": "Everyone",
       "list": "Appointments by time",
       "listEmpty": "No appointments to show.",
       "cancelled": "Cancelled appointments ({count})",
+      "cancelledByCustomers": "{count, plural, one {# cancelled by the customer} other {# cancelled by the customer}}",
       "timeOff": "Blocked time and time off on this day",
       "when": "{day}, {from} to {to}"
     },
@@ -3358,6 +3384,8 @@
       "phone": "Phone",
       "wasCancelled": "This appointment was cancelled.",
       "wasNoShow": "Marked as a no-show.",
+      "customerMoved": "The customer moved this appointment, in a chat with the receptionist.",
+      "customerCancelled": "The customer cancelled this appointment, in a chat with the receptionist.",
       "move": "Move",
       "cancel": "Cancel appointment",
       "noShow": "Mark as no-show",
@@ -3461,7 +3489,6 @@
       "title": "Booking settings",
       "loadError": "We could not load the booking settings.",
       "readOnly": "Only the owner and administrators can change these settings.",
-      "notYet": "Not possible yet: customers moving or cancelling an appointment through the receptionist, and you approving an appointment before it is booked. Both come later.",
       "templates": {
         "hair_salon": {
           "name": "Hair salon",
@@ -3498,8 +3525,8 @@
         "noQuestions": "No extra questions",
         "cancel": "Customers cancel alone until {span} before",
         "gap": "A gap of {span} after each appointment",
-        "firstVisit": "A first appointment waits for your approval",
-        "always": "Every appointment waits for your approval",
+        "firstVisit": "For a first appointment she takes a message and does not book",
+        "always": "For every appointment she takes a message and does not book",
         "choose": "Start from this template",
         "chooseLabel": "Start from the template: {name}",
         "without": "Start without a template",
@@ -3571,7 +3598,7 @@
         "picks": "The customer can pick the person",
         "picksHint": "When off, the appointment is booked with whoever is free.",
         "approval": "Your approval before it is booked",
-        "approvalHint": "The time is held until you approve.",
+        "approvalHint": "Where approval is needed the receptionist neither books nor moves an appointment: she takes a message for the team. Cancelling still works.",
         "questions": "What is asked before booking",
         "questionsHint": "Name and phone are always kept. You can add up to 3 questions.",
         "health": "We do not ask about health, medication or pregnancy.",
@@ -3635,8 +3662,9 @@
         "offer": "There is a time {when} at 16:00. Shall I book it?",
         "yes": "Yes",
         "booked": "It is booked.",
-        "held": "The time is held. I will tell you here once the business approves.",
-        "heldFirst": "This is a first appointment, so the time is held. I will tell you here once the business approves.",
+        "messageAlways": "The business approves appointments itself, so I cannot book here. Shall I leave the team a message?",
+        "messageFirst": "This is a first appointment, which the business approves itself. Shall I leave the team a message?",
+        "noted": "The team has your message.",
         "cancelAsk": "And if I need to cancel?",
         "cancelUntil": "You can cancel here until {span} before. After that the request goes to the business.",
         "cancelAnytime": "You can cancel here until the appointment starts.",

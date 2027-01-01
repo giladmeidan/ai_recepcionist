@@ -1,23 +1,27 @@
-"""What a customer's booking asks of the diary (T352, ADR-046): which times each person
-has, and the appointment a yes makes. Code decides; the model only names what it wants.
+"""What a customer's booking, move and cancellation ask of the diary (T352, T353,
+ADR-046): which times each person has, the appointment a yes makes, and the changes a
+yes makes to it. Code decides; the model only names what it wants.
 
 Who may. The worker is no user: it passes `as_job=True` and Row-Level Security holds
-it to its own business's rows, to reading, and to adding appointments. A member (the
-playground) passes nothing: the desk's roles are checked here, and the policies say the
-same. No entry here moves or cancels anything.
+it to its own business's rows: to reading, to adding appointments, and to changing one
+the receptionist booked that is still booked and ahead. A member (the playground)
+passes nothing: the desk's roles are checked here, and the policies say the same.
+
+WHOSE APPOINTMENT IS NOT DECIDED HERE. An appointment is named by the request key its
+booking made: the caller hands only the keys of the chat's own contact (T353, point 1).
 
 What is the published version's. The treatment's length, its name and the zone it was
 published in come with the call (`Treatment`): an unpublished edit of the Brain never
-reaches a customer. Staff, hours, time off, appointments and the booking rules are read
-as they are now.
+reaches a customer. A move keeps the appointment's own length. Staff, hours, time off,
+appointments and the booking rules are read as they are now.
 
-`customer_book` writes under the business's write lock and checks everything again
-there. It returns inside the caller's transaction: nobody is told "booked" before that
-transaction commits. A refusal is `DiaryRefused`, a code and nothing of the
-customer's."""
+Every write is made under the business's write lock and checks everything again there.
+It returns inside the caller's transaction: nobody is told "booked", "moved" or
+"cancelled" before that transaction commits. A refusal is `DiaryRefused`, a code and
+nothing of the customer's."""
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
@@ -34,17 +38,21 @@ from aibos_api.modules.diary.appointments import (
     find_appointment,
     insert_appointment,
     people_starts,
+    write_appointment,
 )
 from aibos_api.modules.diary.models import (
+    AppointmentStatus,
     AppointmentView,
     Approval,
     CustomerBooking,
+    CustomerChange,
     DiarySettings,
     Mode,
     StaffView,
 )
 from aibos_api.modules.diary.staff import staff_rows
 from aibos_api.modules.diary.store import (
+    APPOINTMENT_COLUMNS,
     DESK,
     MEMBERS,
     busy_between,
@@ -64,12 +72,17 @@ __all__ = [
     "Look",
     "PersonTimes",
     "Refusal",
+    "Standing",
     "Treatment",
+    "Upcoming",
     "appointment_by_key",
     "customer_book",
+    "customer_cancel",
     "customer_look",
+    "customer_move",
     "customer_rules",
     "customer_team",
+    "customer_upcoming",
 ]
 
 
@@ -83,6 +96,11 @@ class Refusal(StrEnum):
     TAKEN = "time_taken"  # another appointment of this person is there, gap included
     # This person has no such customer start now: the person or a booking rule.
     NOT_FREE = "time_not_free"
+    # No appointment of this key that the receptionist booked: one answer for all.
+    NOT_CHANGEABLE = "not_changeable"
+    TOO_LATE = "too_late"  # past the salon's limit before the start
+    # Not booked any more, or not at the time and person the summary showed.
+    CHANGED = "appointment_changed"
 
 
 class DiaryRefused(Exception):
@@ -101,6 +119,30 @@ class Treatment:
     name: str
     duration_minutes: int | None
     time_zone: str
+
+
+@dataclass(frozen=True)
+class Standing:
+    """The person and time of an appointment as the summary showed them."""
+
+    staff_id: uuid.UUID
+    starts_at: datetime
+
+
+@dataclass(frozen=True)
+class Upcoming:
+    """A booked appointment that is still ahead, at its time now. `changeable`: the
+    customer may move or cancel it here (the receptionist booked it, the salon books in
+    the diary and its limit has not passed)."""
+
+    request_key: uuid.UUID
+    service_id: uuid.UUID
+    service_name: str
+    staff_id: uuid.UUID
+    person_name: str
+    starts_at: datetime
+    ends_at: datetime
+    changeable: bool
 
 
 @dataclass(frozen=True)
@@ -155,20 +197,32 @@ async def customer_look(
     *,
     verified_phone: str | None,
     as_job: bool = False,
+    moving: uuid.UUID | None = None,
 ) -> Look:
     """The starts a customer may take from `first_day` to `last_day` (notice, last
     bookable day, step, hours, breaks, time off, closed dates and gap), per person.
-    `verified_phone` is the channel's own number for the chat, or None. Raises
-    `DiaryRefused`, never for a time: a look with no free time has empty `starts`."""
+    `verified_phone` is the channel's own number for the chat, or None. `moving` is the
+    request key of an appointment to move: its own time counts as free, the times are
+    for its own length, and where it stands now is not offered. Raises `DiaryRefused`:
+    for a time only about the appointment to move; a look with no free time has empty
+    `starts`."""
     if not as_job:
         await require_role(session, business_id, DESK)
+    moved: AppointmentView | None = None
+    if moving is not None:
+        moved = await _ours(session, business_id, moving)
+        if moved.status is not AppointmentStatus.BOOKED:
+            raise DiaryRefused(Refusal.CHANGED)
+        _in_time(moved, await read_settings(session, business_id), now)
     rules, zone, minutes = await _open_to_customers(
-        session, business_id, treatment, now, verified_phone
+        session, business_id, treatment, now, verified_phone, moved=moved
     )
     people = [
         person
         for person in await staff_rows(session, business_id, now)
-        if person.is_active and treatment.service_id in person.service_ids
+        if person.is_active
+        and treatment.service_id in person.service_ids
+        and (moved is None or rules.customer_picks_staff or person.id == moved.staff_id)
     ]
     if not people:
         raise DiaryRefused(Refusal.NOT_BOOKABLE)
@@ -192,7 +246,10 @@ async def customer_look(
         earliest=earliest,
         first_day=first_day,
         last_day=last_day,
+        without=None if moved is None else moved.id,
     ):
+        if moved is not None and person.id == moved.staff_id:
+            starts = [s for s in starts if s.timestamp() != moved.starts_at.timestamp()]
         booked: dict[date, int] = {}
         for appointment in day.appointments:
             on = appointment.start.astimezone(zone).date()
@@ -240,28 +297,7 @@ async def customer_book(
     # Sums are made on UTC: on the wall clock one is wrong at a clock change.
     start = booking.starts_at.astimezone(UTC)
     end = start + timedelta(minutes=minutes)
-    day = start.astimezone(zone).date()
-    earliest, horizon = customer_bounds(rules, now, zone)
-    free: list[datetime] = []
-    if earliest.astimezone(zone).date() <= day <= horizon:
-        ((_, _, free),) = await people_starts(
-            session,
-            business_id,
-            [person],
-            rules,
-            zone,
-            duration_minutes=minutes,
-            earliest=earliest,
-            first_day=day,
-            last_day=day,
-        )
-    # By the instant: two zones' times of a repeated hour never compare equal.
-    if start.timestamp() not in {s.timestamp() for s in free}:
-        gap = timedelta(minutes=rules.gap_minutes)
-        near = await busy_between(
-            session, business_id, start - gap, end + gap, staff_id=person.id
-        )
-        raise DiaryRefused(Refusal.TAKEN if near else Refusal.NOT_FREE)
+    await _check_free(session, business_id, person, rules, zone, start, end, now)
     try:
         made = await insert_appointment(
             session,
@@ -304,15 +340,297 @@ async def appointment_by_key(
     return await find_appointment(session, business_id, "request_key", request_key)
 
 
+async def customer_upcoming(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    request_keys: Collection[uuid.UUID],
+    now: datetime,
+    *,
+    as_job: bool = False,
+) -> list[Upcoming]:
+    """Which of the appointments these keys made are booked and still ahead, at their
+    time now, earliest first. A key of no such appointment is left out. No customer's
+    name, phone or answers are read."""
+    if not as_job:
+        await require_role(session, business_id, MEMBERS)
+    if not request_keys:
+        return []
+    rules = await read_settings(session, business_id)
+    result = await session.execute(
+        text(
+            "select a.request_key, a.service_id, a.service_name, a.staff_id, "
+            "s.name, a.starts_at, a.ends_at, a.by_receptionist "
+            "from public.diary_appointments a join public.diary_staff s "
+            "on s.business_id = a.business_id and s.id = a.staff_id "
+            "where a.business_id = :b and a.request_key = any(:keys) "
+            "and a.status = 'booked' and a.starts_at > :now "
+            "order by a.starts_at, a.id"
+        ),
+        {"b": business_id, "keys": list(request_keys), "now": now},
+    )
+    return [
+        Upcoming(
+            row.request_key,
+            row.service_id,
+            row.service_name,
+            row.staff_id,
+            row.name,
+            row.starts_at,
+            row.ends_at,
+            rules.mode is Mode.OWN
+            and row.by_receptionist
+            and not _too_late(row.starts_at, rules, now),
+        )
+        for row in result
+    ]
+
+
+async def customer_move(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    treatment: Treatment,
+    request_key: uuid.UUID,
+    shown: Standing,
+    staff_id: uuid.UUID,
+    starts_at: datetime,
+    now: datetime,
+    *,
+    verified_phone: str | None,
+    as_job: bool = False,
+) -> tuple[AppointmentView, bool]:
+    """Move the appointment of this key from where the summary showed it to
+    `staff_id` at `starts_at`, in one UPDATE, under every rule of a customer's booking;
+    its treatment and length stay. `treatment` is the appointment's own, as published
+    (its `duration_minutes` is not used). The flag is False when the customer's move
+    there was made already: nothing is written. Raises `DiaryRefused`, and then the old
+    time stands."""
+    if not as_job:
+        await require_role(session, business_id, DESK)
+    await take_write_lock(session, business_id)
+    before = await _ours(session, business_id, request_key)
+    start = starts_at.astimezone(UTC)
+    target = (staff_id, start.timestamp())
+    was = (shown.staff_id, shown.starts_at.timestamp())
+    here = (before.staff_id, before.starts_at.timestamp())
+    if target != was and here == target and _made(before, CustomerChange.MOVED):
+        return before, False
+    rules = await read_settings(session, business_id)
+    if rules.mode is not Mode.OWN:
+        raise DiaryRefused(Refusal.DIARY_OFF)
+    if before.status is not AppointmentStatus.BOOKED or here != was:
+        raise DiaryRefused(Refusal.CHANGED)
+    _in_time(before, rules, now)
+    _, zone, minutes = await _open_to_customers(
+        session, business_id, treatment, now, verified_phone, moved=before
+    )
+    person = next(
+        (
+            p
+            for p in await staff_rows(session, business_id, now)
+            if p.id == staff_id
+            and p.is_active
+            and before.service_id in p.service_ids
+            and (rules.customer_picks_staff or p.id == before.staff_id)
+        ),
+        None,
+    )
+    # Where it stands already is no move, and must not be marked as one.
+    if person is None or target == here:
+        raise DiaryRefused(Refusal.NOT_FREE)
+    end = start + timedelta(minutes=minutes)
+    await _check_free(
+        session, business_id, person, rules, zone, start, end, now, without=before.id
+    )
+    moved = await _change(
+        session,
+        business_id,
+        before,
+        "staff_id = :staff, starts_at = :start, ends_at = :end, "
+        "customer_change = 'moved'",
+        {"staff": person.id, "start": start, "end": end},
+    )
+    await audit_appointment(
+        session,
+        business_id,
+        AuditAction.DIARY_APPOINTMENT_MOVED,
+        moved,
+        {"from_staff_id": str(before.staff_id), "by": "customer"},
+    )
+    return moved, True
+
+
+async def customer_cancel(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    request_key: uuid.UUID,
+    shown: Standing,
+    now: datetime,
+    *,
+    as_job: bool = False,
+) -> tuple[AppointmentView, bool]:
+    """Cancel the appointment of this key, if it stands where the summary showed it.
+    Allowed also where the salon approves bookings itself. The flag is False when the
+    customer cancelled it already: nothing is written. Raises `DiaryRefused`."""
+    if not as_job:
+        await require_role(session, business_id, DESK)
+    await take_write_lock(session, business_id)
+    before = await _ours(session, business_id, request_key)
+    was = (shown.staff_id, shown.starts_at.timestamp())
+    here = (before.staff_id, before.starts_at.timestamp())
+    if here == was and _made(before, CustomerChange.CANCELLED):
+        return before, False
+    rules = await read_settings(session, business_id)
+    if rules.mode is not Mode.OWN:
+        raise DiaryRefused(Refusal.DIARY_OFF)
+    if before.status is not AppointmentStatus.BOOKED or here != was:
+        raise DiaryRefused(Refusal.CHANGED)
+    _in_time(before, rules, now)
+    gone = await _change(
+        session,
+        business_id,
+        before,
+        "status = 'cancelled', customer_change = 'cancelled'",
+        {},
+    )
+    await audit_appointment(
+        session,
+        business_id,
+        AuditAction.DIARY_APPOINTMENT_CANCELLED,
+        gone,
+        {"by": "customer"},
+    )
+    return gone, True
+
+
+async def _ours(
+    session: AsyncSession, business_id: uuid.UUID, request_key: uuid.UUID
+) -> AppointmentView:
+    """The appointment of this key, if the receptionist booked it: the desk's, and one
+    that is not there, are the same refusal."""
+    found = await find_appointment(
+        session,
+        business_id,
+        "request_key",
+        request_key,
+        receptionist_s=True,
+    )
+    if found is None:
+        raise DiaryRefused(Refusal.NOT_CHANGEABLE)
+    return found
+
+
+def _made(appointment: AppointmentView, change: CustomerChange) -> bool:
+    """Does the appointment already show the customer's own `change`?"""
+    status = (
+        AppointmentStatus.CANCELLED
+        if change is CustomerChange.CANCELLED
+        else AppointmentStatus.BOOKED
+    )
+    return (appointment.status, appointment.customer_change) == (status, change)
+
+
+def _too_late(starts_at: datetime, rules: DiarySettings, now: datetime) -> bool:
+    """Has the salon's limit before the present start passed (or the start itself)?"""
+    start = starts_at.astimezone(UTC)
+    return now >= start or now > start - timedelta(minutes=rules.cancel_until_minutes)
+
+
+def _in_time(appointment: AppointmentView, rules: DiarySettings, now: datetime) -> None:
+    if _too_late(appointment.starts_at, rules, now):
+        raise DiaryRefused(Refusal.TOO_LATE)
+
+
+async def _change(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    before: AppointmentView,
+    assignments: str,
+    values: Mapping[str, object],
+) -> AppointmentView:
+    """The customer's one UPDATE, of the row as `before` read it. `assignments` is this
+    module's own text, never a value. No row touched is a refusal, never a success:
+    the job's policy also asks the database's clock."""
+    try:
+        changed = await write_appointment(
+            session,
+            f"update public.diary_appointments set {assignments}, updated_at = now() "
+            "where business_id = :b and id = :id and status = 'booked' "
+            "and by_receptionist and staff_id = :was_staff and starts_at = :was_start "
+            f"returning {APPOINTMENT_COLUMNS}",
+            {
+                **values,
+                "b": business_id,
+                "id": before.id,
+                "was_staff": before.staff_id,
+                "was_start": before.starts_at,
+            },
+        )
+    except AppError as error:
+        if error.code is not ErrorCode.TIME_TAKEN:
+            raise
+        raise DiaryRefused(Refusal.TAKEN) from None
+    if changed is None:
+        raise DiaryRefused(Refusal.CHANGED)
+    return changed
+
+
+async def _check_free(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    person: StaffView,
+    rules: DiarySettings,
+    zone: ZoneInfo,
+    start: datetime,
+    end: datetime,
+    now: datetime,
+    *,
+    without: uuid.UUID | None = None,
+) -> None:
+    """Refuse a start that is not one of this person's customer starts now. `start`
+    and `end` are in UTC."""
+    day = start.astimezone(zone).date()
+    earliest, horizon = customer_bounds(rules, now, zone)
+    free: list[datetime] = []
+    if earliest.astimezone(zone).date() <= day <= horizon:
+        ((_, _, free),) = await people_starts(
+            session,
+            business_id,
+            [person],
+            rules,
+            zone,
+            duration_minutes=(end - start) // timedelta(minutes=1),
+            earliest=earliest,
+            first_day=day,
+            last_day=day,
+            without=without,
+        )
+    # By the instant: two zones' times of a repeated hour never compare equal.
+    if start.timestamp() not in {s.timestamp() for s in free}:
+        gap = timedelta(minutes=rules.gap_minutes)
+        near = await busy_between(
+            session,
+            business_id,
+            start - gap,
+            end + gap,
+            staff_id=person.id,
+            without=without,
+        )
+        raise DiaryRefused(Refusal.TAKEN if near else Refusal.NOT_FREE)
+
+
 async def _open_to_customers(
     session: AsyncSession,
     business_id: uuid.UUID,
     treatment: Treatment,
     now: datetime,
     verified_phone: str | None,
+    *,
+    moved: AppointmentView | None = None,
 ) -> tuple[DiarySettings, ZoneInfo, int]:
     """What holds for every person and time: the mode, the salon's approval, the zone
-    and the treatment. Returns the rules, the zone and the published length."""
+    and the treatment. Returns the rules, the zone and the length: the published one,
+    or the own length of the appointment being `moved`, whose treatment must be the one
+    given."""
     rules = await read_settings(session, business_id)
     if rules.mode is not Mode.OWN:
         raise DiaryRefused(Refusal.DIARY_OFF)
@@ -324,7 +642,12 @@ async def _open_to_customers(
     zone = await read_time_zone(session, business_id)
     if zone != treatment.time_zone:
         raise DiaryRefused(Refusal.TIME_ZONE)
-    minutes = treatment.duration_minutes
+    if moved is None:
+        minutes = treatment.duration_minutes
+    elif moved.service_id == treatment.service_id:
+        minutes = (moved.ends_at - moved.starts_at) // timedelta(minutes=1)
+    else:
+        minutes = None
     if minutes is None or treatment.service_id not in await read_services(
         session, business_id
     ):

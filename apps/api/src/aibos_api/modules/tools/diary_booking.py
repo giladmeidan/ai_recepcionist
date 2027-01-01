@@ -808,6 +808,9 @@ def _refusal(code: PeopleCode) -> str:
         PeopleCode.TIME_ZONE: "no_calendar",
         PeopleCode.APPROVAL_NEEDED: "approval_needed",
         PeopleCode.NOT_BOOKABLE: "service_not_bookable",
+        PeopleCode.NOT_CHANGEABLE: "not_changeable",
+        PeopleCode.TOO_LATE: "too_late",
+        PeopleCode.CHANGED: "appointment_changed",
     }[code]
 
 

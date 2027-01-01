@@ -525,10 +525,21 @@ async def test_a_booking_asked_for_again_is_told_as_the_diary_has_it(
             "update public.diary_appointments set status = 'cancelled' "
             f"where business_id = '{salon.business}'"
         )
-    await salon.turn(ASKS, propose("נועה"), said("בודקת עם הצוות. לכתוב הודעה?"))
-    code = "booking_changed" if cancelled else "already_booked"
-    assert salon.refusals() == [code]
-    assert "פרטי התור" not in salon.bodies()[-1]
+    if not cancelled:
+        await salon.turn(ASKS, propose("נועה"), said("בודקת עם הצוות. לכתוב הודעה?"))
+        assert salon.refusals() == ["already_booked"]
+        assert "פרטי התור" not in salon.bodies()[-1]
+        return
+    # T353 point 11: a cancelled one is summed up again, and a new yes books it.
+    # The salon's questions come first, as before any summary.
+    await salon.turn(ASKS, propose("נועה"), said("בשמחה."))
+    assert salon.refusals() == ["question_not_asked"]
+    await salon.turn("ארוך, ואין רגישות", propose("נועה"), said("תודה."))
+    assert "פרטי התור" in salon.bodies()[-1]
+    await salon.turn("כן", create("נועה"), booked())
+    assert salon.refusals() == ["question_not_asked"]
+    assert salon.total("bookings") == 2
+    assert salon.appointments() == ["01 10 נועה booked", "01 10 נועה cancelled"]
 
 
 # --- criterion 6: the answers ---------------------------------------------------------

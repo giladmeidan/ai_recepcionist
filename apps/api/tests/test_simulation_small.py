@@ -18,7 +18,10 @@ from aibos_api.modules.simulation.scenarios import (
     generate_short,
 )
 from aibos_api.modules.simulation.short import (
+    TEAM_PREFIX,
     base_version_of,
+    full_generator,
+    is_full_name,
     scenarios_of_run,
     short_generator,
 )
@@ -569,3 +572,123 @@ def test_a_name_with_bookings_the_draft_does_not_offer_makes_no_scenarios() -> N
         assert base_version_of(broken) is None
     with pytest.raises(ValueError):
         short_generator(1, [(1296, 1, 600)])
+
+
+# --- the full test asks for a time someone on the team works (T387) ------------------
+
+BOOKINGS = ("booking_free", "booking_busy", "handoff.booking_failed")
+
+
+def full(
+    *team: PersonHours, draft: SnapshotDocument = BASE
+) -> tuple[list[Scenario], TeamPicks]:
+    picks = TeamPicks(team, draft, CLOCK)
+    return generate(draft, CLOCK, picks=picks), picks
+
+
+def asked(made: list[Scenario], service: int, at: datetime) -> None:
+    """Every booking of the full run asks for this service at this time."""
+    found = by_key(made)
+    for key in BOOKINGS:
+        scenario = found[key]
+        assert scenario.service_id == str(BASE.services[service].id), key
+        assert scenario.start == at, key
+        assert BASE.services[service].name in scenario.lines[0], key
+        assert at.strftime("%H:%M") in scenario.lines[0], key
+    assert found["booking_busy"].busy_on == at.date()
+
+
+@pytest.mark.parametrize(
+    ("team", "service", "at"),
+    [
+        # The first service's worker comes later that first open day (Tuesday).
+        ([person(0, tue="14:00-18:00")], 0, datetime(2027, 3, 2, 14, tzinfo=ZONE)),
+        # ... or only on another day.
+        ([person(0, thu="12:00-15:00")], 0, datetime(2027, 3, 4, 12, tzinfo=ZONE)),
+        # Nobody does the first service; somebody does the second.
+        ([person(1, wed="13:00-17:00")], 1, datetime(2027, 3, 3, 13, tzinfo=ZONE)),
+    ],
+)
+def test_the_full_run_asks_for_a_time_someone_works(
+    team: list[PersonHours], service: int, at: datetime
+) -> None:
+    usual = generate(BASE, CLOCK)
+    first = by_key(usual)["booking_free"]
+    assert first.start == datetime(2027, 3, 2, 10, tzinfo=ZONE)
+    made, picks = full(*team)
+    asked(made, service, at)
+    assert not picks.nobody
+    # Nothing else of the run changes: the same scenarios, and the other lines.
+    assert [s.key for s in made] == [s.key for s in usual]
+    assert [s for s in made if s.key not in BOOKINGS] == [
+        s for s in usual if s.key not in BOOKINGS
+    ]
+
+
+def test_the_full_runs_name_holds_its_booking_whatever_the_diary_says_later() -> None:
+    made, picks = full(person(1, wed="13:00-17:00"))
+    name = full_generator(picks.places)
+    assert name.startswith(f"{GENERATOR_VERSION}-team-") and len(name) == 24
+    assert is_full_name(name) and is_full_name(GENERATOR_VERSION)
+    assert scenarios_of_run(name, BASE, CLOCK) == made  # no team at hand
+    assert scenarios_of_run(GENERATOR_VERSION, BASE, CLOCK) != made
+    assert full_generator(()) == GENERATOR_VERSION
+    with pytest.raises(ValueError):
+        full_generator([*picks.places, *picks.places])
+
+
+def test_a_full_name_with_a_booking_the_draft_does_not_offer_makes_nothing() -> None:
+    _, picks = full(person(0, thu="12:00-15:00"))
+    ((service, days, minute),) = picks.places
+    for place in (
+        (service, days, 2 * 60),  # closed then
+        (service, days, minute + 1),  # not a start
+        (service, 0, minute),  # today
+        (1295, days, minute),  # no such service
+    ):
+        name = full_generator([place])
+        assert is_full_name(name)
+        assert scenarios_of_run(name, BASE, CLOCK) is None
+    good = full_generator(picks.places)
+    for broken in (good[:-1], f"{good}0", good.upper(), f"{good}-", TEAM_PREFIX,
+                   good + good.removeprefix(TEAM_PREFIX), "scenarios-v2x"):  # fmt: skip
+        assert not is_full_name(broken), broken
+        assert scenarios_of_run(broken, BASE, CLOCK, BASE) is None, broken
+    # With booking off there is no booking a name could hold.
+    body = deepcopy(BODY)
+    body["configuration"]["book"] = False
+    assert scenarios_of_run(good, read(body), CLOCK) is None
+
+
+def test_a_full_name_and_a_short_name_are_never_read_as_each_other() -> None:
+    draft = edited("services", 0, "price", PRICE)
+    _, picks = full(person(0, thu="12:00-15:00"), draft=draft)
+    whole, short = full_generator(picks.places), short_generator(1, picks.places)
+    assert "-short-" not in whole and base_version_of(whole) is None
+    assert not is_full_name(short) and not is_full_name(short_generator(1))
+    assert scenarios_of_run(short, draft, CLOCK) is None  # no base: not a full run
+    # A base at hand does not make a full run short.
+    assert scenarios_of_run(whole, draft, CLOCK, BASE) == generate(
+        draft, CLOCK, picks=TeamPicks([person(0, thu="12:00-15:00")], draft, CLOCK)
+    )
+
+
+def test_when_nobody_works_the_full_run_asks_as_it_always_did() -> None:
+    for team in (
+        [],
+        [person(0, 1, 2, sat="10:00-16:00")],
+        [person(0, thu="12:00-12:10")],
+    ):
+        made, picks = full(*team)
+        assert made == generate(BASE, CLOCK)  # the booking scenarios are still in it
+        assert picks.nobody and picks.places == []
+        assert full_generator(picks.places) == GENERATOR_VERSION
+
+
+def test_with_booking_off_the_team_says_nothing_of_the_full_run() -> None:
+    body = deepcopy(BODY)
+    body["configuration"]["book"] = False
+    draft = read(body)
+    made, picks = full(draft=draft)
+    assert made == generate(draft, CLOCK)
+    assert not picks.nobody and picks.places == []

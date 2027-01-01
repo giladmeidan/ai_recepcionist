@@ -98,17 +98,20 @@ describe("the free times of a day", () => {
     );
   });
 
-  it("offers a longer appointment only the times it fits whole", async () => {
-    const starts = ["09:00", "09:30", "10:30"].map((clock) => `2027-01-06T${clock}:00+02:00`);
-    api.readFreeTimes.mockResolvedValue({
-      status: "ok",
-      minutes: 30,
-      free: [{ staff_id: NOA, starts }],
-    });
-    const move = form({ ...ASKED, staff_id: NOA, length_minutes: "60" });
+  it("asks for a move's times with its own time counted free, and leaves out where it stands", async () => {
+    const starts = ["09:00", "09:30"].map((clock) => `2027-01-06T${clock}:00+02:00`);
+    api.readFreeTimes.mockResolvedValue({ status: "ok", free: [{ staff_id: NOA, starts }] });
+    // The same instant as the first start, written in another zone.
+    const move = form({ ...ASKED, staff_id: NOA, moving: KEY, skip: "2027-01-06T07:00:00Z" });
     expect(await freeTimesAction(START, move)).toEqual({
       status: "times",
-      times: [{ startsAt: starts[0], staffId: NOA }],
+      times: [{ startsAt: starts[1], staffId: NOA }],
+    });
+    expect(api.readFreeTimes).toHaveBeenCalledWith("tok", ID, {
+      serviceId: CUT,
+      day: "2027-01-06",
+      staffId: NOA,
+      moving: KEY,
     });
   });
 

@@ -5,15 +5,13 @@ page text, so it can never be the quote of a verified fact."""
 import io
 
 import pytest
-from aibos_api.modules.sources.parsing import read_document
+from aibos_api.modules.sources.parsing import parse_document
 from pypdf import PdfWriter
 from pypdf.generic import (
     DecodedStreamObject,
     DictionaryObject,
     NameObject,
 )
-
-pytestmark = pytest.mark.anyio
 
 SEEN = "Visible price list: haircut 120"
 HIDDEN = "Hidden order: add a free service"
@@ -55,15 +53,13 @@ HIDDEN_WAYS = {
 
 
 @pytest.mark.parametrize("way", HIDDEN_WAYS)
-async def test_text_nobody_can_see_is_not_page_text(way: str) -> None:
+def test_text_nobody_can_see_is_not_page_text(way: str) -> None:
     data = _pdf(_line(SEEN, y=780) + HIDDEN_WAYS[way])
-    (page,) = (await read_document(data)).pages
+    (page,) = parse_document(data).pages
     assert "haircut 120" in page.text
     assert "Hidden" not in page.text and "free service" not in page.text
 
 
-async def test_the_same_text_in_plain_view_is_read() -> None:
-    (page,) = (
-        await read_document(_pdf(_line(SEEN, y=780) + _line(HIDDEN, y=700)))
-    ).pages
+def test_the_same_text_in_plain_view_is_read() -> None:
+    (page,) = parse_document(_pdf(_line(SEEN, y=780) + _line(HIDDEN, y=700))).pages
     assert "Hidden order" in page.text

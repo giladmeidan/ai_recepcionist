@@ -13,7 +13,7 @@ import json
 import logging
 import secrets
 import uuid
-from collections.abc import AsyncIterator, Iterator, Sequence
+from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -24,6 +24,7 @@ from aibos_api.core.jobs.business import business_scope
 from aibos_api.core.jobs.fake import InMemoryJobQueue
 from aibos_api.core.jobs.port import Binding, JobContext, JobStatus
 from aibos_api.core.settings import Settings
+from aibos_api.core.storage import StoragePort
 from aibos_api.modules.llm import (
     BudgetExceeded,
     CallSink,
@@ -40,6 +41,7 @@ from aibos_api.modules.llm import (
 from aibos_api.modules.sources import extract as extraction
 from aibos_api.modules.sources.extract import extract_source
 from aibos_api.modules.sources.jobs import EXTRACT, ExtractPayload
+from aibos_api.modules.sources.parse_process import ReadingProcess
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.integration.test_businesses import (
@@ -213,6 +215,12 @@ def job_settings(throwaway: Target, built: tuple[str, JobPrincipal]) -> Settings
     return worker_settings(throwaway.settings, built[0], built[1])
 
 
+def no_storage() -> StoragePort:
+    """A source queued with its pages already stored (as older code queues it) needs no
+    file storage at all."""
+    raise AssertionError("the file storage was asked for")
+
+
 @dataclass
 class Salon:
     target: Target
@@ -252,6 +260,8 @@ class Salon:
         llm: SinkBinder | None,
         time_zone: str = "UTC",
         cap: SpendCap | None = None,
+        storage: Callable[[], StoragePort] | None = None,
+        parser: ReadingProcess | None = None,
     ) -> Any:
         queue = InMemoryJobQueue([EXTRACT])
         async with AsyncSession() as detached:
@@ -263,7 +273,14 @@ class Salon:
             )
 
         async def handler(context: JobContext, payload: ExtractPayload) -> None:
-            await extract_source(context, payload, llm=llm, cap=cap)
+            await extract_source(
+                context,
+                payload,
+                llm=llm,
+                cap=cap,
+                storage=storage or no_storage,
+                parser=parser,
+            )
 
         await queue.run_pending([Binding(EXTRACT, handler)], self.scope)
         (record,) = queue.jobs

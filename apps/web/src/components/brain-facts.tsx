@@ -1,11 +1,11 @@
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { Card, cn } from "@aibos/ui";
 import type { Brain } from "../api/brain";
 import type { Origin } from "../api/proposals";
 import { searchText, shownFacts, viewHref } from "../business/details-view";
 import { originOf, type BrainFact } from "../business/entries";
 import { detailsPath, filledIn, SECTIONS, type Section } from "../business/sections";
-import { getPathname } from "../i18n/navigation";
+import { Link } from "../i18n/navigation";
 import { EntryValue, useEntryName } from "./entry-value";
 import { FactSearch, type SearchSection } from "./fact-search";
 import { CELL, FactsTable, STICKY } from "./facts-table";
@@ -18,7 +18,8 @@ import { StatusPill } from "./status-pill";
 // scrolls, below that, where the sidebar leaves too little room for both) and one section at a time, as the design's
 // table (Knowledge:
 // fact, value, source), and a search across all of them (T213). Everything here is approved, so no row says so. Every
-// row says its source; the owner's own word, typed or said in the interview, says "you" (T222).
+// row says its source; the owner's own word, typed or said in the interview, says "you" (T222). The links are the
+// router's: a full load would end an upload that goes on (T378).
 
 // How much is in a section, or that nothing is. The contact and the preferences are one entry, which is there to
 // read.
@@ -60,12 +61,13 @@ function Fact({
           )}
         >
           {href ? (
-            <a
+            <Link
               href={href}
+              prefetch={false}
               className="-my-3 inline-block min-w-11 py-3 text-brand underline decoration-accent-border underline-offset-4 hover:text-brand-hover hover:decoration-current"
             >
               <bdi>{name}</bdi>
-            </a>
+            </Link>
           ) : (
             <bdi>{name}</bdi>
           )}
@@ -83,12 +85,12 @@ function Fact({
 
 // The sections, as links. On a phone a row that scrolls sideways; a dot where a suggestion waits.
 function SectionMenu({
-  page,
+  path,
   brain,
   current,
   waiting,
 }: {
-  page: string;
+  path: string;
   brain: Brain;
   current: Section;
   waiting: ReadonlySet<Section>;
@@ -102,8 +104,9 @@ function SectionMenu({
           const here = section === current;
           return (
             <li key={section} className="shrink-0">
-              <a
-                href={viewHref(page, "facts", section)}
+              <Link
+                href={viewHref(path, "facts", section)}
+                prefetch={false}
                 aria-current={here ? "page" : undefined}
                 className={cn(
                   "relative flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm whitespace-nowrap transition-[color,background-color,border-color] max-xl:border",
@@ -121,7 +124,7 @@ function SectionMenu({
                 {count > 0 && (
                   <span className="ms-auto text-caption text-muted-foreground">{count}</span>
                 )}
-              </a>
+              </Link>
             </li>
           );
         })}
@@ -139,7 +142,6 @@ export function BrainFacts({
   waiting,
   edits,
   section: current,
-  page,
 }: {
   businessId: string;
   brain: Brain;
@@ -147,11 +149,8 @@ export function BrainFacts({
   waiting: ReadonlySet<Section>;
   edits: boolean;
   section: Section;
-  // The first page's address.
-  page: string;
 }) {
   const t = useTranslations("Details");
-  const locale = useLocale();
   const entryName = useEntryName();
 
   const rowsOf = (section: Section) => {
@@ -174,7 +173,7 @@ export function BrainFacts({
             fact={fact}
             name={name}
             origin={originOf(origins, fact.kind, fact.id)}
-            href={own ? getPathname({ href: `${path}/${fact.id}`, locale }) : null}
+            href={own ? `${path}/${fact.id}` : null}
           />
         ),
       };
@@ -197,21 +196,28 @@ export function BrainFacts({
         {t("sectionsTitle")}
       </h2>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[12rem_minmax(0,1fr)] xl:items-start">
-        <SectionMenu page={page} brain={brain} current={current} waiting={waiting} />
-        <FactSearch sections={all}>
+        <SectionMenu
+          path={detailsPath(businessId)}
+          brain={brain}
+          current={current}
+          waiting={waiting}
+        />
+        {/* Keyed by the section: a move to another one starts with an empty search, which would cover it. */}
+        <FactSearch key={current} sections={all}>
           <Card className="p-0">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-1.5">
               <h3 id={`${FACTS_ID}-${current}`} className="text-h3">
                 {title}
               </h3>
               <Summary section={current} brain={brain} />
-              <a
-                href={getPathname({ href: detailsPath(businessId, current), locale })}
+              <Link
+                href={detailsPath(businessId, current)}
+                prefetch={false}
                 aria-label={t("sectionLink", { action, section: title })}
                 className={`ms-auto inline-flex h-11 min-w-11 items-center justify-end px-1 text-small ${LINK}`}
               >
                 {action}
-              </a>
+              </Link>
             </div>
             {rows.length > 0 && (
               <FactsTable labelledBy={`${FACTS_ID}-${current}`} head={!oneEntry}>

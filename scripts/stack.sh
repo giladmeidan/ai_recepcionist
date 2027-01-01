@@ -11,6 +11,8 @@
 #           .env (never printed); with the role absent it says so in one note and changes nothing else.
 #           When `db` is the only failing check it also removes the database's
 #           JWT secret setting and supabase_admin's default grants, with no restart (T039).
+#           It also starts our own S3 server for documents and writes its STORAGE_* settings into .env
+#           (T378, scripts/storage.sh). A problem there never restarts or holds back Supabase.
 #   down    stop this project's containers; the data volumes are kept
 #   status  the health half of `up`: starts nothing, changes nothing
 #
@@ -457,6 +459,9 @@ load_google_env() {
   export SUPABASE_AUTH_EXTERNAL_GOOGLE_ENABLED=$GOOGLE_ON
 }
 
+# The S3 server for documents (T378): storage_up, storage_line, storage_write_env, storage_down.
+. "$(dirname "$0")/storage.sh"
+
 # ---------------------------------------------------------------------------------------------
 # Preflight
 
@@ -781,6 +786,9 @@ health_report() {
   else
     expect_http mailpit "http://127.0.0.1:$PORT_MAIL/api/v1/info" "" "200" "mail catcher"
   fi
+
+  # Our S3 server (T378). Its own flag, not UNHEALTHY: it never decides what happens to Supabase.
+  storage_line
 
   # Database hardening that `up` applies (harden_db); `status` only reports it.
   if [ -z "$(missing_containers db)" ]; then
@@ -1112,8 +1120,12 @@ write_cli_env() {
 
 final_line() {
   # final_line: prints STACK: up, or STACK: unhealthy and exits 1
-  if [ -n "$UNHEALTHY" ]; then
-    printf 'STACK: unhealthy - %s\n' "$UNHEALTHY"
+  if [ -n "$UNHEALTHY$STORAGE_BAD" ]; then
+    printf 'STACK: unhealthy - %s\n' "$UNHEALTHY${STORAGE_BAD:+${UNHEALTHY:+, }files}"
+    if [ -z "$UNHEALTHY" ]; then
+      printf '  Supabase is healthy; the file server for documents is not. See the files line above.\n'
+      exit 1
+    fi
     if [ -n "$(stopped_containers)" ]; then
       printf '  A container has stopped. Run: make up (it restarts the stack; your data is kept)\n'
     else
@@ -1159,6 +1171,8 @@ cmd_up() {
   ensure_credentials_key
   load_stack_env
   [ -n "$SECRETS_OK" ] || fail "the secrets files changed while I was starting, so I will not start the stack with placeholder values." "Run: make up"
+  # Before the health report, which has its line. It never restarts or touches Supabase (T378).
+  storage_up
 
   # A running stack whose only failing line is `db` is "already running": harden_db fixes it below.
   if [ -n "$(project_containers)" ] && { health_report >"$TMP/report" 2>&1 || [ "$UNHEALTHY" = db ]; }; then
@@ -1210,6 +1224,7 @@ cmd_up() {
     sync_env
     write_credentials_env
     write_worker_env
+    storage_write_env
   fi
   final_line
 }
@@ -1219,7 +1234,11 @@ cmd_down() {
   require_cli
   take_lock
   load_stack_env
+  # Our S3 server first: it stops whether or not Supabase is running, and never holds it back (T378).
+  _files_left=""
+  storage_down || _files_left=1
   if [ -z "$(project_containers -a)" ]; then
+    [ -z "$_files_left" ] || { echo "Stack did NOT stop cleanly. Check: docker ps"; exit 1; }
     echo "Stack is already stopped."
     exit 0
   fi
@@ -1227,7 +1246,7 @@ cmd_down() {
     sb stop 2>&1
     echo $? >"$TMP/stop.rc"
   } | cli_progress
-  if [ "$(cat "$TMP/stop.rc" 2>/dev/null)" != 0 ] || [ -n "$(project_containers)" ]; then
+  if [ "$(cat "$TMP/stop.rc" 2>/dev/null)" != 0 ] || [ -n "$(project_containers)" ] || [ -n "$_files_left" ]; then
     echo "Stack did NOT stop cleanly. Check: docker ps"
     exit 1
   fi

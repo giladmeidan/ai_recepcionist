@@ -201,9 +201,9 @@ COLUMN_GRANT_TABLES: dict[str, ColumnGrant] = {
         ("id", "blocked_at", "blocked_by", "source"),
         ("unblocked_at", "unblocked_by"),
     ),
-    # T347 (ADR-046): INSERT is table-level (the keys start with `business_id`); an
-    # update never moves a row to another business, and an appointment's customer,
-    # treatment and request key never change.
+    # T347 (ADR-046): INSERT is table-level (the keys start with `business_id`; but see
+    # the appointments, T353); an update never moves a row to another business, and an
+    # appointment's customer, treatment and request key never change.
     "public.diary_settings": ColumnGrant(
         None,
         (),
@@ -224,8 +224,34 @@ COLUMN_GRANT_TABLES: dict[str, ColumnGrant] = {
     "public.diary_staff": ColumnGrant(
         None, (), ("employee_id", "is_active", "name", "updated_at")
     ),
+    # T353: INSERT names its columns, so that no member says `by_receptionist` or
+    # `customer_change` of a new row; a change at the desk clears `customer_change`.
     "public.diary_appointments": ColumnGrant(
-        None, (), ("ends_at", "staff_id", "starts_at", "status", "updated_at")
+        (
+            "answers",
+            "business_id",
+            "created_at",
+            "customer_name",
+            "ends_at",
+            "id",
+            "phone",
+            "request_key",
+            "service_id",
+            "service_name",
+            "staff_id",
+            "starts_at",
+            "status",
+            "updated_at",
+        ),
+        ("by_receptionist", "customer_change"),
+        (
+            "customer_change",
+            "ends_at",
+            "staff_id",
+            "starts_at",
+            "status",
+            "updated_at",
+        ),
     ),
     # T351: the draft's row never moves to another business.
     "public.diary_drafts": ColumnGrant(
@@ -938,6 +964,7 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
             "characters",
             "dropped_count",
             "failure_code",
+            "file_type",
             "finished_at",
             "known_count",
             "over_cap_count",
@@ -945,6 +972,8 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
             "pages_not_read",
             "pages_without_text",
             "rejected_before_count",
+            "sha256",
+            "size_bytes",
             "started_at",
             "status",
             "suggested_count",
@@ -952,10 +981,17 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
             "updated_at",
         )
     },
-    # T207 (owner, 2026-12-07, question 2): a website's pages. No `page_number`, no `id`
-    # and no `created_at`: the job names five columns and the server makes the rest.
+    # T207 (owner, 2026-12-07, question 2): a website's pages. No `id` and no
+    # `created_at`: the server makes them. T378 adds `page_number`, a file's page.
     "public.documents": {
-        "INSERT": ("business_id", "page_url", "position", "source_id", "text")
+        "INSERT": (
+            "business_id",
+            "page_number",
+            "page_url",
+            "position",
+            "source_id",
+            "text",
+        )
     },
     "public.proposals": {
         "INSERT": (
@@ -1144,6 +1180,16 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
             "staff_id",
             "starts_at",
         ),
+        # T353 (the owner's "yes" of 2026-12-31): the customer's move or cancel, only
+        # by the narrowed policy of `JOB_NARROWED`.
+        "UPDATE": (
+            "customer_change",
+            "ends_at",
+            "staff_id",
+            "starts_at",
+            "status",
+            "updated_at",
+        ),
     },
 }
 # Required only where `job["channels"]` (T315's migration is applied), allowed on
@@ -1189,6 +1235,8 @@ T457_COLUMN_KEYS = frozenset(
 )
 # The same for T352's (required only where `job["diary"]`).
 T352_COLUMN_KEYS = frozenset({("public.diary_appointments", "INSERT")})
+# The same for T353's (required only where `job["diary_changes"]`).
+T353_COLUMN_KEYS = frozenset({("public.diary_appointments", "UPDATE")})
 # What T455's migration added to a list above: required only where `job["statements"]`,
 # allowed on every database.
 T455_JOB_COLUMNS: dict[tuple[str, str], tuple[str, ...]] = {
@@ -1215,6 +1263,12 @@ T207_JOB_COLUMNS: dict[tuple[str, str], tuple[str, ...]] = {
         "source_id",
         "text",
     ),
+}
+# T378 (owner, 2027-01-01): the worker writes what it measured of a file, and now writes
+# a file's pages too. Required only where `job["uploads"]`, allowed on every database.
+T378_JOB_COLUMNS: dict[tuple[str, str], tuple[str, ...]] = {
+    ("public.knowledge_sources", "UPDATE"): ("file_type", "sha256", "size_bytes"),
+    ("public.documents", "INSERT"): ("page_number",),
 }
 # The one shape of a job policy's expression, as `pg_get_expr` prints it (`id` on the
 # root, `business_id` elsewhere).
@@ -1295,6 +1349,22 @@ JOB_NARROWED: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
         "w",
         f"({_JOB} AND (status = ANY (ARRAY['pending'::text, 'unknown'::text])))",
         _JOB,
+    ),
+    # T353: the worker changes only an appointment the receptionist booked that is
+    # still booked and ahead by the database's clock, and only to a marked move or a
+    # marked cancellation.
+    ("public.diary_appointments", "diary_appointments_update_job"): (
+        "w",
+        (
+            f"({_JOB} AND by_receptionist AND (status = 'booked'::text) AND "
+            "(starts_at > now()))"
+        ),
+        (
+            f"({_JOB} AND by_receptionist AND (starts_at > now()) AND "
+            "(((status = 'booked'::text) AND (customer_change = 'moved'::text)) OR "
+            "((status = 'cancelled'::text) AND "
+            "(customer_change = 'cancelled'::text))))"
+        ),
     ),
 }
 # What the same policy is on a database before T043's migrations (`real` until the
@@ -1417,9 +1487,15 @@ select jsonb_build_object(
     'diary', exists (
       select from pg_attribute where attrelid = to_regclass('public.diary_appointments')
         and attname = 'answers' and not attisdropped),
+    'diary_changes', exists (
+      select from pg_attribute where attrelid = to_regclass('public.diary_appointments')
+        and attname = 'by_receptionist' and not attisdropped),
     'websites', exists (
       select from pg_attribute where attrelid = to_regclass('public.knowledge_sources')
-        and attname = 'address' and not attisdropped)
+        and attname = 'address' and not attisdropped),
+    'uploads', exists (
+      select from pg_index where indpred is not null
+        and indexrelid = to_regclass('public.knowledge_sources_sha256_key'))
   ),
   'schemas', (
     select coalesce(jsonb_agg(jsonb_build_object(
@@ -1637,6 +1713,7 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "applied": False,
         "sources": False,
         "websites": False,
+        "uploads": False,
         "channels": False,
         "spend": False,
         "integrations": False,
@@ -1650,6 +1727,7 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "claims_sweep": False,
         "lanes": False,
         "diary": False,
+        "diary_changes": False,
         "worker": False,
     }
 
@@ -1913,12 +1991,20 @@ def job_column_findings(rel: Mapping[str, Any], job: Mapping[str, Any]) -> list[
                 | T455_COLUMN_KEYS
                 | T457_COLUMN_KEYS
                 | T352_COLUMN_KEYS
+                | T353_COLUMN_KEYS
             ):
                 continue
             later = (
-                ()
-                if job.get("websites")
-                else T207_JOB_COLUMNS.get((name, privilege), ())
+                *(
+                    ()
+                    if job.get("websites")
+                    else T207_JOB_COLUMNS.get((name, privilege), ())
+                ),
+                *(
+                    ()
+                    if job.get("uploads")
+                    else T378_JOB_COLUMNS.get((name, privilege), ())
+                ),
             )
             missing = sorted(set(wanted) - set(later) - held.get(privilege, set()))
             if missing:
@@ -1933,6 +2019,7 @@ def job_column_findings(rel: Mapping[str, Any], job: Mapping[str, Any]) -> list[
         ("statements", T455_COLUMN_KEYS),
         ("payments", T457_COLUMN_KEYS),
         ("diary", T352_COLUMN_KEYS),
+        ("diary_changes", T353_COLUMN_KEYS),
     ):
         if not (job["applied"] and job.get(flag)):
             continue
@@ -4109,6 +4196,7 @@ def job_facts(
     applied: bool = True,
     sources: bool = False,
     websites: bool = False,
+    uploads: bool = False,
     channels: bool = False,
     worker: bool = False,
 ) -> dict[str, Any]:
@@ -4118,6 +4206,7 @@ def job_facts(
         "applied": applied,
         "sources": sources,
         "websites": websites,
+        "uploads": uploads,
         "channels": channels,
         "worker": worker,
     }
@@ -4184,8 +4273,8 @@ def test_t4r_requires_t207s_columns_only_where_its_migration_is_applied() -> Non
         return job_column_findings(relation, facts)
 
     assert found([]) == []
-    # `page_number` is not the job's: a job writes a website's pages, never a file's.
-    assert "page_number" in found([["page_number", "aibos_job", "INSERT", False]])[0]
+    # A page's `id` is the server's.
+    assert "id" in found([["id", "aibos_job", "INSERT", False]])[0]
     assert (
         "UPDATE on column(s) text" in found([["text", "aibos_job", "UPDATE", False]])[0]
     )
@@ -4195,6 +4284,22 @@ def test_t4r_requires_t207s_columns_only_where_its_migration_is_applied() -> Non
         for f in job_column_findings(bare, job_facts(sources=True, websites=True))
     )
     assert job_column_findings(bare, job_facts(sources=True, websites=False)) == []
+
+
+def test_t4r_requires_t378s_columns_only_where_its_migration_is_applied() -> None:
+    """T378: a file's page number is listed and required only where the hash is unique
+    among live sources only."""
+    listed = JOB_COLUMN_GRANTS["public.documents"]["INSERT"]
+    entries = [
+        [column, "aibos_job", "INSERT", False]
+        for column in listed
+        if column != "page_number"
+    ]
+    relation = doctored_relation(name="documents", column_acl=entries)
+    without = job_facts(sources=True, websites=True)
+    applied = job_facts(sources=True, websites=True, uploads=True)
+    assert job_column_findings(relation, without) == []
+    assert "page_number" in job_column_findings(relation, applied)[0]
 
 
 def test_t5_pins_the_narrowed_job_policies_of_proposals_literally() -> None:

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import {
   Alert,
+  Badge,
   Button,
   buttonVariants,
   ChevronForwardIcon,
@@ -126,6 +127,8 @@ export function DiaryScreen({
   });
   const held = appointments.filter((one) => one.status !== "cancelled");
   const cancelled = appointments.filter((one) => one.status === "cancelled");
+  // Said on the closed list itself (T353): the desk must not have to open it to learn that a customer cancelled.
+  const byCustomer = cancelled.filter((one) => one.customer_change === "cancelled").length;
   const people = layout.columns.map((column) => column.person);
   const filtered = people.some((one) => one.id === person) ? person : null;
   const listed = held.filter((one) => filtered === null || one.staff_id === filtered);
@@ -378,8 +381,13 @@ export function DiaryScreen({
 
             {cancelled.length > 0 && (
               <details className="rounded-xl border bg-card px-4" data-cancelled>
-                <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium">
+                <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-2 text-sm font-medium">
                   {t("cancelled", { count: cancelled.length })}
+                  {byCustomer > 0 && (
+                    <Badge tone="brand" data-by-customer>
+                      {t("cancelledByCustomers", { count: byCustomer })}
+                    </Badge>
+                  )}
                 </summary>
                 <div className="pb-4">
                   <AppointmentRows

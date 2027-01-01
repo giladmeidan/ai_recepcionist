@@ -85,7 +85,7 @@ export function AddAppointment({
 
   const people = staff.filter((one) => one.is_active && one.service_ids.includes(serviceId));
   const query =
-    serviceId !== "" && bookableDay(day, today) ? { serviceId, day, staffId, length: null } : null;
+    serviceId !== "" && bookableDay(day, today) ? { serviceId, day, staffId, moving: null } : null;
   const free = useFreeTimes(businessId, timeZone, query, version);
   const chosen = picked && staff.find((one) => one.id === picked.staffId);
   const noLength = services.some((service) => service.duration === null);
