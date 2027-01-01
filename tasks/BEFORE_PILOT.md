@@ -13,6 +13,12 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Before a specific feature
 
+- **T353** `ai` · *the first salon that uses our diary, or the next task that changes what she may say about a change*
+
+  Words that wrongly say "moved" or "cancelled" are held by lists, in the chat (`receptionist/change_words.py`, `change_families.py`) and in the judge
+  (`run_evals.py`). (1) With two appointments, after one real move, words that say the other one was moved too are caught by neither: backing is by kind of
+  change, not by appointment. (2) A rare wording passes ("I took it off the calendar": 29 of 30 new ones were held). Nothing in the diary changes by it.
+
 - **T352** `ai` `privacy` · *T354 (switching the diary on and off), or the first salon that uses our diary*
 
   (1) Done in T353. (2) T354: in mode `own`

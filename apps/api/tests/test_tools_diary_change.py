@@ -8,6 +8,8 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
+from aibos_api.modules.llm import LLMRequest, Message, ToolSpec
+from aibos_api.modules.llm._claude import build_params
 from aibos_api.modules.tools import accepts_change, asks_to_book, change_text
 from aibos_api.modules.tools.confirmation import require_read_back
 from aibos_api.modules.tools.contracts import (
@@ -15,6 +17,15 @@ from aibos_api.modules.tools.contracts import (
     CreateBookingInput,
     ToolContext,
     ToolRefusal,
+)
+from aibos_api.modules.tools.diary_booking import (
+    DIARY_CHECK_AVAILABILITY,
+    DIARY_CREATE_BOOKING,
+    DIARY_PROPOSE_BOOKING,
+)
+from aibos_api.modules.tools.diary_change import (
+    DIARY_PROPOSE_CHANGE,
+    DiaryProposeChangeInput,
 )
 from aibos_api.modules.tools.diary_change_words import reads_yes, shown_language
 
@@ -218,3 +229,57 @@ def test_a_yes_to_a_change_books_nothing(action: str, language: str) -> None:
             person=person,
         )
     assert refused.value.code == "not_confirmed"
+
+
+# --- the tools' schemas as the provider gets them ------------------------------------
+
+# Left optional on purpose: each is on a turn that books, whose bytes T353 keeps, and
+# no paid run showed one of them left out to its harm.
+OPTIONAL_STILL = {
+    "check_availability": {"to_date", "from_time"},
+    "create_booking": {"answers"},
+    "propose_booking": set(),
+    "propose_change": set(),
+}
+
+
+def sent_to_the_provider() -> dict[str, dict[str, Any]]:
+    tools = (
+        DIARY_CHECK_AVAILABILITY,
+        DIARY_CREATE_BOOKING,
+        DIARY_PROPOSE_BOOKING,
+        DIARY_PROPOSE_CHANGE,
+    )
+    request = LLMRequest(
+        max_tokens=1,
+        messages=(Message(role="user", content="x"),),
+        tools=tuple(
+            ToolSpec(
+                name=t.name,
+                description=t.description,
+                input_schema=t.described().input_schema,
+            )
+            for t in tools
+        ),
+        purpose="test",
+        prompt_version="test",
+        business_id=uuid.uuid4(),
+    )
+    params = build_params(request, "any-model")
+    return {t["name"]: t["input_schema"] for t in params["tools"]}
+
+
+def test_every_property_of_a_diary_tool_is_required() -> None:
+    sent = sent_to_the_provider()
+    assert set(sent) == set(OPTIONAL_STILL)
+    for name, schema in sent.items():
+        optional = set(schema["properties"]) - set(schema["required"])
+        assert optional == OPTIONAL_STILL[name], name
+    person = sent["propose_change"]["properties"]["person"]
+    assert person["description"].startswith("For a move, the team member")
+    assert "team member" not in str(person["anyOf"])
+
+
+def test_a_call_that_leaves_a_key_out_is_still_read() -> None:
+    given = DiaryProposeChangeInput.model_validate({"number": 1, "change": "move"})
+    assert (given.start, given.person) == (None, None)

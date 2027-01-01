@@ -133,6 +133,7 @@ from aibos_api.modules.receptionist.change_sentences import (
     DIARY_CHANGE_PROMPT_VERSION,
     NOT_FOR_A_CHANGE,
     ONE_OF_EACH,
+    REPEATED_CHANGE,
 )
 from aibos_api.modules.receptionist.change_words import (
     NO_CHANGES,
@@ -155,6 +156,7 @@ from aibos_api.modules.receptionist.conversations import (
 )
 from aibos_api.modules.receptionist.diary_reply import (
     change_reply,
+    no_change_reply,
     summary_reply,
     with_questions,
 )
@@ -220,9 +222,11 @@ from aibos_api.modules.tools import (
     execute_change_proposal,
     execute_diary_proposal,
     execute_simple_tool,
+    hold_handoff,
     knows_people,
     leaves_it_open,
     looked_times,
+    person_wished,
     present_appointments,
     reads_back,
     unlooked_time,
@@ -470,6 +474,7 @@ class UnconfirmedAction(Exception):
 
 
 _OUTCOME_OF_TOOL = {tool: outcome for outcome, tool in TOOL_OF_OUTCOME.items()}
+_HANDOFF_TOOL = TOOL_OF_OUTCOME["handed_off"]
 
 
 def unbacked_words(
@@ -610,6 +615,8 @@ class Surroundings:
     # T353: the customer's appointments this turn's list showed, which `propose_change`
     # names by number; empty where the tool is not shown.
     appointments: tuple[PresentAppointment, ...] = ()
+    # T353: a `handoff_to_human` now waits once (`DiaryLooks.holds_handoff`).
+    hold_handoff: bool = False
 
 
 def previous_reply_text(rows: Sequence[EventRow], turn: int) -> str | None:
@@ -1040,7 +1047,16 @@ async def run_tool_call(
         if not is_open(rows, turn.turn):
             raise TurnClosed
         context = _context(turn, rows, permissions, world, simple=simple)
-        outcome = await execute(session, context, call.name, call.input)
+        if (
+            call.name == _HANDOFF_TOOL
+            and world is not None
+            and world.hold_handoff
+            and call.input.get("reason") != "complaint"
+            and not person_wished(context.customer_texts)
+        ):
+            outcome = await hold_handoff(session, context)
+        else:
+            outcome = await execute(session, context, call.name, call.input)
         if outcome.action is not None:
             await write_event(
                 session,
@@ -1122,6 +1138,9 @@ class DiaryLooks:
     change: Change | None = None  # the move or cancellation to sum up (T353)
     changes: Changes = NO_CHANGES  # what backs words of a change made
     can_change: bool = False  # this turn shows `propose_change`
+    change_refused: bool = False  # a `propose_change` of this turn was
+    refused_calls: set[str] = field(default_factory=set)  # each with its input
+    handoff_seen: bool = False  # this turn has called `handoff_to_human`
     began: float = field(default_factory=time.monotonic)
 
     def round_ends(self) -> float:
@@ -1129,7 +1148,22 @@ class DiaryLooks:
         left = self.began + REPLY_BY_SECONDS - time.monotonic()
         return asyncio.get_running_loop().time() + min(NAME_ROUND_SECONDS, left)
 
-    def content_of(self, outcome: ToolOutcome) -> str:
+    def holds_handoff(self) -> bool:
+        """Of the turn's FIRST `handoff_to_human` (T353): it waits once where this is a
+        change turn and the appointment cannot be changed here. Whether a person was
+        asked for is read from the chat, where the call is run."""
+        first, self.handoff_seen = not self.handoff_seen, True
+        return (
+            first
+            and self.can_change
+            and (
+                self.change_refused
+                or not all(a.changeable for a in self.world.appointments)
+            )
+        )
+
+    def content_of(self, outcome: ToolOutcome, given: object = None) -> str:
+        """The tool result she gets for `outcome`; `given`: the call's input."""
         self.approval = self.approval or outcome.error_code == "approval_needed"
         if outcome.change is not None:
             self.change = Change.model_validate(outcome.change)
@@ -1145,6 +1179,12 @@ class DiaryLooks:
         elif outcome.error_code in _NO_YES:
             self.unread = True
         self.looked += looked_times(r for r in (outcome.read, outcome.offered) if r)
+        if outcome.tool == DIARY_PROPOSE_CHANGE.name and outcome.is_error:
+            self.change_refused = True
+            call = json.dumps(given, sort_keys=True, default=str) + outcome.content
+            if call in self.refused_calls:
+                return REPEATED_CHANGE
+            self.refused_calls.add(call)
         if outcome.read is None or outcome.is_error:
             return outcome.content
         repeated = outcome.content in self.answers
@@ -1409,6 +1449,12 @@ async def _run_tools(
             around = world
             if looks is not None and looks.approval:
                 around = replace(looks.world, salon_approves=True)
+            if (
+                call.name == _HANDOFF_TOOL
+                and looks is not None
+                and looks.holds_handoff()
+            ):
+                around = replace(around or looks.world, hold_handoff=True)
             outcome = await run(scope, turn, call, permissions, around)
         except TurnClosed:
             raise
@@ -1445,7 +1491,7 @@ async def _run_tools(
             await sink.action(ActionRecord.model_validate(outcome.action))
         content = outcome.content
         if looks is not None:
-            content = looks.content_of(outcome)
+            content = looks.content_of(outcome, call.input)
         results.append(
             ToolResultBlock(
                 tool_use_id=call.id, content=content, is_error=outcome.is_error
@@ -1522,6 +1568,16 @@ async def converse(
         ready = looks and looks.summed_up(None, confirmed, tried, looks.rounds)
         if ready:
             return ready
+        # A change refused until no step was left: code says nothing was changed.
+        if (
+            isinstance(error, TooManySteps)
+            and looks
+            and looks.change_refused
+            and looks.held is None
+            and tried <= _LOOK_ONLY
+        ):
+            said = no_change_reply(language_of(looks.customer_texts))
+            return looks.complete(Answer(said, held_back=looks.rounds))
         # Nor do the salon's questions, where nothing may have happened since.
         if looks and looks.held is None and tried <= _LOOK_ONLY:
             asks = looks.only_questions()

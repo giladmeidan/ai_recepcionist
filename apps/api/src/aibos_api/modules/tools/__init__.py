@@ -108,6 +108,7 @@ from aibos_api.modules.tools.diary_change import (
     confirm_change,
     describe_change_tool,
     execute_change_proposal,
+    hold_handoff,
     present_appointments,
 )
 from aibos_api.modules.tools.diary_change_words import accepts_change, change_text
@@ -133,6 +134,7 @@ from aibos_api.modules.tools.inbox_reads import (
     read_contact_bookings,
     read_whatsapp_bookings_starting,
 )
+from aibos_api.modules.tools.person_wish import person_wished
 from aibos_api.modules.tools.pinned import booking_permissions, opening_hours_of
 from aibos_api.modules.tools.policy import is_open_now
 from aibos_api.modules.tools.reply_check import (
@@ -252,6 +254,7 @@ __all__ = [
     "execute_diary_proposal",
     "execute_simple_tool",
     "handed_off_sql",
+    "hold_handoff",
     "holds_summary",
     "is_asked",
     "is_open_now",
@@ -264,6 +267,7 @@ __all__ = [
     "numbers_off_card",
     "offers_a_time",
     "opening_hours_of",
+    "person_wished",
     "phone_in_texts",
     "phone_written",
     "present_appointments",

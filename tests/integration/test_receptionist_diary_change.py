@@ -610,6 +610,17 @@ async def test_what_cannot_be_proposed(salon: Salon) -> None:
     assert refused(await chat.propose("cancel")) == "calendar_unavailable"
 
 
+async def test_another_person_with_no_start_keeps_the_hour(salon: Salon) -> None:
+    """The paid run: "to דנה, at the same hour" came with no new start."""
+    chat = await booked(salon)
+    outcome = await chat.propose("move", person="דנה")
+    assert outcome.change is not None
+    change = Change.model_validate(outcome.change)
+    assert (change.new_start, change.new_person) == (change.start, "דנה")
+    # The same person and no start is still a move with no new time.
+    assert refused(await chat.propose("move", person=change.person)) == "time_missing"
+
+
 # --- criterion 4: changed between the summary and the yes -----------------------------
 
 

@@ -57,7 +57,10 @@ another sentence, the permissions block has a line for `propose_change`, that to
 shown, and `<customer_appointments>` (the diary's list, as it stands now) takes the
 place of `<earlier_bookings>` in the last message. Where nothing of this chat's is ahead
 any more, the last message says so instead. `RULES` itself and every other turn's
-request are unchanged.
+request are unchanged. `-change-v3` (paid run 1): `propose_change` requires `start`
+and `person`, its hint for a move with no time says to call again with it, a call
+refused the same way twice is told so, and a hand-over is held once where the
+appointment cannot be changed here.
 
 The prompt version is bumped, and the evals re-run, whenever any sentence here changes
 once it is released (`.claude/rules/ai.md`). `receptionist-v1` is T105's prompt, the one

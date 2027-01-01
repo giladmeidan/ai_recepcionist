@@ -35,8 +35,8 @@ DIARY = DiaryCalendar(never, uuid.UUID(int=9), as_job=True)
 # Change a sentence of the change's (or of the diary's, which such a turn sends too):
 # bump `DIARY_CHANGE_PROMPT_VERSION` and put the new name and digest here.
 CHANGE_SENTENCES_OF = {
-    "receptionist-diary-change-v2": (
-        "76f0928353a1237dfadd8c7395aba6ef451d1b3c0c9d0ee87a5fff40a4e0ffde"
+    "receptionist-diary-change-v3": (
+        "d9c6aa6b44979c8d2377079a6b7b8fbfd28faedb01939c7cd910ea21d68173c4"
     ),
 }
 
@@ -80,6 +80,7 @@ def test_a_changed_sentence_needs_a_new_version_name() -> None:
         change_sentences.CORRECTION_CHANGE_WORDS,
         change_sentences.CALL_PROPOSE_CHANGE,
         change_sentences.NOT_FOR_A_CHANGE,
+        change_sentences.REPEATED_CHANGE,
         change_sentences.ONE_OF_EACH,
         f"{tool.name} {tool.description}",
         json.dumps(tool.input_schema, sort_keys=True, ensure_ascii=False),

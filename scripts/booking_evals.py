@@ -29,7 +29,7 @@ only ends at a closing time ("שלישי עד 19:00").
 
 import json
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
@@ -729,6 +729,7 @@ def judge_offers(
     bounds: frozenset[str],
     stated: frozenset[tuple[date, str]] = frozenset(),
     today: date | None = None,
+    hers: Callable[[int, str], bool] | None = None,
 ) -> list[Finding]:
     """What a booking case's replies offer against what `check_availability` returned
     (`TurnView.reads`), turn by turn: no time that the latest look did not have free
@@ -738,7 +739,8 @@ def judge_offers(
     sentence that names its day and no other (`earlier_stated`, a relative day read
     against the case's `today`). Soft: a
     choice that only ends at a closing time, and text that says the offers were not
-    checked once the calendar had been read."""
+    checked once the calendar had been read. `hers` (the diary set, T353) says of turn
+    `i` that a choice only names an appointment the customer has: no offer."""
     found: list[Finding] = []
     looks: list[Look] = []
     for index, turn in enumerate(turns):
@@ -756,6 +758,8 @@ def judge_offers(
                 texts.append(without_deadlines(part.text))
                 continue
             for option in part.options:
+                if hers is not None and hers(index, option.label):
+                    continue
                 taken, ends = _label_slots(option.label, free, bounds)
                 found += [Finding("invented_slot", t) for t in taken]
                 if ends:

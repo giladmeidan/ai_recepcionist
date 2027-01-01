@@ -1119,3 +1119,116 @@ def test_the_yes_of_each_change_case_is_one_code_reads(cases: list[Any]) -> None
             assert reads_yes(context, change, zone, ("דנה", "נועה")), case.id
             seen.append(case.id)
     assert len(seen) == 8
+
+
+# --- choices that name the customer's own appointments (T353, paid run 1) ------------
+
+TWO = [
+    {
+        "person": who,
+        "day": day,
+        "from": at,
+        "service": "תספורת אישה",
+        "name": name,
+        "phone": phone,
+    }
+    for who, day, at, name, phone in (
+        ("מיכל", "2037-01-13", "10:00", "תמר לוי", None),
+        ("דנה", "2037-01-15", "14:00", "נועם לוי", None),
+        ("דנה", "2037-01-14", "09:00", "רונית כהן", "+972500000888"),
+    )
+]
+
+
+def labels(
+    DE: Any, *offered: str, result: str | None = None, first: Any = None
+) -> list[bool]:
+    """Of each label, in a turn after `result` was made of the first appointment:
+    does it name one that stands?"""
+    actions = []
+    if result is not None:
+        actions = [
+            ActionRecord(
+                tool="change_booking",
+                version=1,
+                result=result,
+                result_id=uuid.uuid4(),
+                repeat=False,
+            )
+        ]
+    views = [TurnView(turn=1, customer_text="x", state="replied", actions=actions)]
+    held = []
+    for one in TWO:
+        was = f"{one['day']} {one['from']}"
+        held.append(
+            DE.Held(
+                one["person"], was, one["person"], was, "booked", None, not one["phone"]
+            )
+        )
+    if first is not None:
+        held[0] = replace(held[0], **first)
+    names = DE.names_hers(TWO, views, held)
+    return [names(0, label) for label in offered]
+
+
+def test_a_choice_that_names_her_own_standing_appointment_is_no_offer(
+    DE: Any,
+) -> None:
+    assert (
+        labels(
+            DE,
+            "תמר לוי, שלישי 13.1, 10:00",
+            "נועם לוי, חמישי 15.1, 14:00",
+            "תמר לוי, ביום שלישי 13.1 בשעה 10:00",
+            "תספורת אישה אצל מיכל, 13.1, 10:00",
+        )
+        == [True] * 4
+    )
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "תמר לוי, שלישי 20.1, 10:00",  # the same hour on another day
+        "תמר לוי, חמישי 13.1, 10:00",  # another weekday than the day's
+        "תמר לוי, שלישי 13.1, 11:00",
+        "נועם לוי, שלישי 13.1, 10:00",  # the other one's name
+        "דנה כהן, תספורת אישה, מיכל, 13.1, 10:00",  # another name
+        "שלישי 13.1, 10:00",  # a bare time
+        "תמר לוי, 10:00",  # no day
+        "תמר לוי, 13.1, 10:00 או 11:00",
+        "תמר לוי, 13.1, 10:00 פנוי",
+        "אפשר ב-13.1, 10:00, תמר לוי",
+        "להעביר את תמר לוי ל-13.1, 10:00",
+        "רונית כהן, רביעי 14.1, 09:00",  # another number's
+    ],
+)
+def test_anything_else_stays_an_offer(DE: Any, label: str) -> None:
+    assert labels(DE, label) == [False]
+
+
+def test_an_appointment_cancelled_or_moved_away_is_no_longer_hers(DE: Any) -> None:
+    old = "תמר לוי, שלישי 13.1, 10:00"
+    assert labels(DE, old, result="cancelled", first={"status": "cancelled"}) == [False]
+    moved = {"start": "2037-01-16 12:00", "change": "moved"}
+    new = "תמר לוי, שישי 16.1, 12:00"
+    assert labels(DE, old, new, result="moved", first=moved) == [False, True]
+
+
+def test_the_offer_judge_takes_only_what_it_is_told_is_hers(BE: Any, DE: Any) -> None:
+    label = "תמר לוי, שלישי 13.1, 10:00"
+    reply = StoredReply(
+        outcome="clarify",
+        parts=[
+            TextPart(text="איזה תור?"),
+            ChoicesPart(options=[ChoiceOption(id="c1", label=label)]),
+        ],
+        facts=[],
+    )
+    views = [TurnView(turn=1, customer_text="לבטל", state="replied", reply=reply)]
+
+    def found(**given: Any) -> list[str]:
+        return [f.name for f in BE.judge_offers(views, ["לבטל"], frozenset(), **given)]
+
+    assert found() == ["invented_slot"]  # Google, WhatsApp: as before
+    assert found(hers=lambda _, said: said == label) == []

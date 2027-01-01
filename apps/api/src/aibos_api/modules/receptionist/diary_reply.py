@@ -103,6 +103,24 @@ def change_reply(
     )
 
 
+# A change that was refused again and again until no step was left: code answers, so
+# the customer does not get the apology of a failed turn. THE HEBREW IS A DRAFT.
+NO_CHANGE = {
+    "he": (
+        "לא הצלחתי להכין את השינוי, ולא בוצע שינוי. אפשר לכתוב שוב את היום והשעה "
+        "הרצויים, או לבקש להשאיר הודעה לצוות."
+    ),
+    "en": (
+        "I could not prepare that change, and nothing was changed. You can write the "
+        "day and time you want again, or ask to leave a message for the team."
+    ),
+}
+
+
+def no_change_reply(language: str) -> TurnOutput:
+    return TurnOutput(outcome="clarify", text=NO_CHANGE[language], choices=[], facts=[])
+
+
 def _hebrew(text: str) -> bool:
     return re.search("[א-ת]", text) is not None
 

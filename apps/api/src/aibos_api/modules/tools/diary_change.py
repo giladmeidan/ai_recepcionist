@@ -35,7 +35,14 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Annotated, Any, Final, Literal, NamedTuple
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    model_validator,
+)
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -90,7 +97,7 @@ from aibos_api.modules.tools.diary_change_words import (
 )
 from aibos_api.modules.tools.pinned import pinned_service
 from aibos_api.modules.tools.policy import outside_hours_refusal, zone_of
-from aibos_api.modules.tools.service import invocation, refuse
+from aibos_api.modules.tools.service import HANDOFF_TO_HUMAN, invocation, refuse
 
 __all__ = [
     "ATTEMPT",
@@ -105,6 +112,7 @@ __all__ = [
     "confirm_change",
     "describe_change_tool",
     "execute_change_proposal",
+    "hold_handoff",
     "present_appointments",
 ]
 
@@ -148,6 +156,8 @@ class DiaryProposeChangeInput(BaseModel):
         Literal["move", "cancel"],
         Field(description="What the customer asked for."),
     ]
+    # No default on the two below, so that the schema sent lists them as required:
+    # left optional, the model left `start` out again and again (paid run 1).
     start: Annotated[
         AwareDatetime | None,
         Field(
@@ -156,21 +166,22 @@ class DiaryProposeChangeInput(BaseModel):
                 "(like 2026-12-09T10:00:00+02:00); null for a cancellation."
             )
         ),
-    ] = None
-    person: (
-        Annotated[
-            Text,
-            Field(
-                min_length=1,
-                max_length=120,
-                description=(
-                    "For a move, the team member the customer asked for, as the salon "
-                    "writes it; null to keep the same one, and for a cancellation."
-                ),
-            ),
-        ]
-        | None
-    ) = None
+    ]
+    person: Annotated[
+        Annotated[Text, Field(min_length=1, max_length=120)] | None,
+        Field(
+            description=(
+                "For a move, the team member the customer asked for, as the salon "
+                "writes it; null to keep the same one, and for a cancellation."
+            )
+        ),
+    ]
+
+    @model_validator(mode="before")
+    @classmethod
+    def _left_out_is_null(cls, data: Any) -> Any:
+        """A call without one of the two is read as null, not refused as unread."""
+        return {"start": None, "person": None, **data} if type(data) is dict else data
 
 
 DIARY_PROPOSE_CHANGE = CalendarTool(
@@ -234,8 +245,19 @@ CHANGE_HINTS: Mapping[str, str] = {
         "move keeps the same person."
     ),
     "time_missing": (
-        _NOTHING + "A move needs the new time: ask the customer for it, then call "
-        "again."
+        _NOTHING + "A move needs `start`. If the customer already gave the new time, "
+        "call propose_change again now with start set to it, as an ISO date and time "
+        "with its offset (like 2026-12-09T10:00:00+02:00). Ask them for the time only "
+        "if they gave none."
+    ),
+    # Of `handoff_to_human`, held once in a change turn (`hold_handoff`).
+    "handoff_not_asked": (
+        "Nothing was handed over and the chat goes on. An appointment that cannot be "
+        "changed here is not by itself a reason to hand the chat over, also where a "
+        "policy says to speak with someone: say that it cannot be changed here and "
+        "offer to take a message for them (take_message). If the customer asked for a "
+        "person, complained, or something else needs the team now, call "
+        "handoff_to_human again."
     ),
     "calendar_unavailable": (
         _NOTHING + "The diary did not answer. Say that you cannot reach it now and "
@@ -485,11 +507,12 @@ async def _checked(
     if given.change == "cancel":
         return _Accepted(stands)
 
-    if given.start is None:
+    if given.start is None and given.person is None:
         raise ToolRefusal("time_missing")
     if pinned_service(context.document, live.service_id) is None:
         raise ToolRefusal("service_not_bookable")
-    start = given.start.astimezone(zone)
+    # Only another person named: at the appointment's present time.
+    start = old if given.start is None else given.start.astimezone(zone)
     days = await look(start.date(), 7)
     person_id, person = live.person_id, live.person_name
     if given.person is not None:
@@ -499,7 +522,9 @@ async def _checked(
         elif not _matching(given.person, [live], lambda a: a.person_name):
             raise ToolRefusal("no_other_person")
     if person_id == live.person_id and start.timestamp() == live.start.timestamp():
-        raise ToolRefusal("nothing_to_change")
+        raise ToolRefusal(
+            "time_missing" if given.start is None else "nothing_to_change"
+        )
     if not any(
         p.person_id == person_id
         and any(s.timestamp() == start.timestamp() for s in p.starts)
@@ -515,6 +540,19 @@ async def _checked(
                 "new_person": person,
             }
         )
+    )
+
+
+async def hold_handoff(session: AsyncSession, context: ToolContext) -> ToolOutcome:
+    """`handoff_to_human` is not run this once (the caller's rule: a change turn, an
+    appointment that cannot be changed here, and no person asked for). It is recorded
+    as a refusal, as every held call of a tool is."""
+    return await refuse(
+        session,
+        context,
+        HANDOFF_TO_HUMAN,
+        "handoff_not_asked",
+        hints=CHANGE_HINTS,
     )
 
 

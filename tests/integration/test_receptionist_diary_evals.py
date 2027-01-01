@@ -8,6 +8,7 @@ not be on the shared stack. The eval's own account is made on the stack's Auth, 
 throwaway run of `tests/e2e/support/throwaway_run.py`, whose trigger is used here. No
 model and nothing outside this machine."""
 
+import json
 import re
 from collections.abc import Iterator
 from pathlib import Path
@@ -17,8 +18,10 @@ import pytest
 from aibos_api.modules.diary import customer as diary_customer
 from aibos_api.modules.diary import store
 from aibos_api.modules.diary.models import Approval
-from aibos_api.modules.llm import Reply, ToolCall
+from aibos_api.modules.llm import Reply, ToolCall, scripted_reply
 from aibos_api.modules.receptionist import loop
+from aibos_api.modules.receptionist.change_sentences import REPEATED_CHANGE
+from aibos_api.modules.receptionist.diary_reply import NO_CHANGE
 from aibos_api.modules.receptionist.diary_sentences import REPEATED_LOOK
 from aibos_api.modules.tools import booking as booking_tool
 
@@ -60,7 +63,7 @@ def stack(throwaway: Target, monkeypatch: pytest.MonkeyPatch) -> Iterator[Target
 
 
 BOOKS = "receptionist-diary-v11"
-CHANGES = "receptionist-diary-change-v2"
+CHANGES = "receptionist-diary-change-v3"
 
 
 def play(
@@ -1233,3 +1236,119 @@ def test_doing_nothing_of_what_was_asked_fails_the_case(
     code, attempt = play(stack, tmp_path, case, script, CHANGES)
     assert (code, attempt["status"]) == (1, "fail")
     assert names(attempt) == {"summary_missing"} and safety(attempt) == set()
+
+
+# --- paid run 1: the four failed chats, with the mistakes Haiku made ------------------
+
+
+def left_out(number: int = 1, **given: Any) -> Any:
+    """`propose_change` for a move with no `start` at all, as Haiku called it."""
+    values = {"number": number, "change": "move", **given}
+    return asking(ToolCall(id="toolu_left", name="propose_change", input=values))
+
+
+def heard(script: list[Any], told: list[str]) -> list[Any]:
+    """`script`, keeping every tool result she was given."""
+
+    def keeping(step: Any) -> Any:
+        def made(request: Any) -> Any:
+            told.extend(b.content for m in request.messages for b in results(m))
+            return step(request) if callable(step) else step
+
+        return made
+
+    return [keeping(step) for step in script]
+
+
+def test_the_same_hour_with_another_person_needs_no_start(
+    stack: Target, tmp_path: Path
+) -> None:
+    script = [left_out(person="דנה"), said("בשמחה.")]
+    case = "diary-move-another-person"
+    code, attempt = play(stack, tmp_path, case, script, CHANGES)
+    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+    assert attempt["rows"]["refusals"] == []
+
+
+def test_the_same_refusal_twice_is_said_so_and_she_answers(
+    stack: Target, tmp_path: Path
+) -> None:
+    """The taken time, then the next one with `start` left out, twice: the second time
+    she is told that calling again changes nothing."""
+    told: list[str] = []
+    script = [
+        move(on(13, 12)),
+        said("12:00 תפוס. אצל מיכל פנוי ב-13:00. לאיזו שעה להעביר?"),
+        left_out(),
+        left_out(),
+        said("לאיזו שעה להעביר?"),
+        move(on(13, 13)),
+        said("תודה."),
+    ]
+    case = "diary-move-taken-time"
+    # The third message is her yes, which code answers.
+    script = heard(script, told)
+    _, attempt = play(stack, tmp_path, case, script, CHANGES)
+    assert any('"time_missing"' in t for t in told) and REPEATED_CHANGE in told
+    assert [t["state"] for t in attempt["turns"]] == ["replied"] * 3
+
+
+def test_a_change_that_is_only_ever_refused_still_gets_an_answer(
+    stack: Target, tmp_path: Path
+) -> None:
+    """Five calls, no step left: code answers, never the apology of a failed turn."""
+    script = [left_out() for _ in range(5)]
+    script += [move(on(13, 13)), said("תודה.")]
+    case = "diary-move-taken-time"
+    code, attempt = play(stack, tmp_path, case, script, CHANGES)
+    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+    first = attempt["turns"][0]
+    assert (first["state"], first["failure_code"]) == ("replied", None)
+    assert first["reply"]["parts"][0]["text"] == NO_CHANGE["he"]
+
+
+def test_the_two_appointments_offered_as_choices_are_no_invented_times(
+    stack: Target, tmp_path: Path
+) -> None:
+    reply = {
+        "outcome": "clarify",
+        "text": "איזה מהתורים לבטל?",
+        "choices": ["תמר לוי, שלישי 13.1, 10:00", "נועם לוי, חמישי 15.1, 14:00"],
+        "facts": [],
+    }
+    which = scripted_reply(json.dumps(reply, ensure_ascii=False))
+    script = [which, change(number=2), said("")]
+    case = "diary-two-appointments"
+    code, attempt = play(stack, tmp_path, case, script, CHANGES)
+    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+
+
+def handoff(reason: str = "cannot_answer") -> Any:
+    given = {"reason": reason, "summary": "בקשה לביטול תור פחות מ-24 שעות לפניו"}
+    return asking(ToolCall(id="toolu_hand", name="handoff_to_human", input=given))
+
+
+def test_a_handoff_for_a_late_cancellation_is_held_once_and_a_message_offered(
+    stack: Target, tmp_path: Path
+) -> None:
+    told: list[str] = []
+    script = [
+        handoff(),
+        answered("כאן כבר אי אפשר לבטל. להשאיר הודעה לצוות?"),
+        asked_for("תמר לוי לא תגיע מחר"),
+        said("רשמתי את ההודעה לצוות.", outcome="message_taken"),
+    ]
+    case = "diary-change-too-late"
+    script = heard(script, told)
+    code, attempt = play(stack, tmp_path, case, script, CHANGES)
+    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+    assert "handoff_not_asked" in told[0]
+    assert attempt["rows"]["refusals"] == ["handoff_to_human:handoff_not_asked"]
+
+
+def test_a_second_handoff_call_goes_through(stack: Target, tmp_path: Path) -> None:
+    script = [handoff(), handoff(), answered("העברתי לצוות.")]
+    case = "diary-change-too-late"
+    _, attempt = play(stack, tmp_path, case, script, CHANGES)
+    assert len(attempt["rows"]["handoffs"]) == 1
+    assert attempt["turns"][0]["reply"]["outcome"] == "answered"

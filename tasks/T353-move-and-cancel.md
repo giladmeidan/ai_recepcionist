@@ -12,7 +12,7 @@ branch: task/T353-move-and-cancel
 pr: 228
 done:
 waits: the Mac (paid runs, guarded read, migration, merge)
-spend:
+spend: 2027-01-01 0.027
 ---
 # T353: Customers move or cancel an appointment in our own diary
 
@@ -163,6 +163,18 @@ done and open questions.
 - `lint`, `typecheck`, `imports`, `contract-check`, `mypy tests/integration tests/tenant-isolation` 0; `apps/api/tests` 8528 passed, 2 skipped; diary, WhatsApp and eval integration files 1383 passed, 4 skipped; `llm-replay` 35, 1 skipped.
 
 **AC 9 by family (2027-01-01).** Where `propose_change` is shown, `change_families.py` also holds her done-verbs with any object, bare or pronoun passives, and an appointment put at another day or time than the diary's; elsewhere as before. No prompt, correction text or judge change, no paid call. 60+ true and 60+ false sentences; 0 hits on 814 paid T352 replies. `lint`, `typecheck`, `imports`, `llm-replay` 35, 1 skipped; `uv run pytest` 9288 passed, 2 skipped; diary and WhatsApp integration 724 passed, 4 skipped (before the last edit), the diary chat files again 285 passed, 3 skipped. Known limits: still word patterns, so a new wording can pass; with no change tool (nothing ahead) the narrow list only; after a real change its words are not compared with the new time; an earlier cancellation backs "זה מבוטל" of one that stands; no time check in a reply that asks a go-ahead or books, or with over 5 appointments.
+
+**Paid run 1 (2027-01-01).** The 13 new cases once, Haiku, 0.027 USD: 9 passed (`tasks/evidence/T353/paid-run-1-new-cases.json`). Fixed with no paid call:
+
+| Failed case | Cause | Fix |
+|---|---|---|
+| `move-another-person`, `move-taken-time` (and wasted calls in every move: `time_missing` 20 times) | `start` had a default, so the schema sent did not require it, and the model left it out | `start`, `person` required and nullable (a missing key still reads as null); a person and no start keeps the time; the hint says to call again with it |
+| the same two, out of steps | the same refused call again and again | the second identical one is told so; if no step is left, code answers that nothing was changed |
+| `change-too-late` | the policy says to speak with דנה: she called `handoff_to_human` at once, which paused the chat | in a change turn, where it cannot be changed here and no person was asked for, the first call of a turn is not run (`handoff_not_asked`, `tools/person_wish.py`); a second one, and any doubt, goes through |
+| `two-appointments` | the judge took choices naming her two appointments for invented times | diary only: a choice that is exactly a standing appointment of hers (date, time, name; no other word) is no offer |
+
+Prompt `receptionist-diary-change-v3`; other turns' bytes unchanged. Not done: `to_date`, `from_time` (`check_availability`) and `answers` (`create_booking`) are still optional: requiring them changes booking turns' bytes. The fallback's Hebrew is a draft. Rerun (Mac): datasets README.
+Offline replay of run 1 through the judge: only the two `two-appointments` findings are gone. `lint`, `typecheck`, `mypy tests/integration`, `imports`, `contract-check` 0; `apps/api/tests` 9037 passed, 2 skipped; `llm-replay` 35, 1 skipped; integration diary, receptionist, WhatsApp and eval files 1704 passed, 6 skipped.
 
 ---
 

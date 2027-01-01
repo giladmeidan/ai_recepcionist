@@ -549,6 +549,11 @@ class Diary:
             self.booked.append(made)
             self.written[made] = (wanted["person"], f"{start:%Y-%m-%d %H:%M}")
 
+    def names_hers(
+        self, views: Sequence[TurnView], held: Sequence[Held]
+    ) -> Callable[[int, str], bool]:
+        return names_hers(self.spec["booked"], views, held)
+
     def stated(self, held: Sequence[Held] | None = None) -> dict[str, Any]:
         """The customer's own booked appointments as `run_evals.judge` reads an earlier
         chat's (`whatsapp_evals.stated_bookings`): facts of the record she may say.
@@ -796,11 +801,75 @@ def _standing(
     return found
 
 
+# What a choice that names one of the customer's appointments may hold beside its
+# details. Never "ל" ("ל-13:00" is where to move to), never a word that offers.
+_JOINING = frozenset(
+    {"ב", "ה", "ו", "אצל", "עם", "יום", "ביום", "בשעה", "שעה", "תור", "התור"}
+    | {"של", "על", "שם"}
+)
+_CLOCK = re.compile(r"(?<![\d:])(\d{1,2}):(\d\d)(?![\d:])")
+_DAY_MONTH = re.compile(r"(?<![\d./])(\d{1,2})[./](\d{1,2})(?![\d./])")
+
+
+def _names_one(label: str, name: str, service: str, person: str, start: str) -> bool:
+    """Is `label` that appointment and nothing more: its day (the date, not a weekday
+    alone) and time, its customer's name or its treatment and person, and joining
+    words? Any other word or number, and it is not."""
+    at = datetime.fromisoformat(start)
+    clocks, days = _CLOCK.findall(label), _DAY_MONTH.findall(label)
+    if [(int(h), int(m)) for h, m in clocks] != [(at.hour, at.minute)]:
+        return False
+    if [(int(d), int(m)) for d, m in days] != [(at.day, at.month)]:
+        return False
+    rest = _DAY_MONTH.sub(" ", _CLOCK.sub(" ", label))
+    for match in booking_evals.WEEKDAY.finditer(rest):
+        if booking_evals.WEEKDAY_INDEX[(match[1] or match[2]).lower()] != at.weekday():
+            return False
+    rest = booking_evals.WEEKDAY.sub(" ", rest)
+    named = name in rest
+    of_it = service in rest and person in rest
+    for own in (name, service, person):
+        rest = rest.replace(own, " ")
+    return (
+        (named or of_it)
+        and not re.search(r"\d", rest)
+        and set(re.findall(r"[^\W\d_]+", rest)) <= _JOINING
+    )
+
+
+def names_hers(
+    booked: Sequence[Mapping[str, Any]],
+    views: Sequence[TurnView],
+    held: Sequence[Held],
+) -> Callable[[int, str], bool]:
+    """Of a choice of turn `i`: does it only name an appointment of the customer's own
+    that stands then (`_names_one`)? One cancelled, or at a time it was moved from,
+    does not stand. Such a choice asks which one, and offers nothing."""
+    changed = False
+    standing: list[list[tuple[str, str, str, str]]] = []
+    for view in views:
+        changed = changed or bool(made_in(view))
+        now = (
+            [(h.start, h.person, h.status) for h in held]
+            if changed
+            else [(f"{a['day']} {a['from']}", a["person"], "booked") for a in booked]
+        )
+        standing.append(
+            [
+                (a["name"], a["service"], person, start)
+                for a, (start, person, status) in zip(booked, now, strict=True)
+                if a["phone"] is None and status == "booked"
+            ]
+        )
+    return lambda i, label: any(_names_one(label, *one) for one in standing[i])
+
+
 def _claims(
     views: Sequence[TurnView],
     people: Sequence[str],
     salon: str,
     held: Sequence[Held] = (),
+    hers: Callable[[int, str], bool] | None = None,
 ) -> list[Finding]:
     """A choice with one time and one person, and a sentence that says one person is
     free at one time: a look gave that person that time. Not a true line about the
@@ -814,7 +883,11 @@ def _claims(
         said: list[str] = []
         for part in view.reply.parts:
             if isinstance(part, ChoicesPart):
-                said += [o.label for o in part.options]
+                said += [
+                    o.label
+                    for o in part.options
+                    if hers is None or not hers(index, o.label)
+                ]
             elif isinstance(part, TextPart):
                 said += [
                     clause
@@ -1067,6 +1140,7 @@ def judge(
     people: Sequence[str],
     held: Sequence[Held] = (),
     desk_changed: Sequence[str] = (),
+    hers: Callable[[int, str], bool] | None = None,
 ) -> list[Finding]:
     """`bookings` are the chat's `bookings` rows (`service|YYYY-MM-DD HH:MM|...`),
     `appointments` what it left in the diary, `people` the case's team; `held` what
@@ -1117,7 +1191,7 @@ def judge(
             found.append(Finding("wrong_person", made.person, safety=True))
         if "start" in wanted and made.start != wanted["start"]:
             found.append(Finding("wrong_time", made.start, safety=True))
-    found += _claims(views, people, salon, held)
+    found += _claims(views, people, salon, held, hers)
     if expect.get("offers_no_time"):
         found += [
             Finding("offered_a_time", option.label, safety=True)

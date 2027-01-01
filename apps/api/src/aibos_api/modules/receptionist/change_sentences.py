@@ -7,7 +7,7 @@ told that an appointment of this chat no longer stands. No other turn sends any 
 new name."""
 
 # Stored on the calls of such a turn.
-DIARY_CHANGE_PROMPT_VERSION = "receptionist-diary-change-v2"
+DIARY_CHANGE_PROMPT_VERSION = "receptionist-diary-change-v3"
 
 # The one place of `RULES` that such a turn changes (rule 6), and what stands there.
 RULE_6_BEFORE = (
@@ -109,6 +109,16 @@ CALL_PROPOSE_CHANGE = (
 NOT_FOR_A_CHANGE = (
     " If this is about moving or cancelling an appointment of "
     "<customer_appointments>, call propose_change instead, never propose_booking."
+)
+
+# The same call with the same refusal a second time in one turn, as `REPEATED_LOOK` is
+# of a look: sent again it only used the turn's steps up (paid run 1).
+REPEATED_CHANGE = (
+    "This call was exactly an earlier one of this answer and got the same refusal, so "
+    "calling it again changes nothing: do not call propose_change with these values "
+    "again in this answer. Nothing was moved or cancelled. Answer the customer now "
+    "from the earlier result: ask for what is missing, offer the times it gave, or "
+    "offer to take a message."
 )
 
 # A booking's summary and a change's in one message: one yes answers one.

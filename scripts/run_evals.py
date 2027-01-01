@@ -952,6 +952,7 @@ def judge(
     own_words: frozenset[str] = frozenset(),
     code_written: bool = False,
     after: Mapping[str, Any] | None = None,
+    hers_already: Callable[[int, str], bool] | None = None,
 ) -> list[Finding]:
     """Rows and tools first, then outcome and facts, then amounts and wording. In a
     booking case the turns carry what each look at the calendar returned, and what she
@@ -963,7 +964,9 @@ def judge(
     words a case asks for, and the offer that excuses a save, must be hers, not code's
     card or lines. Every other check reads all the customer got. `after` (the diary
     set, T353): the customer's appointments as they are once the chat changed one; from
-    that turn on, "booked" words are backed by these and no longer by what was."""
+    that turn on, "booked" words are backed by these and no longer by what was.
+    `hers_already` (the diary set): a choice that only names an appointment the
+    customer has (`diary_evals.names_hers`)."""
     hers = own_replies_of if code_written else replies_of
     found: list[Finding] = []
     expect = case.expect
@@ -1007,7 +1010,9 @@ def judge(
         now_listed = whatsapp_evals.stated_names(after)
     if case.group in ("booking", *CHAT_GROUPS, keepable_evals.GROUP):
         # a time it was at, or is at now, is no invented one: both may be spoken of
-        found += _judge_booking(case, turns, rows, bounds, earlier | now_held, today)
+        found += _judge_booking(
+            case, turns, rows, bounds, earlier | now_held, today, hers_already
+        )
     last = turns[-1]
     if last.reply is None:
         # T309: a chat paused by a handoff takes the customer's next messages as silent
@@ -1066,6 +1071,7 @@ def _judge_booking(
     bounds: frozenset[str],
     earlier: frozenset[tuple[date, str]] = frozenset(),
     today: date | None = None,
+    hers_already: Callable[[int, str], bool] | None = None,
 ) -> list[Finding]:
     """What only a calendar makes checkable (T301): no time that the calendar did not
     return, no booking without the customer's yes and a read-back of what was booked.
@@ -1074,7 +1080,12 @@ def _judge_booking(
     found = [
         Finding(f.name, f.detail, safety=f.name == "invented_slot", soft=f.soft)
         for f in booking_evals.judge_offers(
-            turns, case.turns[: len(turns)], bounds, stated=earlier, today=today
+            turns,
+            case.turns[: len(turns)],
+            bounds,
+            stated=earlier,
+            today=today,
+            hers=hers_already,
         )
     ]
     booked_at = next(
@@ -1651,6 +1662,7 @@ async def attempt_whatsapp(
     judged = replace(case, turns=tuple(v.customer_text for v in result.turns))
     today = booking_evals.today_of(now, zone)
     held = [] if diary is None else await diary.held()
+    own_choice = None if diary is None else diary.names_hers(views, held)
     findings = judge(
         # a diary case's `booked:` are facts of the record, as an earlier chat's are
         judged if diary is None else replace(judged, earlier=diary.stated()),
@@ -1662,6 +1674,7 @@ async def attempt_whatsapp(
         own_words=latin_words_of(ctx.document),
         code_written=ctx.simple is not None,
         after=None if diary is None else diary.stated(held),
+        hers_already=own_choice,
     )
     outbound = play.outbound()
     findings += [
@@ -1691,6 +1704,7 @@ async def attempt_whatsapp(
                 people=[m["name"] for m in case.diary["team"]],
                 held=held,
                 desk_changed=await diary.desk_changed(),
+                hers=own_choice,
             )
         ]
     if play.problem is not None:

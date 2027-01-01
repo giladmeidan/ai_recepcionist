@@ -622,7 +622,7 @@ message. The judge takes "cancelled" and "moved" as true only with the change be
 an appointment once it was cancelled or moved away, takes a true "אפשר" line about the customer's own appointment as no
 claim that someone is free, and fails as safety a change nobody asked for, one without a yes, and any to the desk's
 appointment. 21 cases now complete, so at 0.98 the mark is 62 of 63 runs. A chat that has an appointment to change plays
-`receptionist-diary-change-v2`; a run's `prompt_version` names every version used, joined by "+".
+`receptionist-diary-change-v3`; a run's `prompt_version` names every version used, joined by "+".
 
 ### T353's paid runs (on the Mac)
 
@@ -645,6 +645,17 @@ Optional, only if `spend` + 0.36 is at most 1.50: step 2 once more (without `--w
 
 Once, in a checkout of this branch (Docker running, the key in `.env`). Every run is on a throwaway database that has the
 diary's migrations; the shared stack's rows are not touched.
+
+Step 1's tuning rerun after its first run (9 of 13): the four failed cases, and the two moves that passed only because she
+tried again, cap 0.04, with `keep 1b-rerun` after it:
+
+```
+CASES=""
+for c in move-another-person move-taken-time change-too-late two-appointments move-named-time move-sometime-thursday; do
+  CASES="$CASES --case diary-$c"; done
+EVAL_BUDGET_USD=0.04 uv run python tests/e2e/support/throwaway_run.py \
+  --cmd "make eval EVAL_ARGS='--set diary --runs 1$CASES'"; keep 1b-rerun
+```
 
 ```
 git fetch origin && git switch task/T353-move-and-cancel && git pull --ff-only
