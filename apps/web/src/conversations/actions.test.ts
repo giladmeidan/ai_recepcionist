@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({
   takeOverChat: vi.fn(),
   blockContact: vi.fn(),
   unblockContact: vi.fn(),
+  revealPhone: vi.fn(),
 }));
 vi.mock("../api/conversations", async (original) => ({
   ...(await original<typeof import("../api/conversations")>()),
@@ -21,7 +22,14 @@ vi.mock("../api/conversations", async (original) => ({
 const cache = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/cache", () => cache);
 
-import { blockAction, replyAction, resumeAction, takeOverAction, unblockAction } from "./actions";
+import {
+  blockAction,
+  replyAction,
+  resumeAction,
+  revealPhoneAction,
+  takeOverAction,
+  unblockAction,
+} from "./actions";
 
 const CHAT = "55555555-5555-4555-8555-555555555555";
 const idle = { status: "idle" } as const;
@@ -174,5 +182,31 @@ describe("unblockAction (T321)", () => {
     api.unblockContact.mockClear();
     expect(await unblockAction(idle, form({ conversation: "x" }))).toEqual({ status: "error" });
     expect(api.unblockContact).not.toHaveBeenCalled();
+  });
+});
+
+describe("revealPhoneAction (T367)", () => {
+  it("answers the number of the chat, as the signed-in person, and draws nothing again", async () => {
+    api.revealPhone.mockResolvedValue({ status: "ok", phone: "+972500000123" });
+    expect(await revealPhoneAction(form({}))).toEqual({ status: "shown", phone: "+972500000123" });
+    expect(api.revealPhone).toHaveBeenCalledWith("tok", ID, CHAT);
+    expect(cache.refresh).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["no_phone", "no_phone"],
+    ["forbidden", "forbidden"],
+    ["not_found", "failed"],
+    ["error", "failed"],
+  ])("the API's %s is %s", async (from, to) => {
+    api.revealPhone.mockResolvedValue({ status: from });
+    expect(await revealPhoneAction(form({}))).toEqual({ status: to });
+  });
+
+  it("asks for nothing with a chat that is not an id, and goes to sign-in on a refused token", async () => {
+    expect(await revealPhoneAction(form({ conversation: "x" }))).toEqual({ status: "failed" });
+    expect(api.revealPhone).not.toHaveBeenCalled();
+    api.revealPhone.mockResolvedValue({ status: "unauthenticated" });
+    expect(await redirectTarget(() => revealPhoneAction(form({})))).toContain("/sign-in");
   });
 });

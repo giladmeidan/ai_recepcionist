@@ -2900,14 +2900,22 @@
       "emptyText": "When customers write to the business's number they will show up here. Test chats from “Try the receptionist” are not listed.",
       "emptyFilteredTitle": "No conversations of this kind",
       "emptyFilteredText": "You can go back to all customers.",
-      "search": "Search the conversations on this page",
-      "searchPlaceholder": "Search by number or message…",
-      "searchEmpty": "No conversation on this page matches the search.",
+      "search": "Search all customers by name, number or message",
+      "searchPlaceholder": "Name, number or message…",
+      "searchEmpty": "No customers match the search.",
       "blocked": "Blocked",
       "emptyBlockedTitle": "No blocked contacts.",
       "allBlockedTitle": "{count, plural, one {One contact is blocked} other {# contacts are blocked}}",
       "allBlockedText": "They are not listed here.",
-      "allBlockedLink": "Go to the blocked contacts"
+      "allBlockedLink": "Go to the blocked contacts",
+      "searching": "Searching…",
+      "searchFound": "{count, plural, one {One customer found} other {# customers found}}",
+      "searchFoundMore": "{count, plural, one {One customer shown} other {# customers shown}}, and there are more",
+      "searchEmptyIn": "No customers under “{tab}” match the search.",
+      "searchBlockedHint": "Blocked customers are searched under “Blocked”.",
+      "searchFailed": "We couldn’t search. We’ll try again in a moment.",
+      "searchMoreFailed": "We couldn’t get more customers. You can try again.",
+      "searchLastFour": "You can search a number by its last 4 digits only."
     },
     "kind": {
       "audio": "Voice note",
@@ -3103,6 +3111,11 @@
       "active": "Block active",
       "you": "You",
       "other": "Another user of the business"
+    },
+    "phone": {
+      "show": "Show the number",
+      "failed": "We couldn’t show the number. You can try again.",
+      "forbidden": "You are not allowed to see the number."
     }
   },
   "Diary": {

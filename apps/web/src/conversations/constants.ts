@@ -28,3 +28,7 @@ export const OVERVIEW_REFRESH_MS = 45_000;
 // watch takes them as defaults and a test passes its own.
 export const REFRESH_MS = 3000;
 export const MAX_REFRESHES = 20;
+
+// The search of the list (T367): how long after the last typed character it is asked, and the API's own limit on the words.
+export const SEARCH_PAUSE_MS = 300;
+export const QUERY_MAX_CHARS = 100;

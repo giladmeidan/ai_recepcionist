@@ -351,6 +351,7 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "staff_reply.created",
         "conversation.resumed",
         "contact.blocked",
+        "contact.phone_viewed",
         "contact.unblocked",
         "diary_rules.updated",
         "diary_mode.changed",

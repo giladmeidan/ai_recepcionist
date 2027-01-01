@@ -11,8 +11,11 @@ import pytest
 from aibos_api.core.settings import Settings
 from aibos_api.modules.channels.inbox_reads import (
     CursorError,
+    NumberTerms,
+    SearchRequest,
     decode_cursor,
     encode_cursor,
+    number_terms,
     outcome_of,
 )
 from aibos_api.modules.channels.staff import ReplyRequest, clean_reply_text
@@ -196,3 +199,100 @@ def test_the_request_checks_the_text_and_the_key() -> None:
     with pytest.raises(ValidationError) as caught:
         ReplyRequest(text="a\tb", client_key="k")
     assert "a\tb" not in str(caught.value)  # never the owner's text in an error
+
+
+# --- which numbers a search asks for (T367) -----------------------------------------
+
+NOTHING = NumberTerms(full=None, local=None, tail=None)
+
+
+@pytest.mark.parametrize(
+    ("typed", "full", "local"),
+    [
+        ("6543", "6543", None),
+        ("052-987-6543", "0529876543", "972529876543"),
+        ("(052) 987 6543", "0529876543", "972529876543"),
+        ("+972 52-987-6543", "972529876543", None),
+        ("972529876543", "972529876543", None),
+        # Copied from a chat: direction marks and a no-break space.
+        ("\u202a+972\u00a052-987-6543\u202c", "972529876543", None),
+    ],
+)
+def test_a_manager_asks_for_any_run_of_digits_in_the_forms_she_types(
+    typed: str, full: str, local: str | None
+) -> None:
+    assert number_terms(typed, manager=True) == NumberTerms(
+        full=full, local=local, tail=None
+    )
+
+
+@pytest.mark.parametrize(
+    ("typed", "full", "local"),
+    [
+        # The two other common ways to write a number, as `normalize_phone` reads them.
+        ("+972 (0)52-987-6543", "972529876543", None),
+        ("00972529876543", "972529876543", None),
+        ("00972 (0) 52 987 6543", "972529876543", None),
+        # A run of digits that only begins with zeros is a run, not a prefix.
+        ("0042", "0042", "972042"),
+        ("(0)", "0", "972"),
+    ],
+)
+def test_a_manager_may_write_the_trunk_zero_or_00_for_the_plus(
+    typed: str, full: str, local: str | None
+) -> None:
+    assert number_terms(typed, manager=True) == NumberTerms(
+        full=full, local=local, tail=None
+    )
+
+
+@pytest.mark.parametrize(
+    ("typed", "tail"),
+    [
+        ("6543", "6543"),
+        ("5", "5"),
+        ("+ (65) 4-3", "6543"),
+        ("76543", None),
+        ("7 6 5 4 3", None),
+        ("7\u00a06\u200e5\u202943", None),
+        ("052-987-6543", None),
+        ("+972529876543", None),
+    ],
+)
+def test_others_ask_for_at_most_four_digits_against_the_last_four_only(
+    typed: str, tail: str | None
+) -> None:
+    assert number_terms(typed, manager=False) == NumberTerms(
+        full=None, local=None, tail=tail
+    )
+
+
+@pytest.mark.parametrize("manager", [True, False])
+@pytest.mark.parametrize(
+    "typed",
+    [
+        "Noa",
+        "a 6543",
+        "6543.",
+        "6543#",
+        "+",
+        "()",
+        "\u0666\u0665\u0664\u0663",  # Arabic-Indic digits: words, never a number
+        "\u06f6\u06f5",
+        "\uff16\uff15\uff14\uff13",  # full-width digits
+        "\u00b2",
+    ],
+)
+def test_anything_else_asks_for_no_number(typed: str, manager: bool) -> None:
+    assert number_terms(typed, manager=manager) == NOTHING
+
+
+def test_the_search_words_are_trimmed_and_1_to_100_characters() -> None:
+    assert SearchRequest(query="  noa \n").query == "noa"
+    assert len(SearchRequest(query=" " + "א" * 100 + " ").query) == 100
+    made = SearchRequest(query="x")
+    assert (made.filter, made.cursor) == ("all", None)
+    for bad in ("", "   ", "א" * 101, "a\x00b", "a\ud800b"):
+        with pytest.raises(ValidationError) as caught:
+            SearchRequest(query=bad)
+        assert not bad.strip() or bad not in str(caught.value)

@@ -4,6 +4,8 @@ import {
   readChat,
   readInbox,
   resumeChat,
+  revealPhone,
+  searchInbox,
   sendReply,
   takeOverChat,
   unblockContact,
@@ -252,5 +254,47 @@ describe("blockContact and unblockContact (T321)", () => {
         options(answering(409, error("contact_blocked"))),
       ),
     ).toEqual({ status: "refused", code: "contact_blocked" });
+  });
+});
+
+describe("the search and the full number (T367)", () => {
+  const asked = { query: "0500000123", filter: "all", cursor: null } as const;
+  const logged = () => JSON.stringify(vi.mocked(console.error).mock.calls);
+
+  it("searches with a POST whose words are in the body only, and logs none of them", async () => {
+    const fetcher = answering(200, { rows: [], totals: {}, next_cursor: null });
+    expect(await searchInbox("t", ID, asked, options(fetcher))).toMatchObject({ status: "ok" });
+    const [url, init] = fetcher.mock.calls[0]!;
+    expect(url).toBe(`http://127.0.0.1:8046/v1/businesses/${ID}/conversations/search`);
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual(asked);
+    const refused = options(answering(422, error("validation_error")));
+    expect(await searchInbox("t", ID, asked, refused)).toEqual({ status: "invalid" });
+    expect(logged()).not.toContain(asked.query);
+  });
+
+  it.each([
+    [403, "forbidden", "forbidden"],
+    [404, "not_found", "not_found"],
+    [404, "no_phone", "no_phone"],
+    [401, "unauthenticated", "unauthenticated"],
+    [500, "internal_error", "error"],
+  ] as const)("the number: %s %s is %s", async (status, code, expected) => {
+    const fetcher = answering(status, error(code));
+    expect(await revealPhone("t", ID, CHAT, options(fetcher))).toEqual({ status: expected });
+  });
+
+  it("gives a number that can be called, and nothing else as one, logging no digit", async () => {
+    const fetcher = answering(200, { phone: "+972500000123" });
+    expect(await revealPhone("t", ID, CHAT, options(fetcher))).toEqual({
+      status: "ok",
+      phone: "+972500000123",
+    });
+    const [url, init] = fetcher.mock.calls[0]!;
+    expect(url).toBe(`http://127.0.0.1:8046/v1/businesses/${ID}/conversations/${CHAT}/phone`);
+    expect(init.method).toBe("POST");
+    const odd = options(answering(200, { phone: "972500000123?x" }));
+    expect(await revealPhone("t", ID, CHAT, odd)).toEqual({ status: "error" });
+    expect(logged()).not.toContain("972500000123");
   });
 });

@@ -2039,6 +2039,13 @@ ROUTE_CASES: dict[str, RouteCase] = {
     # T366: the dashboard's numbers. A plain read with no id of its own.
     f"GET {BUSINESS}/overview": RouteCase(),
     f"GET {BUSINESS}/conversations": RouteCase(200, inbox=True),
+    # T367: the search (the words in a body) and the full number of a chat's customer.
+    f"POST {BUSINESS}/conversations/search": RouteCase(
+        200, {"query": "private"}, inbox=True
+    ),
+    f"POST {BUSINESS}/conversations/{{conversation_id}}/phone": RouteCase(
+        200, None, "public.conversations", inbox=True
+    ),
     f"GET {BUSINESS}/conversations/{{conversation_id}}/inbox": RouteCase(
         200, None, "public.conversations", inbox=True
     ),
@@ -3424,7 +3431,8 @@ def whatsapp_chat(
         f"'acc-{business}') returning id"
     )
     (contact,) = target.sql(
-        f"insert into public.contacts (business_id) values ('{business}') returning id"
+        "insert into public.contacts (business_id, phone, phone_verified) values "
+        f"('{business}', '+972501234567', true) returning id"
     )
     (chat,) = target.sql(
         "insert into public.contact_identities (business_id, channel, "
