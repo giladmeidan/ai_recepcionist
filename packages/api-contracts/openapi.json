@@ -8331,6 +8331,20 @@
         "title": "ServiceEntry",
         "type": "object"
       },
+      "ServiceHealthResponse": {
+        "properties": {
+          "status": {
+            "const": "ok",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "ServiceHealthResponse",
+        "type": "object"
+      },
       "ServiceRow": {
         "description": "One row of a `services` panel. `name` is the service the row is about (shown as\ntext) when the Brain has it; null for a row the owner fills in.",
         "properties": {
@@ -11809,6 +11823,66 @@
           }
         },
         "summary": "Health"
+      }
+    },
+    "/health/service": {
+      "get": {
+        "operationId": "service_health",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-health-key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Health-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceHealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "summary": "Service Health"
       }
     },
     "/v1/businesses": {

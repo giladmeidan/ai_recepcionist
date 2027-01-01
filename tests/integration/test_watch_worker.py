@@ -7,10 +7,13 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator, Iterator
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import httpx
 import procrastinate
 import pytest
+from aibos_api.app import create_app
 from aibos_api.core.alerts import AlertPhase, FakeAlerts, compose
 from aibos_api.core.db import create_engine, create_session_factory
 from aibos_api.core.jobs.business import JobScope, business_scope
@@ -21,6 +24,7 @@ from aibos_api.modules.channels.jobs import WHATSAPP_TURN, WhatsappTurnPayload
 from aibos_api.modules.llm import DatabasePlatformSpend
 from aibos_workers import lanes, watch
 from aibos_workers.worker import Options, _run, watch_transaction
+from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tests.integration.test_businesses import AuthUsers, settings_for
@@ -433,3 +437,49 @@ async def test_a_serving_worker_process_beats_and_picks_a_waiting_message_up(
         ]
         == 1
     )
+
+
+async def test_the_health_address_reads_the_real_function_on_the_api_s_login(
+    world: World, watchers: Watchers
+) -> None:
+    """Criterion 7's other half: with every watcher dead, the address is not ok."""
+    sent = "sentinel-monitor-value-0123456789"
+    app = create_app(
+        watchers.settings.model_copy(
+            update={
+                "health_service_key": SecretStr(sent),
+                "health_service_cache_seconds": 1,
+            }
+        ),
+        clock=(moved := MovedClock()),
+    )
+    engine = create_engine(watchers.settings)
+    watchers.engines.append(engine)
+    app.state.session_factory = create_session_factory(engine)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+
+        async def ask() -> tuple[int, list[str]]:
+            moved.seconds += 60
+            answer = await client.get("/health/service", headers={"X-Health-Key": sent})
+            body = answer.json()
+            details = body.get("error", {}).get("details", [])
+            return answer.status_code, [d["type"] for d in details]
+
+        world.sql("select private.watch_beat(array['customers', 'background'])")
+        assert await ask() == (200, [])
+        world.sql(
+            "update private.watch_beats set beat_at = now() - interval '3 minutes'"
+        )
+        assert await ask() == (
+            503,
+            ["background_lane_silent", "customers_lane_silent"],
+        )
+
+
+class MovedClock:
+    seconds = 0.0
+
+    def __call__(self) -> datetime:
+        return datetime(2027, 1, 1, tzinfo=UTC) + timedelta(seconds=self.seconds)
