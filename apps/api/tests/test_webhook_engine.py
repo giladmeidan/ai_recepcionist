@@ -46,8 +46,10 @@ def seen(monkeypatch: pytest.MonkeyPatch) -> Seen:
     real_create = db.create_engine
     real_dispose = AsyncEngine.dispose
 
-    def create(settings: Settings, *, login: str = "api") -> AsyncEngine:
-        engine = real_create(settings, login=login)  # type: ignore[arg-type]
+    def create(
+        settings: Settings, *, login: str = "api", connections: int | None = None
+    ) -> AsyncEngine:
+        engine = real_create(settings, login=login, connections=connections)  # type: ignore[arg-type]
         seen.engines.append((login, engine))
         return engine
 

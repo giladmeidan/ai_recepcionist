@@ -131,8 +131,8 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 - Request limits (T051): a request body over `REQUEST_BODY_MAX_BYTES` (256 KB) is 413 `request_too_large` from a middleware, with
   no token, no database and no handler; only the WhatsApp webhook (3 MB) is exempt, by method and
   full path template, so a test or script that posts more than 256 KB to any other route gets 413. The rate limits (Brain
-  writes, publish) count per account in the memory of one process: two API processes allow twice the limit and a restart
-  forgets, and a test that runs many writes for one account must inject the clock or raise the limit (`BRAIN_WRITE_RATE_LIMIT`).
+  and diary writes, publish, draft starts) count per account in the database (ADR-050): every API process on one database shares them
+  and a restart forgets none, so a test that runs many writes for one account must raise the limit (`BRAIN_WRITE_RATE_LIMIT`), age the rows of `private.limit_uses`, or hand `create_app` a `MemoryLimits` with its own clock.
   A business created by SQL counts toward `MAX_BUSINESSES_PER_ACCOUNT` by its `created_by`, whether or not it has a member row.
   A 1 MB TXT is never read: text over 60,000 characters fails the source `file_too_long`, so a test of a large upload pads a DOCX.
 - The root `.env` holds the owner's real `ANTHROPIC_API_KEY`. Agents never read, print or copy it.

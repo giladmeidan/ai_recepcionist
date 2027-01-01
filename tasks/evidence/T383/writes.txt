@@ -1,0 +1,7 @@
+Criterion 5: 300 Brain changes on a copy that counts in the database and on one that counts in its memory, one after the other in turn.
+  held   no copy logged a warning or an error
+  database: median 15.3 ms, 95th 20.4 ms over 300
+  memory: median 11.8 ms, 95th 16.0 ms over 300
+  held   only the first copy's changes were counted in the database: 310 rows
+  held   added to a change, median: 3.4 ms (at most 10)
+  took 18 s

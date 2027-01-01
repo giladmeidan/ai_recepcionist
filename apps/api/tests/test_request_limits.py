@@ -1,9 +1,10 @@
 """T051: request limits. The body cap (step 1) and, in later steps, the per-account
 rate limits and the business cap's refusals."""
 
+import asyncio
 import json
 from collections.abc import AsyncIterator, Callable, Iterator, MutableMapping
-from contextlib import ExitStack
+from contextlib import ExitStack, asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -11,17 +12,28 @@ from uuid import UUID, uuid4
 
 import pytest
 from aibos_api.app import create_app
+from aibos_api.core import rate_limit
 from aibos_api.core.body_limit import EXEMPT, BodyLimitMiddleware, is_exempt
+from aibos_api.core.db import UnsafeDatabaseRole
 from aibos_api.core.errors import AppError, ErrorCode
-from aibos_api.core.rate_limit import RequestLimits, SlidingWindow
+from aibos_api.core.rate_limit import DatabaseLimits, RequestLimits, SlidingWindow
+from aibos_api.core.rate_limit_fake import MemoryLimits
 from aibos_api.core.settings import ENV_FILE, Settings
+from aibos_api.core.turns import TurnRunner
 from aibos_api.modules.identity.businesses import require_room_for_one_more
 from aibos_api.modules.identity.limits import (
     brain_write_limit,
     diary_write_limit,
     publish_limit,
 )
-from aibos_api.modules.identity.service import UserContext, get_current_user
+from aibos_api.modules.identity.service import (
+    UserContext,
+    get_current_user,
+    get_user_scope,
+    get_user_session,
+)
+from aibos_api.modules.onboarding import messages as setup_chat
+from aibos_api.modules.receptionist import conversations as practice_chat
 from fastapi import FastAPI, Request
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, iter_route_contexts
@@ -359,7 +371,12 @@ def limited(
     with ExitStack() as stack:
 
         def build(clock: Clock | None = None, **values: object) -> TestClient:
-            app = create_app(make_settings(**values), clock=clock)
+            def now() -> float:
+                return (clock() if clock else datetime.now(UTC)).timestamp()
+
+            app = create_app(
+                make_settings(**values), clock=clock, limits=MemoryLimits(now)
+            )
 
             async def header_user(request: Request) -> UserContext:
                 if "x-user" not in request.headers:
@@ -475,7 +492,8 @@ def test_rate_the_publish_window_is_a_setting(
     )
 
 
-def test_rate_the_draft_starts_are_settings(
+@pytest.mark.anyio
+async def test_rate_the_draft_starts_are_settings(
     make_settings: Callable[..., Settings],
 ) -> None:
     """T368: 2 in 30 s, not the defaults. That the route counts a start on the draft,
@@ -484,11 +502,19 @@ def test_rate_the_draft_starts_are_settings(
     settings = make_settings(
         draft_start_rate_limit=2, draft_start_rate_window_seconds=30
     )
-    starts = RequestLimits.from_settings(settings, clock=lambda: now[0]).draft_starts
-    user = USER_A
-    assert [starts.take(user) for _ in range(3)] == [None, None, 30]
+    limits = RequestLimits.from_settings(settings, MemoryLimits(lambda: now[0]))
+    user = UUID(USER_A)
+
+    async def take() -> int:
+        return await limits.take(_no_scope, user, limits.draft_starts)
+
+    assert [await take() for _ in range(3)] == [0, 0, 30]
     now[0] = 30.0
-    assert starts.take(user) is None
+    assert await take() == 0
+
+
+def _no_scope() -> Any:
+    raise AssertionError("the count kept in memory opens no session")
 
 
 def test_rate_the_limits_are_settings(limited: Callable[..., TestClient]) -> None:
@@ -564,7 +590,338 @@ def test_rate_route_table_limits_every_write_of_the_brain_and_no_read(
     )
 
 
+# --- the count in the database (T383) -------------------------------------------------
+
+
+def test_rate_the_real_app_counts_in_the_database(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """Never the fake unless a test hands one over."""
+    app = create_app(make_settings())
+    assert isinstance(app.state.limits.store, DatabaseLimits)
+
+
+class Answering:
+    """A user scope whose session answers every statement with `answer`, or raises it
+    when it is an exception; `events` records the order."""
+
+    def __init__(self, answer: object, events: list[str] | None = None) -> None:
+        self.answer, self.events = answer, [] if events is None else events
+
+    def __call__(self) -> Any:
+        @asynccontextmanager
+        async def scope() -> AsyncIterator["Answering"]:
+            yield self
+
+        return scope()
+
+    async def execute(
+        self, statement: Any, params: dict[str, Any] | None = None
+    ) -> Any:
+        self.events.append("count")
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return SimpleNamespace(scalar_one=lambda: self.answer)
+
+
+def _counted_app(make_settings: Callable[..., Settings], count: Answering) -> FastAPI:
+    """The real app with the database's count answered by `count`, signed in as A. The
+    route's own session records that it was opened, and any use of it is a 404, so a
+    404 says the handler ran."""
+    app = create_app(make_settings())
+
+    async def header_user(request: Request) -> UserContext:
+        return UserContext(user_id=UUID(USER_A))
+
+    async def scope() -> Answering:
+        return count
+
+    async def session() -> AsyncIterator[Any]:
+        count.events.append("session")
+
+        async def used(*args: object, **kwargs: object) -> None:
+            raise AppError(ErrorCode.NOT_FOUND, 404, "The handler used its session.")
+
+        yield SimpleNamespace(execute=used)
+
+    app.dependency_overrides[get_current_user] = header_user
+    app.dependency_overrides[get_user_scope] = scope
+    app.dependency_overrides[get_user_session] = session
+    return app
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        RuntimeError("PRIVATE-DRIVER-TEXT"),
+        TimeoutError(),
+        None,
+        -1,
+        "0",
+        True,
+        1.5,
+    ],
+    ids=repr,
+)
+def test_rate_a_count_that_cannot_be_read_is_503_and_the_handler_never_runs(
+    make_settings: Callable[..., Settings],
+    logged: Callable[[], list[dict[str, object]]],
+    answer: object,
+) -> None:
+    count = Answering(answer)
+    with TestClient(_counted_app(make_settings, count)) as client:
+        responses = [
+            client.put(f"{BRAIN}/policies", json={}),
+            client.post(PUBLISH, json={"approved_hash": "x" * 64}),
+            client.post(f"/v1/businesses/{BUSINESS}/conversations", json=DRAFT),
+        ]
+    for response in responses:
+        assert response.status_code == 503, response.text
+        assert response.json()["error"]["code"] == "database_unavailable"
+    assert count.events == ["count"] * 3  # no session was opened after it
+    lines = logged()
+    (line, *_) = [x for x in lines if x["message"] == "limit not counted"]
+    if isinstance(answer, Exception):
+        assert line["error"] == type(answer).__name__
+    assert "PRIVATE-DRIVER-TEXT" not in json.dumps(lines)
+
+
+DRAFT = {"draft": True}
+
+
+def test_rate_a_draft_start_is_counted_before_the_session_and_only_for_the_draft(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """A body that is not valid counts nothing, a chat on a version counts nothing,
+    and the draft's count comes before the request's own session opens."""
+    count = Answering(0)
+    url = f"/v1/businesses/{BUSINESS}/conversations"
+    with TestClient(_counted_app(make_settings, count)) as client:
+        for body in ({"draft": True, "version": 1}, {"draft": "maybe"}, {"x": 1}):
+            assert client.post(url, json=body).status_code == 422, body
+        bad = "/v1/businesses/not-an-id/conversations"
+        assert client.post(bad, json=DRAFT).status_code == 422
+        assert "count" not in count.events
+        count.events.clear()
+        for live in ({}, {"version": 1}, None):  # no draft: nothing to count
+            assert client.post(url, json=live).status_code == 404, live
+        assert count.events == ["session"] * 3
+        count.events.clear()
+        assert client.post(url, json=DRAFT).status_code == 404
+        assert count.events == ["count", "session"]
+        count.answer = 25
+        refused = client.post(url, json=DRAFT)
+    assert refused.status_code == 429 and refused.headers["retry-after"] == "25"
+    assert count.events == ["count", "session", "count"]
+
+
+@pytest.mark.anyio
+async def test_rate_a_place_that_cannot_be_read_is_503_and_giving_one_back_never_raises(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    store = DatabaseLimits()
+    business, place = uuid4(), uuid4()
+
+    async def take(count: Answering) -> UUID | None:
+        return await store.take_place(
+            count, "turn", business, limit=5, lease_seconds=120
+        )
+
+    assert await take(Answering(place)) == place
+    assert await take(Answering(None)) is None  # all are taken
+    for bad in (RuntimeError(), "taken", 0):
+        with pytest.raises(AppError) as refused:
+            await take(Answering(bad))
+        assert refused.value.code == ErrorCode.DATABASE_UNAVAILABLE, bad
+    await store.leave_place(Answering(RuntimeError()), place)
+    assert "place not given back" in [r.getMessage() for r in caplog.records]
+
+    # A login that can bypass RLS is no outage: the same 503, but logged as an error.
+    with pytest.raises(AppError) as unsafe:
+        await take(Answering(UnsafeDatabaseRole("the login can bypass RLS")))
+    assert unsafe.value.status_code == 503
+    assert [
+        (r.levelname, r.getMessage()) for r in caplog.records if r.levelname == "ERROR"
+    ] == [("ERROR", "database login can bypass RLS; connection refused")]
+
+
+@pytest.mark.anyio
+async def test_limiter_the_fake_holds_places_for_their_lease() -> None:
+    now = [0.0]
+    store, business = MemoryLimits(lambda: now[0]), uuid4()
+
+    async def take(kind: str = "turn") -> UUID | None:
+        return await store.take_place(
+            _no_scope, kind, business, limit=2, lease_seconds=10
+        )
+
+    first, second = await take(), await take()
+    assert first and second and await take() is None
+    assert await take("preferences_suggest")  # another kind has its own places
+    await store.leave_place(_no_scope, first)
+    await store.leave_place(_no_scope, first)
+    assert await take() and await take() is None
+    now[0] = 10.0  # every lease is over
+    assert await take() and await take()
+
+
 # --- the business cap (step 3) --------------------------------------------------------
+
+
+# --- a salon's places and the answers that hold them (T383) ---------------------------
+
+
+def test_limiter_a_place_lasts_as_long_as_both_chats_call_an_answer_running() -> None:
+    assert (
+        rate_limit.PLACE_LEASE_SECONDS
+        == practice_chat.STALE_TURN_SECONDS
+        == setup_chat.STALE_TURN_SECONDS
+        == 120
+    )
+
+
+class Held(MemoryLimits):
+    """A store whose take, or give-back, counts and then does not answer until `go`:
+    a commit that is still on its way."""
+
+    def __init__(self, what: str) -> None:
+        super().__init__(clock=lambda: 0.0)
+        self.what = what
+        self.reached, self.go = asyncio.Event(), asyncio.Event()
+
+    async def _hold(self, what: str) -> None:
+        if what == self.what:
+            self.reached.set()
+            await self.go.wait()
+
+    async def take_place(self, *args: Any, **kwargs: Any) -> UUID | None:
+        place = await super().take_place(*args, **kwargs)
+        await self._hold("take")
+        return place
+
+    async def leave_place(self, *args: Any) -> None:
+        await self._hold("leave")
+        await super().leave_place(*args)
+
+
+async def _until(done: Callable[[], bool]) -> None:
+    async with asyncio.timeout(2):
+        while not done():
+            await asyncio.sleep(0)
+
+
+async def _answer() -> None:
+    return None
+
+
+def _held_by(store: MemoryLimits) -> int:
+    return len(store._places)
+
+
+@pytest.mark.anyio
+async def test_limiter_a_refused_or_failed_place_gives_the_copys_own_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runner, store = TurnRunner(), MemoryLimits(clock=lambda: 0.0)
+    slots = [await runner.reserve(store, _no_scope, BUSINESS) for _ in range(5)]
+    with pytest.raises(AppError) as refused:
+        await runner.reserve(store, _no_scope, BUSINESS)
+    assert (refused.value.code, refused.value.status_code) == (
+        ErrorCode.RECEPTIONIST_BUSY,
+        429,
+    )
+    assert refused.value.headers == {"Retry-After": "5"}
+    assert runner._held == 5
+
+    async def broken(*args: Any, **kwargs: Any) -> UUID | None:
+        raise AppError(ErrorCode.DATABASE_UNAVAILABLE, 503, "no")
+
+    monkeypatch.setattr(store, "take_place", broken)
+    with pytest.raises(AppError) as unread:
+        await runner.reserve(store, _no_scope, BUSINESS)
+    assert unread.value.status_code == 503 and runner._held == 5
+
+    # The copy's own limit is read first: a full copy asks the store for nothing.
+    monkeypatch.setattr("aibos_api.core.turns.MAX_RUNNING_TURNS", 5)
+    with pytest.raises(AppError) as full:
+        await runner.reserve(store, _no_scope, uuid4())
+    assert full.value.status_code == 429
+
+    for slot in slots:
+        await slot.release()
+        await slot.release()  # twice is once
+    assert runner._held == 0 and _held_by(store) == 0
+
+
+@pytest.mark.anyio
+async def test_limiter_a_caller_cancelled_while_it_takes_a_place_leaks_nothing() -> (
+    None
+):
+    runner, store = TurnRunner(), Held("take")
+    asking = asyncio.create_task(runner.reserve(store, _no_scope, BUSINESS))
+    await store.reached.wait()
+    assert _held_by(store) == 1
+    asking.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asking
+    assert runner._held == 0
+    store.go.set()
+    await _until(lambda: _held_by(store) == 0)
+
+
+@pytest.mark.anyio
+async def test_limiter_an_answer_cancelled_before_it_starts_gives_its_place_back() -> (
+    None
+):
+    runner, store = TurnRunner(), MemoryLimits(clock=lambda: 0.0)
+    slot = await runner.reserve(store, _no_scope, BUSINESS)
+    task = runner.start(_answer(), slot)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await _until(lambda: _held_by(store) == 0)
+    assert runner._held == 0 and runner.running == 0
+
+
+@pytest.mark.anyio
+async def test_limiter_an_answer_is_running_until_its_place_is_given_back() -> None:
+    runner, store = TurnRunner(), Held("leave")
+    runner.start(_answer(), await runner.reserve(store, _no_scope, BUSINESS))
+    await store.reached.wait()
+    assert (runner.running, _held_by(store)) == (1, 1)
+    store.go.set()
+    await _until(lambda: runner.running == 0)
+    assert _held_by(store) == 0
+
+
+@pytest.mark.anyio
+async def test_limiter_a_give_back_that_hangs_holds_nobody_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It goes on by itself, and the lease frees the place if it never ends: so a stop
+    waits for it no longer than `LEAVE_SECONDS`."""
+    monkeypatch.setattr(rate_limit, "LEAVE_SECONDS", 0.05)
+    runner, store = TurnRunner(), Held("leave")
+    slot = await runner.reserve(store, _no_scope, BUSINESS)
+    await asyncio.wait_for(slot.release(), 1)
+    assert runner._held == 0 and _held_by(store) == 1
+    store.go.set()
+    await _until(lambda: _held_by(store) == 0)
+
+
+@pytest.mark.anyio
+async def test_limiter_a_stop_does_not_wait_for_ever_for_a_place(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(rate_limit, "LEAVE_SECONDS", 0.05)
+    store = MemoryLimits(clock=lambda: 0.0)
+    place = await rate_limit.hold_place(
+        store, _no_scope, "preferences_suggest", BUSINESS, limit=1
+    )
+    assert place is not None
+    await asyncio.wait_for(rate_limit.settle(store), 1)  # still held: gives up
+    assert _held_by(store) == 1
+    await place.release()
 
 
 class CountingSession:

@@ -1,0 +1,4 @@
+$ python -m tests.load.two_copies web    # then a one-off Chromium drive (not committed), 2027-01-01
+  held   sign-in page 200, API 200
+  in the browser, through both balancers: signed in, saved the city (there after a reload), the practice chat answered; no response of 400 or more
+  Ctrl-C (SIGINT): held   no copy logged a warning or an error; exit 0; no process, database or test user left
