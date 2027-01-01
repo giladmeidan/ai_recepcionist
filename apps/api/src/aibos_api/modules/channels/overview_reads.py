@@ -254,6 +254,7 @@ async def read_overview(
                     customer_name=b.customer_name,
                 )
                 for b in listed
+                if b.conversation_id is not None  # never: found through its chat
             ],
             total=await count_whatsapp_bookings_starting(
                 session, business_id, midnights[0], midnights[1]

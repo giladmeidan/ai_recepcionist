@@ -2564,13 +2564,13 @@ export interface components {
             /** Treatments */
             treatments: components["schemas"]["TemplateTreatment"][];
         };
-        /** BookingView */
+        /**
+         * BookingView
+         * @description `conversation_id` is None once the chat it was made in was deleted (T384).
+         */
         BookingView: {
-            /**
-             * Conversation Id
-             * Format: uuid
-             */
-            conversation_id: string;
+            /** Conversation Id */
+            conversation_id: string | null;
             /**
              * Created At
              * Format: date-time

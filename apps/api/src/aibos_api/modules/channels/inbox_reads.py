@@ -260,8 +260,10 @@ class LeadView(_Model):
 
 
 class BookingView(_Model):
+    """`conversation_id` is None once the chat it was made in was deleted (T384)."""
+
     id: uuid.UUID
-    conversation_id: uuid.UUID
+    conversation_id: uuid.UUID | None
     service_name: str
     starts_at: datetime
     ends_at: datetime

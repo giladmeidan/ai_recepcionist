@@ -140,7 +140,7 @@ JUST_PASSED: Final = datetime.timedelta(days=1)
 
 OWN_SQL: Final = (
     "select b.id, b.event_id, b.customer_name, b.starts_at, "
-    "b.conversation_id = c.id as own from public.conversations c "
+    "b.conversation_id is not distinct from c.id as own from public.conversations c "
     "join public.bookings b on b.business_id = c.business_id "
     "and b.contact_id = c.contact_id "
     "where c.business_id = :business and c.id = :conversation "

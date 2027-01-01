@@ -15,6 +15,7 @@ from aibos_api.modules.channels import CHANNEL_JOBS
 from aibos_api.modules.llm import LLMSettings, _claude
 from aibos_workers.billing import BILLING_CLOSE, BILLING_COLLECT
 from aibos_workers.calendar_reconcile import CALENDAR_RECONCILE
+from aibos_workers.retention import RETENTION_CLEAN
 from aibos_workers.sample import PING
 from aibos_workers.worker import HANDLERS
 from pydantic import SecretStr
@@ -38,6 +39,7 @@ def test_the_api_queue_knows_what_the_worker_handles_but_the_jobs_only_it_queues
         BILLING_CLOSE.name,
         BILLING_COLLECT.name,
         CALENDAR_RECONCILE.name,
+        RETENTION_CLEAN.name,
     }
     # T315 step 3: the webhook queues `channels.whatsapp_turn`; the worker binds its
     # handler in step 4, which deletes this line and the import.

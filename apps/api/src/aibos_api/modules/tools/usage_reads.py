@@ -4,8 +4,9 @@
 end)` (by `created_at`: the row is written once the calendar confirmed the event), the
 same keys `tools/booking.py` records as the source of a `booking.confirmed` usage row. A
 booking of the owner's own tools (the playground, a simulation) is left out, as the
-ledger leaves it out. Read only; the billing close compares these with the ledger and
-writes nothing here.
+ledger leaves it out, and so is one whose chat was deleted as old (T384: never within 30
+days of its last message, so not in a period that closes on time). Read only; the
+billing close compares these with the ledger and writes nothing here.
 """
 
 from __future__ import annotations
