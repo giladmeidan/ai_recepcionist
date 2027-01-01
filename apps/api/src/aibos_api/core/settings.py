@@ -235,6 +235,14 @@ class Settings(BaseSettings):
     whatsapp_duplicate_window_seconds: float = Field(default=600.0, ge=0, le=3600)
     whatsapp_duplicate_min_chars: int = Field(default=20, ge=1, le=1000)
     whatsapp_duplicate_repeats: int = Field(default=2, ge=1, le=10)
+    # T381: a WhatsApp turn that met a passing fault of the model (down, slow, busy,
+    # our key refused) is tried again by the worker: after `..._first_seconds`, then
+    # twice as long each time up to `..._max_gap_seconds`, until `..._for_seconds`
+    # after the first failure; then a person is asked (0: at once). Read by the worker
+    # when it starts.
+    whatsapp_retry_first_seconds: float = Field(default=30.0, ge=5, le=300)
+    whatsapp_retry_max_gap_seconds: float = Field(default=480.0, ge=30, le=1800)
+    whatsapp_retry_for_seconds: float = Field(default=3600.0, ge=0, le=14400)
     # T309 (ADR-042): how many customers one page of "שיחות" lists (one row per
     # customer;
     # the next page is a cursor). 10 to 100; read by the API at each request.

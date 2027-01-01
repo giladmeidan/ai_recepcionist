@@ -99,6 +99,15 @@ was refused by the provider is greeted by the next one.
 
 THE PHONE the core is given is the contact's VERIFIED phone, only (`contact_for_core`).
 
+A REFUSED TOKEN OR ACCOUNT (T381 part B). Meta refusing the token on any send, the
+owner's replies included, makes the job confirm it with the free read of the number and
+mark the card (`reconnect.ConnectionWatch`). A reply of hers that Meta refused for the
+token or the account asks a person for the chat (`receptionist_failed`). While the card
+is marked, a new message first repeats the read: still refused, no model call, a silent
+record and a person is asked; "ok" clears the mark and she answers. Meta not answering
+the read leaves the mark and she tries as usual. The simulator's connection has none of
+this.
+
 A LOST SEND IS RECOVERED, A SENT ONE NEVER REPEATED: delivery is a pure function of what
 the turn stored, and each part has its own row first, so running it again sends only the
 parts that never had a row. The recovery of a turn whose process died between the ending
@@ -136,6 +145,7 @@ from aibos_api.modules.channels.faults import (
     RetryPolicy,
     ending_of_failure,
     gap_seconds,
+    hand_to_a_person,
     tries_of,
 )
 from aibos_api.modules.channels.inbox import (
@@ -158,6 +168,7 @@ from aibos_api.modules.channels.outbox import (
 )
 from aibos_api.modules.channels.port import (
     MessagingCapabilities,
+    MessagingCode,
     MessagingError,
     MessagingPort,
 )
@@ -174,11 +185,13 @@ from aibos_api.modules.channels.protect import (
     Wait,
     protect,
 )
+from aibos_api.modules.channels.reconnect import ConnectionWatch
 from aibos_api.modules.channels.render import (
     Outgoing,
     choice_style,
     render_reply,
 )
+from aibos_api.modules.channels.whatsapp_connect import NEEDS_RECONNECT_CODES
 from aibos_api.modules.integrations.calendar_port import CalendarPort
 from aibos_api.modules.receptionist import (
     BegunTurn,
@@ -207,6 +220,7 @@ from aibos_api.modules.receptionist.conversations import (
     asks_a_change,
     ending_of,
     greeting_to_send,
+    lock_conversation,
     message_of,
     without_retried,
 )
@@ -289,6 +303,9 @@ class TurnDeps:
     # None, as every caller but the worker leaves it: a failure is the apology, as
     # before, and nothing waits an hour.
     faults: RetryPolicy | None = None
+    # T381: the read that marks a connection whose token Meta refuses
+    # (`reconnect.py`). None for the simulator's connection, a test or a script.
+    connection: ConnectionWatch | None = None
 
 
 @dataclass
@@ -322,6 +339,11 @@ class _Wait:
     seconds: float
 
 
+@dataclass(frozen=True)
+class _Recheck:
+    """Nothing written yet: the connection is marked, and is read again first."""
+
+
 # --- the job -----------------------------------------------------------------------
 
 
@@ -344,13 +366,19 @@ async def _rounds(
     report: TurnReport,
     checked: list[Destination],
 ) -> None:
+    refused: bool | None = None  # T381: a marked connection, read once a job
     for _ in range(MAX_ROUNDS):
         waited = await _staff_round(deps, business_id, payload, report)
         if waited is not None:
             report.deferred_seconds = waited.seconds
             await deps.defer(waited.seconds)
             return
-        claim = await _claim(deps, business_id, payload)
+        claim = await _claim(deps, business_id, payload, refused)
+        if isinstance(claim, _Recheck):
+            assert deps.connection is not None
+            refused = await deps.connection.confirm(clear=True)
+            claim = await _claim(deps, business_id, payload, refused)
+        assert not isinstance(claim, _Recheck)
         if claim is None:
             return
         if isinstance(claim, _Wait):
@@ -364,7 +392,9 @@ async def _rounds(
             report.closed_turns += 1
         skipped_before = report.skipped
         if not claim.silent:
-            _add(report.sent, await deliver_turn(deps, claim.destination, report))
+            sent = await deliver_turn(deps, claim.destination, report)
+            _add(report.sent, sent)
+            await _after_refusal(deps, claim.destination, sent, hers=True)
         # A reply the window kept back was never sent: it is no turn the customer had.
         if claim.begun is not None and report.skipped == skipped_before:
             checked.append(claim.destination)
@@ -378,6 +408,29 @@ def _add(total: SendReport, more: SendReport) -> None:
     total.failed += more.failed
     total.unknown += more.unknown
     total.skipped += more.skipped
+    total.refused |= more.refused
+
+
+# Refusals after which a person must act before anything more can be sent (T381).
+_STUCK: Final = frozenset({MessagingCode.TOKEN_REFUSED, MessagingCode.ACCOUNT_REFUSED})
+
+
+async def _after_refusal(
+    deps: TurnDeps, destination: Destination, sent: SendReport, *, hers: bool
+) -> None:
+    """T381: what follows a send Meta refused for the token or the account. A reply of
+    hers (`hers`) that did not arrive for that reason asks a person for the chat, once;
+    the owner's own reply needs none. A refused token is confirmed, the card marked."""
+    if not sent.refused & _STUCK:
+        return
+    if hers:
+        async with deps.side() as session:
+            await lock_conversation(session, destination.conversation_id)
+            await hand_to_a_person(
+                session, destination.business_id, destination.conversation_id
+            )
+    if deps.connection is not None and MessagingCode.TOKEN_REFUSED in sent.refused:
+        await deps.connection.confirm(clear=False)
 
 
 # --- the owner's replies (T309) ----------------------------------------------------
@@ -497,24 +550,23 @@ async def _staff_round(
         to=row.provider_user_id,
         phone=row.phone if row.phone_verified else None,
     )
-    _add(
-        report.sent,
-        await send_staff_replies(
-            deps.side,
-            deps.messaging,
-            destination,
-            unsent,
-            window_hours=deps.messaging.capabilities.window_hours,
-        ),
+    sent = await send_staff_replies(
+        deps.side,
+        deps.messaging,
+        destination,
+        unsent,
+        window_hours=deps.messaging.capabilities.window_hours,
     )
+    _add(report.sent, sent)
+    await _after_refusal(deps, destination, sent, hers=False)
     return None
 
 
 # --- the claim ---------------------------------------------------------------------
 
 _LOAD = text(
-    "select c.provider_account_id, c.status, i.provider_user_id, k.phone, "
-    "k.phone_verified from public.channel_connections c "
+    "select c.provider_account_id, c.status, c.last_check_code, "
+    "i.provider_user_id, k.phone, k.phone_verified from public.channel_connections c "
     "join public.contacts k on k.business_id = c.business_id and k.id = :contact "
     "join public.contact_identities i on i.business_id = c.business_id "
     "and i.contact_id = k.id and i.channel = 'whatsapp' "
@@ -946,8 +998,12 @@ async def _audit_blocked(
 
 
 async def _claim(
-    deps: TurnDeps, business_id: uuid.UUID, payload: WhatsappTurnPayload
-) -> _Claim | _Wait | None:
+    deps: TurnDeps,
+    business_id: uuid.UUID,
+    payload: WhatsappTurnPayload,
+    refused: bool | None,
+) -> _Claim | _Wait | _Recheck | None:
+    """`refused`: what this job's read of a marked connection said (None: not read)."""
     caps = deps.messaging.capabilities
     async with deps.side() as session:
         await session.execute(
@@ -1094,6 +1150,22 @@ async def _claim(
                 {"code": "interrupted", "skipped": "window_closed"},
                 silent=True,
             )
+        marked = (
+            deps.connection is not None and row.last_check_code in NEEDS_RECONNECT_CODES
+        )
+        if marked and refused is None:
+            return _Recheck()
+        if marked and refused:
+            # T381: nothing she wrote could be answered: no model call, a person.
+            stuck = await closed(
+                folded.text or texts.NON_TEXT_MARKER,
+                "turn_failed",
+                {"code": PAUSED},
+                silent=True,
+                max_turns=MAX_LOGGED_TURNS,
+            )
+            await hand_to_a_person(session, business_id, conversation)
+            return stuck
         if deps.faults is not None and tries:
             # T381: a message being tried again waits its gap, however the job was
             # woken (a new message's job runs after the quiet gap).
@@ -1674,9 +1746,8 @@ async def recover(
         row.provider_user_id,
         row.phone if row.phone_verified else None,
     )
-    _add(
-        report.sent,
-        await deliver_turn(
-            deps, destination, report, min_age_seconds=RECOVER_AFTER_SECONDS
-        ),
+    sent = await deliver_turn(
+        deps, destination, report, min_age_seconds=RECOVER_AFTER_SECONDS
     )
+    _add(report.sent, sent)
+    await _after_refusal(deps, destination, sent, hers=True)

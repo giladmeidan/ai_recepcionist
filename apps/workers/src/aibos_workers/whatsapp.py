@@ -25,6 +25,10 @@ settings it loaded; a handler never reads settings itself):
   takes effect at the next start;
 - which receptionist answers (`RECEPTIONIST_V2` and its limits, T344), carried by
   each turn;
+- how a turn the model could not answer is tried again and when a person is asked
+  (`WHATSAPP_RETRY_*`, T381, `channels.faults`), carried by each turn;
+- for a real connection, the read that marks it when Meta refuses its token (T381,
+  `channels.reconnect`), over the same HTTP client to Meta as the sends;
 - the job queue (`use_queue`, called by `worker.py` once it has built it): a turn
   that must wait (the quiet gap, a running turn) schedules ITSELF again through it
   instead of sleeping, because it would hold its place, and one of the lane's jobs
@@ -52,6 +56,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from functools import partial
 from typing import Literal
 
 import httpx
@@ -68,8 +73,10 @@ from aibos_api.modules.channels import (
     open_whatsapp_token,
 )
 from aibos_api.modules.channels.fake_graph import FakeGraph
+from aibos_api.modules.channels.faults import RetryPolicy
 from aibos_api.modules.channels.jobs import turn_lock_name
 from aibos_api.modules.channels.protect import ProtectionLimits, limits_from_settings
+from aibos_api.modules.channels.reconnect import ConnectionWatch
 from aibos_api.modules.channels.turn import TurnDeps, run_whatsapp_turn
 from aibos_api.modules.diary.calendar_adapter import OwnDiaries
 from aibos_api.modules.integrations.calendar_port import CalendarEvent, CalendarPort
@@ -143,23 +150,31 @@ class WhatsappConfig:
     billing_enforcement: Literal["off", "shadow"] = "off"
     # T344: the second receptionist's settings when its switch is on; none means v1.
     simple: SimpleSettings | None = None
+    # T381: how a failed turn is tried again; None: the apology, as before.
+    retry: RetryPolicy | None = None
+    # T381: makes the watch of one real connection (`side`, `business_id`,
+    # `connection_id`); None with no Graph adapter.
+    watch: Callable[..., ConnectionWatch] | None = None
 
 
 _config: list[WhatsappConfig] = []
+
+
+def meta_client(settings: Settings) -> httpx.AsyncClient:
+    """The HTTP client to Meta: `trust_env=False`, so no proxy variable can carry a
+    token elsewhere; the fake Graph with `WHATSAPP_GRAPH_FAKE=1`, local only."""
+    if settings.whatsapp_graph_fake:
+        return FakeGraph(version=settings.whatsapp_graph_version).client()
+    return httpx.AsyncClient(trust_env=False)
 
 
 def graph_factory(
     settings: Settings, http: httpx.AsyncClient | None = None
 ) -> GraphFactory:
     """The Graph adapter's factory for this process: one HTTP client for the process
-    (`trust_env=False`, so no proxy variable can carry a token elsewhere; the fake Graph
-    with `WHATSAPP_GRAPH_FAKE=1`, local only), and for each connection an adapter around
-    that connection's token source, with the settings' version and deadlines."""
-    client = http or (
-        FakeGraph(version=settings.whatsapp_graph_version).client()
-        if settings.whatsapp_graph_fake
-        else httpx.AsyncClient(trust_env=False)
-    )
+    (`http`, else `meta_client`), and for each connection an adapter around that
+    connection's token source, with the settings' version and deadlines."""
+    client = http or meta_client(settings)
 
     def build(token_source: TokenSource) -> MessagingPort:
         return GraphMessaging(
@@ -199,15 +214,30 @@ def configure(
     `messaging` is the simulator's adapter, for a simulated connection (or none).
     `graph_http` is the HTTP client of Meta's adapter, for a test (the fake Graph's).
     The HTTP client to Meta lives as long as the process."""
+    http = graph_http or meta_client(settings)
+    keyring = CredentialKeyring.from_setting(settings.connection_credentials_key)
     made = WhatsappConfig(
         limits=limits_from_settings(settings),
         quiet_gap_seconds=settings.whatsapp_quiet_gap_seconds,
         calendars=calendar_directory(settings),
         messaging=messaging,
-        graph=graph_factory(settings, graph_http),
-        keyring=CredentialKeyring.from_setting(settings.connection_credentials_key),
+        graph=graph_factory(settings, http),
+        keyring=keyring,
         billing_enforcement=settings.billing_enforcement,
         simple=simple_settings(settings),
+        retry=RetryPolicy(
+            first_seconds=settings.whatsapp_retry_first_seconds,
+            max_gap_seconds=settings.whatsapp_retry_max_gap_seconds,
+            for_seconds=settings.whatsapp_retry_for_seconds,
+        ),
+        watch=partial(
+            ConnectionWatch,
+            keyring=keyring,
+            http=http,
+            version=settings.whatsapp_graph_version,
+            deadline_seconds=settings.whatsapp_graph_send_seconds,
+            connect_seconds=settings.whatsapp_graph_connect_seconds,
+        ),
     )
     _config[:] = [made]
     return made
@@ -293,5 +323,13 @@ async def handle_whatsapp_turn(
         platform_reached=gate.reached if (gate := process_gate()) else None,
         billing_enforcement=config.billing_enforcement,
         simple=config.simple,
+        faults=config.retry,
+        connection=None
+        if simulated or config.watch is None
+        else config.watch(
+            side=context.side_transaction,
+            business_id=business_id,
+            connection_id=payload.connection_id,
+        ),
     )
     await run_whatsapp_turn(deps, business_id, payload)

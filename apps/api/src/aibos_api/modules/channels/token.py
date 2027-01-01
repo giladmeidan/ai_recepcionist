@@ -24,6 +24,7 @@ from typing import Final
 
 from pydantic import SecretStr
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.credentials import (
     CredentialBinding,
@@ -33,7 +34,12 @@ from aibos_api.core.credentials import (
 )
 from aibos_api.core.jobs.port import SideScope
 
-__all__ = ["WHATSAPP_TOKEN_PURPOSE", "open_whatsapp_token"]
+__all__ = [
+    "WHATSAPP_TOKEN_PURPOSE",
+    "open_sealed",
+    "open_whatsapp_token",
+    "read_sealed",
+]
 
 WHATSAPP_TOKEN_PURPOSE: Final = "whatsapp.access_token"
 
@@ -52,18 +58,38 @@ async def open_whatsapp_token(
     if not keyring.configured:
         return None
     async with side() as session:
-        row = (
-            await session.execute(
-                _SEALED,
-                {"b": business_id, "c": connection_id, "p": WHATSAPP_TOKEN_PURPOSE},
-            )
-        ).first()
+        sealed = await read_sealed(session, business_id, connection_id)
+    return open_sealed(keyring, business_id, connection_id, sealed)
+
+
+async def read_sealed(
+    session: AsyncSession, business_id: uuid.UUID, connection_id: uuid.UUID
+) -> SealedCredential | None:
+    """The connection's sealed token as the job principal's session sees it."""
+    row = (
+        await session.execute(
+            _SEALED,
+            {"b": business_id, "c": connection_id, "p": WHATSAPP_TOKEN_PURPOSE},
+        )
+    ).first()
     if row is None:
+        return None
+    return SealedCredential(row.key_id, bytes(row.nonce), bytes(row.ciphertext))
+
+
+def open_sealed(
+    keyring: CredentialKeyring,
+    business_id: uuid.UUID,
+    connection_id: uuid.UUID,
+    sealed: SealedCredential | None,
+) -> SecretStr | None:
+    """The token `sealed` holds, or None when there is none or it does not open."""
+    if sealed is None:
         return None
     try:
         return keyring.open(
             CredentialBinding(business_id, connection_id, WHATSAPP_TOKEN_PURPOSE),
-            SealedCredential(row.key_id, bytes(row.nonce), bytes(row.ciphertext)),
+            sealed,
         )
     except CredentialsError:
         return None
