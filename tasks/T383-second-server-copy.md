@@ -9,9 +9,9 @@ touches: `apps/api/src/aibos_api/core` (`rate_limit.py`, `turns.py`, `db.py`), `
 status: building
 lane: project thread
 branch: task/T383-second-server-copy
-pr:
+pr: 249
 done:
-waits: T378 (#242) merges first; built on its branch meanwhile (coordinator, 2027-01-01)
+waits:
 spend:
 ---
 # T383: The server can run as two copies with the same limits
