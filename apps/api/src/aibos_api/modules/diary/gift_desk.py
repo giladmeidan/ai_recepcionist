@@ -17,7 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import ErrorCode
 from aibos_api.core.settings import Settings
-from aibos_api.modules.diary.appointments import find_appointment
+from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
+from aibos_api.modules.diary.appointments import audit_appointment, find_appointment
 from aibos_api.modules.diary.gift import GiftAppointment, Rule, count, press
 from aibos_api.modules.diary.gift_read import Language, suggest
 from aibos_api.modules.diary.gift_terms import GiftTerms, gift_terms
@@ -188,6 +189,14 @@ async def save_rule(
         ),
         {"b": business_id, "visits": data.visits, "gift": data.gift, "since": since},
     )
+    await record(
+        session,
+        business_id=business_id,
+        action=AuditAction.DIARY_GIFT_RULE_SAVED,
+        target_type=AuditTarget.BUSINESS,
+        target_id=business_id,
+        payload={"visits": data.visits, "on": data.on},
+    )
     return await read_rule(session, business_id, now)
 
 
@@ -267,6 +276,13 @@ async def press_gift(
                 "ids": list(outcome.write),
                 "at": now if given else None,
             },
+        )
+        await audit_appointment(
+            session,
+            business_id,
+            AuditAction.DIARY_GIFT_GIVEN if given else AuditAction.DIARY_GIFT_UNDONE,
+            found,
+            {"appointments": len(outcome.write)},
         )
         history = await _counted(session, business_id, rule, zone, [found.phone])
     mark = count(history, rule, zone, now).marks[appointment_id]
