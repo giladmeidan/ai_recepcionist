@@ -97,7 +97,7 @@ from tests.integration.test_businesses import (
     seed,
     state,
 )
-from tests.support.migration_window import t207_applied
+from tests.support.migration_window import t207_applied, t378_applied
 from tests.support.publishable import complete_critical_facts, run_on_draft_of
 from tests.support.throwaway_db import API_LOGIN_OF, psql, run_psql
 
@@ -1664,7 +1664,7 @@ NOT_PER_TABLE = {
     "test_b_gets_the_same_404_on_the_inbox_routes_as_for_a_missing_one",
     "test_a_customer_of_b_with_a_s_bsuid_never_appears_in_a_s_list",
     "test_b_gets_the_same_404_on_the_interview_send_as_for_a_missing_one",
-    "test_b_gets_the_same_404_on_the_upload_as_for_a_missing_one",
+    "test_b_gets_the_same_404_on_both_upload_routes_and_signs_nothing",
     "test_b_gets_the_same_404_on_the_website_as_for_a_missing_one",
     "test_b_naming_a_s_ids_in_a_link_or_a_settle_is_answered_as_a_random_id",
     "test_b_pressing_with_a_description_gets_a_random_ids_404",
@@ -1774,7 +1774,8 @@ class RouteCase(NamedTuple):
     marks the setup interview's send (T203 step 3): it needs the scripted model, so it
     runs in its own test below the walk. `upload` marks the document upload (T206) and
     the website's address (T207): the first's body is the file, not JSON, and both
-    need a fake Storage and queue, so they run in their own tests below. `google`
+    need a fake Storage and queue, so they run in their own tests below; so do the two
+    routes of an upload straight to storage (T378). `google`
     marks the calendar connection's routes (T303): they run on an app with the fake
     Google and a key of the test's own, and A has a connection row (no secret).
     `simulation` (T306) gives A a finished run with one result, on a snapshot of A's
@@ -2051,7 +2052,14 @@ ROUTE_CASES: dict[str, RouteCase] = {
     ),
     # T206: the uploaded documents. The upload's body is a file (its own test below).
     f"GET {BUSINESS}/sources": RouteCase(tables=SOURCES),
-    f"POST {BUSINESS}/sources/files": RouteCase(201, tables=SOURCES, upload=True),
+    # T378: the upload straight to storage. Both need a fake Storage or a queue: their
+    # own test below.
+    f"POST {BUSINESS}/sources/uploads": RouteCase(
+        201, body={"name": "private.txt", "size": 7}, tables=SOURCES, upload=True
+    ),
+    f"POST {BUSINESS}/sources/uploads/{{source_id}}/finished": RouteCase(
+        200, None, "public.knowledge_sources", tables=SOURCES, upload=True
+    ),
     # T207: a website's address. It needs the queue too: its own test below.
     f"POST {BUSINESS}/sources/website": RouteCase(
         201, body={"address": "https://private.example"}, tables=SOURCES, upload=True
@@ -3640,38 +3648,59 @@ async def http_with_sources(
         await engine.dispose()
 
 
-async def test_b_gets_the_same_404_on_the_upload_as_for_a_missing_one(
+async def test_b_gets_the_same_404_on_both_upload_routes_and_signs_nothing(
     target: Target,
     http_with_sources: tuple[httpx.AsyncClient, FakeStorage],
     auth_users: AuthUsers,
     registry_names: dict[str, frozenset[str]],
 ) -> None:
-    """A stranger's upload, whatever the file, is the answer a missing business gets,
-    before a byte is read: nothing is stored, in the database or in Storage."""
+    """T378: a stranger's start and "finished" answer like a missing business: no row,
+    no address, no job. And B, on B's own business, gets for A's source id what a random
+    id gets."""
     tables_or_skip(target, registry_names, SOURCES)
+    if not t378_applied(target.database):
+        pytest.skip(f"T378's migration is not on the {target.name} ({DECLARED_ABSENT})")
     http, storage = http_with_sources
     user_a, user_b = auth_users
     business_a = seed_salon(target, user_a.id, "private")
-    before = everything_of(target, registry_names, business_a)
+    business_b = seed_salon(target, user_b.id, "mine")
 
-    async def upload(who: AuthUser, business: uuid.UUID) -> httpx.Response:
+    async def start(who: AuthUser, business: uuid.UUID) -> httpx.Response:
         return await http.post(
-            f"/v1/businesses/{business}/sources/files",
-            params={"name": "private.txt"},
-            content=b"private price list",
+            f"/v1/businesses/{business}/sources/uploads",
+            json={"name": "private.txt", "size": 7},
             headers=bearer(who),
         )
 
-    foreign = await upload(user_b, business_a)
+    async def finished(
+        who: AuthUser, business: uuid.UUID, source: str
+    ) -> httpx.Response:
+        return await http.post(
+            f"/v1/businesses/{business}/sources/uploads/{source}/finished",
+            headers=bearer(who),
+        )
+
+    before = everything_of(target, registry_names, business_a)
+    foreign = await start(user_b, business_a)
     assert the_not_found_answer(foreign) == the_not_found_answer(
-        await upload(user_b, uuid.uuid4())
+        await start(user_b, uuid.uuid4())
     )
     assert everything_of(target, registry_names, business_a) == before
-    assert storage.calls == []
-    # The control: the same call works for A.
-    own = await upload(user_a, business_a)
+    assert storage.operations == []
+    # The control, and the source the attacks below name.
+    own = await start(user_a, business_a)
     assert own.status_code == 201, own.text
-    assert len(storage.calls) == 1
+    source = own.json()["source"]["id"]
+    before = everything_of(target, registry_names, business_a)
+    missing = str(uuid.uuid4())
+    assert the_not_found_answer(
+        await finished(user_b, business_a, source)
+    ) == the_not_found_answer(await finished(user_b, uuid.uuid4(), source))
+    assert the_not_found_answer(
+        await finished(user_b, business_b, source)
+    ) == the_not_found_answer(await finished(user_b, business_b, missing))
+    assert everything_of(target, registry_names, business_a) == before
+    assert (await finished(user_a, business_a, source)).status_code == 200
 
 
 async def test_b_gets_the_same_404_on_the_website_as_for_a_missing_one(

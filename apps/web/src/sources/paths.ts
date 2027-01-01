@@ -1,4 +1,8 @@
-// The relay a document is posted to, with no locale (`getPathname` adds it).
-export function uploadPath(businessId: string): string {
-  return `/businesses/${businessId}/sources/files`;
+// Our own routes of an upload, with no locale (`getPathname` adds it).
+export function uploadsPath(businessId: string): string {
+  return `/businesses/${businessId}/sources/uploads`;
+}
+
+export function finishedPath(businessId: string, sourceId: string): string {
+  return `${uploadsPath(businessId)}/${sourceId}/finished`;
 }

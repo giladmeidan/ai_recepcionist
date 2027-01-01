@@ -116,7 +116,6 @@ describe("what each code means to the owner", () => {
       file_encrypted: "unavailable",
       file_type_unsupported: "unavailable",
       file_unreadable: "unavailable",
-      upload_in_progress: "unavailable",
       upload_limit: "unavailable",
       address_invalid: "unavailable",
       website_in_progress: "unavailable",

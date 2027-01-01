@@ -15,7 +15,7 @@ import { canEdit, canPublish } from "../business/labels";
 import { lineCount } from "../business/suggestions";
 import type { Review } from "../business/load";
 import { detailsPath, publishPath, type Section } from "../business/sections";
-import { getPathname } from "../i18n/navigation";
+import { getPathname, Link } from "../i18n/navigation";
 import { prefillAddress, type SourceView } from "../sources/view";
 import { BrainFacts } from "./brain-facts";
 import { ChangesCard } from "./changes-card";
@@ -26,7 +26,8 @@ import { WaitingSuggestions } from "./waiting-suggestions";
 
 // The first page of the Business Brain (T213, the owner's mockup of 2026-12-05): the title with a small bar of the live
 // version and the publish button, the banner, a row of numbers, and three tabs: what waits, what the receptionist
-// knows, the last changes. One tab is drawn at a time; each is an address of its own (`business/details-view.ts`).
+// knows, the last changes. One tab is drawn at a time; each is an address of its own (`business/details-view.ts`). A move
+// between them is made in the browser, so a file that is being uploaded goes on (T378).
 
 // The live version, with the owner's publish button or who may press it.
 function VersionBar({ business, live }: { business: BusinessView; live: LiveVersion | null }) {
@@ -99,15 +100,15 @@ type Stat = { key: "facts" | "waiting" | "conflicts"; view: View; value: number;
 
 // The row of numbers, each a way to its tab. Without the suggestions only the facts can be counted. A number is in a
 // direction of its own, so "100+" is not read backwards.
-function Stats({ page, stats }: { page: string; stats: Stat[] }) {
+function Stats({ path, stats }: { path: string; stats: Stat[] }) {
   const t = useTranslations("Details");
   const tone = { facts: "", waiting: "text-warning", conflicts: "text-destructive" } as const;
   return (
     <ul aria-label={t("statsLabel")} className="grid grid-cols-3 gap-2 sm:gap-4">
       {stats.map(({ key, view, value, more }) => (
         <li key={key}>
-          <a
-            href={viewHref(page, view)}
+          <Link
+            href={viewHref(path, view)}
             className="block h-full rounded-xl border bg-card px-3 py-3 shadow-xs transition-[border-color] hover:border-accent-border sm:px-5 sm:py-4"
           >
             <bdi dir="ltr" className={cn("block text-h1 text-foreground", value > 0 && tone[key])}>
@@ -117,7 +118,7 @@ function Stats({ page, stats }: { page: string; stats: Stat[] }) {
             <span className="mt-1 block text-small text-muted-foreground">
               {t(`stats.${key}`, { count: value })}
             </span>
-          </a>
+          </Link>
         </li>
       ))}
     </ul>
@@ -128,11 +129,11 @@ function Stats({ page, stats }: { page: string; stats: Stat[] }) {
 // their counts do not fit one row on a phone or beside the sidebar on a tablet: the row wraps, each tab whole on its
 // line, so none is cut off, out of view or broken over two lines.
 function Tabs({
-  page,
+  path,
   view,
   counts,
 }: {
-  page: string;
+  path: string;
   view: View;
   counts: Record<View, number | null>;
 }) {
@@ -142,16 +143,18 @@ function Tabs({
       {VIEWS.map((one) => {
         const count = counts[one];
         return (
-          <TabLink key={one} href={viewHref(page, one)} current={one === view}>
-            {t(`tabs.${one}`)}
-            {count !== null && (
-              <Badge
-                tone={one === "suggestions" && count > 0 ? "warning" : "neutral"}
-                className="rounded-full"
-              >
-                {count}
-              </Badge>
-            )}
+          <TabLink key={one} asChild current={one === view}>
+            <Link href={viewHref(path, one)}>
+              {t(`tabs.${one}`)}
+              {count !== null && (
+                <Badge
+                  tone={one === "suggestions" && count > 0 ? "warning" : "neutral"}
+                  className="rounded-full"
+                >
+                  {count}
+                </Badge>
+              )}
+            </Link>
           </TabLink>
         );
       })}
@@ -214,9 +217,9 @@ export function DetailsOverview({
         <VersionBar business={business} live={live} />
       </div>
       <DraftBanner businessId={business.id} live={live} view={publish} />
-      <Stats page={page} stats={stats} />
+      <Stats path={detailsPath(business.id)} stats={stats} />
       <Tabs
-        page={page}
+        path={detailsPath(business.id)}
         view={view}
         counts={{
           suggestions: waiting === null ? null : lineCount(waiting),
@@ -230,6 +233,8 @@ export function DetailsOverview({
           businessId={business.id}
           initial={sources}
           uploads={edits}
+          // A move between the tabs can draw a list read earlier (Back does): read it again.
+          refresh
           timeZone={business.time_zone}
           website={prefillAddress(brain.location?.website)}
         />
@@ -241,7 +246,6 @@ export function DetailsOverview({
           waiting={waiting === null ? new Set() : waitingSections(waiting)}
           edits={edits}
           section={section}
-          page={page}
         />
       ) : review === null ? (
         <ReviewError retry={viewHref(page, view)} />

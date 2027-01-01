@@ -1,0 +1,36 @@
+T378 verifier run, 2027-01-01, Claude Code cloud machine, commit 7ce8737. No model key: no paid call.
+Addresses, keys and ids are left out.
+
+Browser upload under `make start` (Chrome, demo salon), non-GET requests
+  POST web  /businesses/<id>/sources/uploads                201  40 bytes
+  PUT  127.0.0.1:54328 /documents/<id>/<id>                 200  (object stored: 16991 bytes = the fixture)
+  POST web  /businesses/<id>/sources/uploads/<id>/finished  200   0 bytes
+
+A reading frozen (SIGSTOP) by hand, real worker
+  reason=timeout exit_status=-9 seconds=20.003 -> failed/file_unreadable, object gone, no process left
+
+Worker killed (kill -9) while its reading was frozen
+  child: dead at once (unreaped by this machine's init); source stays `reading`, no pages
+  customers lane: "stalled jobs recovered" retried=[127] 33 s after the kill
+  background lane started again: reason=read -> done, 3 suggestions
+
+Another salon's customer while a reading hung (two lanes, scripted model, fake messaging)
+  inbound 13:36:42.0, outbound 13:36:47.2 (sent); the other salon's source still `reading` until 13:37:00
+
+Past the screen and the start route (written to storage with the upload key)
+  11 MB -> file_too_large; 0 bytes -> file_empty; JPEG bytes named .pdf -> file_is_image; object gone each time
+
+The address
+  X-Amz-Expires=600; other path 403, other type 400, longer 403, shorter 403, second write 412,
+  GET/HEAD with it 403, no key 403; used 616 s after signing 403
+  API key pair: GET 403, HEAD 403, DELETE 403. Worker key pair: PUT 403
+
+Cap: at 49, two starts at once -> 201 and 429 upload_limit; next start 429
+
+All logs of the run (293,826 bytes): the four storage key values 0, X-Amz- 0, file names used 0, Hebrew content 0
+
+Tests run once
+  contract, storage, app storage, parse process, document cassettes: 114 passed, 1 skipped (opt-in recording)
+  document intake and sources uploads: 83 passed
+  worker lanes, "while another salon" and "confirm one hour together": passed
+  make e2e documents.spec.ts: 7 passed

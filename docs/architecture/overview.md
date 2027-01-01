@@ -20,7 +20,8 @@ task keeps today: `docs/architecture/modular-business-os.md`. That page is direc
 +----------------------------+        to apps/api `channels`; replies go out
 |  apps/web  Next.js         |        through MessagingPort from the worker
 |  he (RTL) default, en      |        (section 5 f)
-+------+---------------+-----+
++------+---------------+-----+        the browser PUTs a document straight to
+       |               |              file storage by a signed address (section 5 h)
        | sign-in       | HTTPS + SSE (Supabase JWT, or conversation token)
        v               v
 +-------------+  +--------------------------------------------------------+
@@ -39,12 +40,17 @@ task keeps today: `docs/architecture/modular-business-os.md`. That page is direc
    | Supabase local (Docker)           |   | Claude API  |  | Google Calendar  |
    |  Postgres  (data, job queue, RLS) |   | (Anthropic) |  | free/busy,       |
    |  Auth      (JWT issuer)           |   +------^------+  | create event     |
-   |  Storage   (originals)            |          |         +--------^---------+
-   +----------------^------------------+          |                  |
+   +----------------^------------------+          |         +--------^---------+
                     | jobs                        |                  |
           +---------+------------+----------------+------------------+
           | apps/workers         |   (worker calls API module services,
           | job queue worker     |    LLMPort, StoragePort, CalendarPort)
+          +---------+------------+
+                    | StoragePort: read, delete (the API only signs uploads)
+                    v
+          +----------------------+
+          | File storage         |   any S3-compatible server (ADR-049);
+          | (uploaded documents) |   Versity S3 Gateway under `make up`
           +----------------------+
 
   - - - - - - - - - - - - - - - - M4 (not built) - - - - - - - - - - - - - - - -
@@ -60,11 +66,12 @@ task keeps today: `docs/architecture/modular-business-os.md`. That page is direc
 
 | Process | May | May not |
 |---|---|---|
-| `apps/web` | Render UI; sign in through Supabase Auth; call the API with the user's JWT; stream replies over SSE; receive the browser's return from Google (`/auth/google-calendar`, T303) and hand its `code` and `state` to the API with the user's own token. | Hold provider secrets; query Postgres tables directly; decide permissions. |
-| `apps/api` | Verify JWTs; set auth context per transaction (ADR-003); enforce roles; run business rules; call `LLMPort` and other ports; enqueue jobs; serve tools; receive provider webhooks after verifying their signature (M2, ADR-021); exchange the Google authorization code, seal the refresh token (ADR-033) and refresh access tokens in memory (T303, ADR-034). | Use the service-role key for user requests; let a module read another module's tables; let model output write data. |
-| `apps/workers` | Run queued jobs (crawl, extract, simulate, WhatsApp turns and sends, the billing close, the charge and the card save) under a business-scoped context, in two lanes, one process each: `customers` (WhatsApp turns, several at once, a few of one business) and `background` (the rest; T379, ADR-047); call module services and ports, a business's Google Calendar included (it reads the sealed token under the job principal and keeps its own access token in memory, T303). It logs in as `aibos_worker` (`WORKER_DATABASE_URL`); `aibos_api` cannot become the job or queue role (T043, ADR-044). | Serve HTTP to users; hold logic the API lacks; run without a `business_id`, except the billing ticks' id-only lookups of the businesses whose period ended or whose collection is due (`worker.billing_tick`, `worker.collect_tick`, ADR-040, ADR-041), on the login, before a job per business is enqueued. |
+| `apps/web` | Render UI; sign in through Supabase Auth; call the API with the user's JWT; stream replies over SSE; receive the browser's return from Google (`/auth/google-calendar`, T303) and hand its `code` and `state` to the API with the user's own token; send a chosen document from the browser straight to file storage with the address the API signed (T378). | Hold provider secrets; query Postgres tables directly; decide permissions. |
+| `apps/api` | Verify JWTs; set auth context per transaction (ADR-003); enforce roles; run business rules; call `LLMPort` and other ports; enqueue jobs; serve tools; receive provider webhooks after verifying their signature (M2, ADR-021); exchange the Google authorization code, seal the refresh token (ADR-033) and refresh access tokens in memory (T303, ADR-034); sign the upload of a document with a key of its own (T378, ADR-049). | Receive, read or hold a document's bytes; load the worker's storage key; use the service-role key for user requests; let a module read another module's tables; let model output write data. |
+| `apps/workers` | Run queued jobs (crawl, extract, simulate, WhatsApp turns and sends, the billing close, the charge and the card save) under a business-scoped context, in two lanes, one process each: `customers` (WhatsApp turns, several at once, a few of one business) and `background` (the rest; T379, ADR-047); call module services and ports, a business's Google Calendar included (it reads the sealed token under the job principal and keeps its own access token in memory, T303); fetch an uploaded document from file storage with its own key, read it in a process of its own, and delete a refused one (T378). It logs in as `aibos_worker` (`WORKER_DATABASE_URL`); `aibos_api` cannot become the job or queue role (T043, ADR-044). | Serve HTTP to users; hold logic the API lacks; run without a `business_id`, except the billing ticks' id-only lookups of the businesses whose period ended or whose collection is due (`worker.billing_tick`, `worker.collect_tick`, ADR-040, ADR-041), on the login, before a job per business is enqueued. |
 | `apps/voice-agent` (M4) | Handle audio, STT, TTS, turn-taking; call the API once per turn. | Access the database; contain business rules; call booking systems directly. |
-| Supabase local | Store data, enforce RLS, issue JWTs, store files. | Run application logic beyond RLS and constraints (no triggers, no business rules in functions). |
+| Supabase local | Store data, enforce RLS, issue JWTs. | Run application logic beyond RLS and constraints (no triggers, no business rules in functions). |
+| File storage (T378) | Keep uploaded documents; take the one upload a signed address allows; give a file to the worker's key. | Decide who may upload (the API does); be trusted for a file's size or type; hand out an address for reading. |
 | Claude API | Return text or schema-constrained output when asked. | Be authoritative; execute anything; see data from other businesses. |
 | Google Calendar | Answer free/busy on the business's `primary` calendar; create the event with the id the booking key makes; confirm it by id. | Be treated as the source of business hours, services or durations; be sent the customer's contact details or an invitation (no attendees, `sendUpdates=none`). |
 | WhatsApp provider (M2) | Deliver customer messages to the webhook; send replies; report delivery status. | Choose the business (only the channel connection does); be trusted without a valid signature. |
@@ -83,7 +90,7 @@ through another file. Since T235 a protected contract, `review-importers`, names
 `proposals/suggest.py` and no other file of `proposals`) and `routers` (a module's `router.py` is imported by
 `aibos_api.app` only).
 `make imports` also analyses the worker (`apps/workers`): `aibos_api` never imports `aibos_workers`, and the worker cannot import a module's private `_` files (ADR-001). The dependency graph is acyclic: a module may import
-only the modules in its right-hand column. Modules live in `aibos_api.modules`; `aibos_api.core` is shared platform code that imports no module (since T203 it also holds the turn runner, `core/turns.py`, and the event stream, `core/streams.py`, which the receptionist and the setup interview share; since T303 also the connection credentials scheme, `core/credentials.py`, AES-256-GCM bound to its business, connection and purpose, which `integrations`, `channels` and `billing` use, ADR-033; `billing` seals the card's token and a card setup's attempt with it). Table names follow the product plan (section 9.1) as a baseline; merged migrations are authoritative.
+only the modules in its right-hand column. Modules live in `aibos_api.modules`; `aibos_api.core` is shared platform code that imports no module (since T203 it also holds the turn runner, `core/turns.py`, and the event stream, `core/streams.py`, which the receptionist and the setup interview share; since T378 the file storage port and its fake, `core/storage.py`, the one file that imports the signing library, `core/storage_s3.py`, and its settings, one class per key pair, `core/storage_settings.py`, ADR-049; since T303 also the connection credentials scheme, `core/credentials.py`, AES-256-GCM bound to its business, connection and purpose, which `integrations`, `channels` and `billing` use, ADR-033; `billing` seals the card's token and a card setup's attempt with it). Table names follow the product plan (section 9.1) as a baseline; merged migrations are authoritative.
 
 | Module | Responsibility | Key tables it owns | May import |
 |---|---|---|---|
@@ -92,7 +99,7 @@ only the modules in its right-hand column. Modules live in `aibos_api.modules`; 
 | llm | Runs `LLMPort` calls; logs every call; prompt versions; no budget in a process (T323, ADR-039): `platform_cap.py` reads the platform's spend from `llm_calls` through one definer function and refuses past `LLM_PLATFORM_DAILY_CAP_USD` (the script-run `Budget` stays for recordings and evals); `spent_since` and `SpendCap` (T230, T323) sum a business's recent spend by purpose for a caller's cap, in the caller's RLS session | `llm_calls` | (none) |
 | brain | Typed canonical business data: `service.py` reads, `writes.py` changes and only `proposals` may import it (ADR-024). A row is approved by definition: no `status` column (ADR-022); `proposals` (T201) carries `proposed` and `rejected`. The vertical's requirement catalog (`catalog.py`, loading `packages/domain-schemas/salon-template.json`) and `coverage.py`, pure and never stored: readiness, what is missing, the next question's candidates (ADR-025). `nones.py` reads what the owner said there is none of | `business_locations`, `business_hours`, `services`, `employees`, `policies`, `faqs`, `preferences` (T101); `brain_nones`, what the owner said there is none of (T203, outside the snapshot, written only through `proposals/owner.py`, ADR-025); `knowledge_facts` is Later (D8), not Phase 2 | identity, audit |
 | proposals | The only writer of the brain: the owner's saves and their undo (`owner.py`, which also records and takes back what the owner said there is none of, and the facts said in the interview, T203), what was suggested (`suggest.py`, no route) and a person's decision on it (`review.py`); `rules.py` says what a suggestion would change | `proposals` (T201, ADR-024) | identity, audit, brain |
-| sources | Source registration, safe crawl, file intake, text extraction, extraction proposals | `knowledge_sources`, `documents` | identity, audit, llm, brain (read), proposals |
+| sources | Source registration, safe crawl, file intake, text extraction, extraction proposals. A document (T378, ADR-049): the API writes it `uploading` and signs the upload (`router.py`, `service.py`); the worker measures, hashes and stores its pages (`intake.py`), parsing in a limited process (`parse_process.py`, `parsing.py`) | `knowledge_sources`, `documents` | identity, audit, llm, brain (read), proposals |
 | onboarding | Setup session, states, chapters (`sessions.py`, `states.py`, `chapters.py`: `created → sources → discovery → review → ready`; the stored `chapter` agrees with the state; a chapter move is a compare-and-set that carries questions passed (`onboarding.passed`, forward only) and a requirement opened, read back from `audit_events`; the sources step writes `has_sources`); readiness (`status.py`); the interview turn (`interview.py`, `messages.py`, `prompts.py`): two model calls, said to the owner's path, inferred to suggestions (ADR-025). Behind `SETUP_AGENT_V2` (T233, ADR-035, off by default) the turn is `agent.py` (the order of its steps) and `reply.py` (one streamed reply and the guards that judge it): the same claim, lock, cap and write, but the calls see the last 8 exchanges, a bare yes or no skips the extract call, and a reply may answer from the Brain, say what the rows recorded this turn, or ask nothing; answer panels (T225: the catalog's per-requirement `panel`, the model's `Asked.panel` checked by `panels.py`, stored on the reply row, drawn from `question.py`'s `OpenQuestion.panel`; a panel's answer is plain text through the same path) | `onboarding_sessions`, `onboarding_messages` (T203) | identity, audit, llm, brain (read), proposals, sources (status) |
 | snapshots | Compile, validate, publish, roll back; active pointer. Its document types live here, so `receptionist` reads a snapshot without importing `brain`. The publish view and the release gates (`gates.py`, an ordered server-side list; `changes.py`, what changes from the live version): the draft is the compiled Brain named by its hash; stored only as a version-less row when a simulation or a practice chat pins it (`store_draft`, T306 and T368, ADR-036), and never listed, numbered or made live. Of `proposals` it reads `reads.py` only, the open suggestions and their conflicts (contract `snapshots-proposals`) | `snapshots`, `active_snapshots` (T101) | identity, audit, brain (read), proposals (read), integrations (read) |
 | integrations | Provider connections and the calendar a turn books in (T303, ADR-033, ADR-034): the `CalendarPort` and its two adapters, the demo calendar and Google (`calendar_port.py`, `demo_calendar.py`, `google_calendar.py` over an injected `httpx` client, `fake_google.py` for every test); the Google OAuth flow and the connection's life, connect, check, disconnect, mark `needs_reconnect` (`google_oauth.py`, `connections.py`, `router.py`); the per-turn `CalendarDirectory` (`calendars.py`), which in the API and in the worker asks, under the caller's own scope, for a `connected` Google connection, else the demo calendar when `CALENDAR_DEMO` is on, else none, and caches nothing across turns. A calendar that knows people is `PeopleCalendarPort`, beside `CalendarPort` (T352, ADR-046): our diary implements it, so `integrations` imports no `diary`; the directory asks the business's mode first, and in mode `own` it gives a turn the diary or no calendar, never Google or the demo one. Secrets are sealed with `core/credentials.py` | `integrations`, `integration_credentials` (owner and administrator members and the job principal only), `integration_connect_attempts` (owner and administrator members only) (T303) | identity, audit |
@@ -135,7 +142,7 @@ contact, a chat to its snapshot, a channel message to its contact), so a row can
 | Port | Purpose | First adapter | Fake used in tests |
 |---|---|---|---|
 | `LLMPort` | Schema-constrained generation and tool-call requests | Claude via the Anthropic API | Replay adapter (recorded calls) and a scripted fake (ADR-013) |
-| `StoragePort` | Store original files and derived artifacts (`put` only so far; T206, ADR-026), with the caller's own token | Supabase Storage | `FakeStorage`, in memory, recording the token of each call |
+| `StoragePort` (T378, ADR-049) | Uploaded documents in private file storage: sign one upload (one path, type and size, 10 minutes), a file's size, read in pieces, delete. No address for reading | `S3Storage`, any S3-compatible server (`botocore`); locally Versity S3 Gateway | `FakeStorage`, in memory, with a clock and the browser's side of a signed address |
 | `FetchPort` | Read one public web page for an owner-given address: one GET, no redirect followed, 2 MB, 10 s, no proxy or cookie; the guarded adapter checks every address a name resolves to at connect time (T207, ADR-027) | `GuardedFetcher` (httpcore, `core/fetch.py`) | `FakeFetcher`: URL to canned answer, records every request |
 | `JobQueuePort` | Enqueue and run jobs in a lane, with a priority and a place per business, all from the job's definition (T379, ADR-047) | Procrastinate 3.12 (ADR-016), in `aibos_api.core.jobs` | Synchronous in-process runner |
 | `CalendarPort` | Free/busy query, create event, read an event back by id; for the reconciler alone (T331) the read of an event's state (version, times, created, updated, series) and a conditional delete (`If-Match`, a changed event is refused); capability metadata (`provider`, `refuses_overlap`, T303) | Google Calendar on `primary` (T303, ADR-034): free/busy, `events.insert` with the id of the booking key, `sendUpdates=none`, an IANA `timeZone` on every call; 409 is `DUPLICATE_ID`, rate limits back off within ADR-030's bound, `invalid_grant` marks the connection `needs_reconnect`; the demo calendar (`CALENDAR_DEMO=1`, local only) | In-memory calendar with scripted busy times and failures; `fake_google.py`, an httpx transport that plays Google's token, free/busy, insert, get and revoke endpoints with scripted `invalid_grant`, 409, 429, 5xx, timeouts and a partial `scope` (no test reaches Google) |
@@ -349,6 +356,16 @@ it holds no number that is not on the card.
    `needs_reconnect` (the card says so, the next turn books nothing, the publish gate `calendar` fails while
    booking is on). "ניתוק" deletes the connection and its secret, then asks Google to revoke, best effort.
 
+**(h) A document becomes suggestions (T206, T378, ADR-049)**
+
+1. The owner or an administrator picks a file. The web app asks the API to start: role, name, type, size and the
+   50-a-day cap; the source is written `uploading` with its audit event and the answer holds the signed address.
+2. The browser `PUT`s the file to storage, then says "finished": `queued`, its audit event and one job, once.
+3. The worker measures the file while it copies it to disk, claims its hash (the same bytes are one live source of a
+   business) and reads it in a limited process. Refused, duplicate or missing ends `failed` and the file is deleted.
+4. The pages are stored, `llm` reads them as untrusted data, code keeps only what the page says, and `proposals` takes
+   it as suggestions. Nothing reaches the Brain until a person approves.
+
 ## 6. Invariants
 
 Each is testable, and a violating change must fail CI or a named test.
@@ -356,7 +373,9 @@ Each is testable, and a violating change must fail CI or a named test.
 1. Every tenant-owned table has a non-null `business_id` and RLS enabled (schema check in CI).
 2. A user in business A cannot read or write business B's rows through any table or API route
    (`tests/tenant-isolation`).
-3. No user-serving request path uses the service-role key or any RLS-bypassing role.
+3. No user-serving request path uses the service-role key or any RLS-bypassing role. File storage knows no user
+   (ADR-049): the API's role check alone guards an upload, so the path comes from the server alone, the API loads no
+   key meant for reading, and no address for reading a file is made.
 4. The model never writes to the database; model output reaches data only through validated
    proposals or tool calls executed by application code (and a none the owner said verbatim, through the
    owner's path: ADR-025).

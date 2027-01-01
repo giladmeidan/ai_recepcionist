@@ -3,10 +3,9 @@ what we do not read (criteria 1 and 2). Nothing here touches the network or a da
 what is stored, and when, is the integration tests of step 2. The fixtures and how each
 was made: `tests/fixtures/documents/README.md`."""
 
-import asyncio
 import json
+import random
 import re
-import time
 from pathlib import Path
 
 import pytest
@@ -25,8 +24,8 @@ from aibos_api.modules.sources.parsing import (
     DocumentKind,
     ParsedDocument,
     clean_file_name,
+    clean_text,
     parse_document,
-    read_document,
     reorder_line,
 )
 
@@ -282,24 +281,6 @@ def test_a_file_that_cannot_be_opened_is_unreadable(data: bytes) -> None:
     assert refusal_of(data) is Refusal.FILE_UNREADABLE
 
 
-def test_a_parse_that_takes_too_long_is_unreadable(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def slow(_: bytes) -> ParsedDocument:
-        time.sleep(0.5)
-        raise AssertionError("it should have been given up on")
-
-    monkeypatch.setattr(parsing, "parse_document", slow)
-    with pytest.raises(DocumentRefused) as raised:
-        asyncio.run(read_document(b"x", timeout_seconds=0.05))
-    assert raised.value.code is Refusal.FILE_UNREADABLE
-
-
-def test_read_document_parses_off_the_event_loop() -> None:
-    document = asyncio.run(read_document(prose(100).encode()))
-    assert document.kind is DocumentKind.TXT
-
-
 def test_every_refusal_has_a_code_and_a_message_in_english() -> None:
     assert {r.value for r in Refusal} == {
         "file_empty",
@@ -342,3 +323,22 @@ def test_a_long_file_name_keeps_its_extension_within_the_limit() -> None:
     assert len(cleaned) == MAX_NAME_CHARACTERS
     assert cleaned.endswith(".pdf")
     assert clean_file_name("x" * 500) == "x" * MAX_NAME_CHARACTERS
+
+
+def test_trailing_spaces_go_as_the_plain_pattern_takes_them() -> None:
+    """The pattern that cleaning uses says no more than `[ \t]+\n` does."""
+    plain = re.compile(r"[ \t]+\n")
+    rng = random.Random(378)
+    for _ in range(20_000):
+        text = "".join(
+            rng.choices(" \t\nxש", weights=(5, 3, 3, 1, 1), k=rng.randrange(40))
+        )
+        assert parsing._TRAILING_SPACE.sub("\n", text) == plain.sub("\n", text), text
+
+
+def test_cleaning_a_cleaned_text_changes_nothing() -> None:
+    """The parent of the reading process holds its answer to this (T378 review S8): a
+    mark that is taken out can leave two characters that compose."""
+    once = clean_text("cafe\u200b\u0301")
+    assert once == "caf\u00e9"
+    assert clean_text(once) == once

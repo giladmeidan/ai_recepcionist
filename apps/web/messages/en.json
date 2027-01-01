@@ -1410,6 +1410,7 @@
       "review": "Review the suggestions",
       "failedWebsite": "I couldn't read the website <file>{name}</file>.",
       "failedFile": "I couldn't read the file <file>{name}</file>.",
+      "duplicateFile": "I already had the file <file>{name}</file> from before, so I didn't read it again.",
       "kinds": {
         "location": "{count, plural, one {1 detail about the location and contact} other {# details about the location and contact}}",
         "hours": "{count, plural, one {1 day of opening hours} other {# days of opening hours}}",
@@ -1757,12 +1758,19 @@
     "tab": "Sources",
     "title": "Documents about the business",
     "upload": "Upload a document",
-    "uploading": "Uploading {name}…",
+    "uploading": "Uploading <file>{name}</file>…",
+    "progressLabel": "Upload progress of {name}",
+    "progressSaid": "{percent}% of the file uploaded.",
     "hint": "A PDF, Word, TXT or CSV file with text, up to {size}MB and {pages} pages. The setup agent reads it and suggests details for the Business Brain, and you decide what to approve.",
     "hintReadOnly": "You can see the documents and websites that were read. Only owners and administrators can upload documents or have a website read.",
     "uploaded": "<file>{name}</file> was uploaded, and the setup agent is starting to read it.",
-    "duplicate": "<file>{name}</file> was already uploaded, so it was not added again.",
-    "duplicateAgain": "<file>{name}</file> was already uploaded, so reading it started again.",
+    "interrupted": {
+      "lost": "The connection dropped, and <file>{name}</file> did not finish uploading.",
+      "failed": "<file>{name}</file> could not be uploaded.",
+      "unstarted": "<file>{name}</file> was uploaded, but reading it has not started yet.",
+      "signedOut": "<file>{name}</file> was uploaded, but you were signed out, so reading it has not started yet. <link>Sign in again in a new tab</link>, come back here and try again."
+    },
+    "tryUpload": "Try the upload again",
     "listLabel": "Documents and websites that were read",
     "listTitle": "Documents and websites that were read",
     "empty": "No documents have been uploaded and no websites read yet.",
@@ -1776,6 +1784,7 @@
     },
     "pages": "{count, plural, one {1 page} other {# pages}}",
     "status": {
+      "uploading": "Uploading",
       "queued": "Waiting to be read",
       "reading": "Being read",
       "done": "Read",
@@ -1784,6 +1793,7 @@
     },
     "stalled": "Reading got stuck. Upload the file again to start it over.",
     "reading": "The setup agent is reading the document. You can carry on, and the list updates by itself.",
+    "notFinished": "The upload has not finished yet. If it isn't moving, upload the file again.",
     "queued": "The document is waiting for its turn.",
     "found": {
       "new": "{count, plural, one {1 new suggestion} other {# new suggestions}}",
@@ -1809,7 +1819,11 @@
       "modelFailed": "Reading failed. Upload the file again.",
       "modelCutOff": "The document is too long to read in one go. Split it into several files.",
       "timedOut": "Reading took too long. Upload the file again.",
-      "internalError": "Something went wrong while reading. Upload the file again."
+      "internalError": "Something went wrong while reading. Upload the file again.",
+      "duplicate": "This file was uploaded before, so it was not read again.",
+      "uploadMissing": "The file did not reach us. Upload it again.",
+      "uploadUnfinished": "The upload did not finish. Upload the file again.",
+      "storageUnavailable": "Something went wrong with our file storage. Upload the file again later."
     },
     "refusal": {
       "fileEmpty": "The file is empty. Choose another file.",
@@ -1821,14 +1835,11 @@
       "fileTypeUnsupported": "This type of file isn't supported. Upload a PDF, Word, TXT or CSV file.",
       "fileUnreadable": "We couldn't open the file. Try saving it again and uploading it.",
       "unavailable": "Documents can't be uploaded right now, and the file was not saved. Try again in a moment.",
-      "uploadInProgress": "Another document is being uploaded right now. Try again in a few seconds.",
       "uploadLimit": "You've reached the limit of {count} new documents a day. You can carry on tomorrow.",
       "signedOut": "You were signed out, and the file was not saved. Sign in again.",
-      "forbidden": "Only owners and administrators can upload documents.",
-      "unsure": "The connection dropped, and we're not sure the file was saved. Refresh the list to check."
+      "forbidden": "Only owners and administrators can upload documents."
     },
-    "pollFailed": "We couldn't refresh the list, so it may be out of date.",
-    "refresh": "Refresh the list"
+    "pollFailed": "We couldn't refresh the list, so it may be out of date."
   },
   "Website": {
     "title": "Read a website",

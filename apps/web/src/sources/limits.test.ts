@@ -6,6 +6,7 @@ import he from "../../messages/he.json";
 import {
   DAILY_UPLOAD_CAP,
   LIMIT_VALUES,
+  EXTENSIONS,
   MAX_CHARACTERS,
   MAX_FILE_BYTES,
   MAX_PDF_PAGES,
@@ -31,6 +32,11 @@ describe("the limits in the words", () => {
     expect(MAX_PDF_PAGES).toBe(constant(limits, "MAX_PDF_PAGES"));
     expect(MAX_CHARACTERS).toBe(constant(limits, "MAX_CHARACTERS"));
     expect(DAILY_UPLOAD_CAP).toBe(constant(api("limits.py"), "DAILY_UPLOAD_CAP"));
+  });
+
+  it("the endings the screen sends are the API's own", () => {
+    const table = /^EXTENSION_TYPES = \{([^}]*)\}/m.exec(api("limits.py"))![1]!;
+    expect([...table.matchAll(/"(\.[a-z]+)":/g)].map((found) => found[1])).toEqual([...EXTENSIONS]);
   });
 
   it.each([

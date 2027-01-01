@@ -183,7 +183,16 @@ same component (`apps/web/src/components/chat-parts.tsx`). Differences, each dec
 - **Not built:** the attachment and voice buttons, the file chip, the conflict question with choice buttons (T207,
   T209), the sidebar's version status. T206 has the upload and the list of documents in the מקורות step (a button
   "העלאת מסמך" and a card per file with its status pill and what it found; no design draws them, the owner reviews
-  the look); the same on "מוח עסקי" in a fourth tab, "מקורות", after "שינויים אחרונים". T207 adds, below the
+  the look); the same on "מוח עסקי" in a fourth tab, "מקורות", after "שינויים אחרונים". Since T378 the file goes from the
+  browser straight to storage: a line with its name, a bar and a percentage (a screen reader hears each quarter), one
+  file at a time; a lost connection or a failed send is a red line with "לנסות להעלות שוב", a refusal a red line. A
+  file the reading refuses keeps its reason and next step in the upload card; the setup's other steps show an upload that goes on, stopped or was refused. The
+  upload goes on while the owner moves by the side menu, between the tabs and sections of "מוח עסקי", from a fact or a
+  section to its form, and between the setup's steps. A full load would end it (the publish links, the way back at the
+  top of a section's form, Back to another page of the menu, a reload or close are some): the browser asks first. Signed out in the middle of it, the screen stays with
+  the upload's words. The row's pill can
+  also say "בהעלאה"; after 15 minutes with no "finished" it is "לא נקרא" with why. A duplicate's chat bubble says the
+  file was received before. T207 adds, below the
   upload and above the list, a card "קריאת אתר" (owner and administrator: an address field, always left to right,
   and "קריאת האתר"; a refusal is a red line under the field with the focus on it, and the field keeps what was
   typed); a website's row shows the host (not a link), "אתר · N עמודים · נקרא היום", what it found, or why it
@@ -194,7 +203,7 @@ same component (`apps/web/src/components/chat-parts.tsx`). Differences, each dec
   draws any of it; the owner reviews the look.
 - **The sources step (T223):** the chat's first lines are the agent's intro ("נתחיל ממה שכבר כתוב ..."); under them the website
   card and the upload (the same panel as on "מוח עסקי") sit in the chat as one card, then "ממשיכים" (primary once a website or a
-  file is in the list) and "אין לי, נמשיך". Both write `has_sources` and open the interview in one action; there is no
+  file in the list was read or is on its way; a failed or stuck one does not count) and "אין לי, נמשיך". Both write `has_sources` and open the interview in one action; there is no
   message box and no "לא עכשיו" on this step. A reader sees the intro and the list, no form, upload or buttons.
 - **The ready step (T223):** "מה עוד חסר" (the critical first), each item with its fix: "להשלמה עם סוכן ההקמה" for what the agent asks,
   "מוח עסקי" for what waits there, "הגדרות המזכירה" (at the field's card) for tone, greeting and handoff; then the settings card
