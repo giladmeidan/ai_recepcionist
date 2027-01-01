@@ -5,13 +5,13 @@ group: upgrades
 track: full
 tags: owner, schema, security
 depends: T378, T381
-touches: `supabase/migrations`, `tests/integration/test_queue_schema.py`, a clean-up job, `docs/legal`
-status: planned
+touches: `supabase/migrations`, `apps/workers` (a clean-up job), `apps/api/src/aibos_api/core`, `scripts/retention.py`, `tests/integration/test_queue_schema.py`, `tests/support/throwaway_db.py`, `.claude/rules/database.md`, `docs/legal`
+status: building
 lane: project thread
 branch: task/T384-large-tables-and-keeping-data
 pr:
 done:
-waits: T378 and T381 merge first
+waits: T381 (#248) merges first; this branch is on top of it
 spend:
 ---
 # T384: Old data is deleted on time, and big tables can change without a pause
@@ -88,3 +88,68 @@ The migration and the merge (standing yes). No paid test. The clean-up stays off
 
 ### Owner approval
 Needed: yes (`owner`, `schema`, `security`). Turning the deletion on is not part of it. Given on: 2027-01-01, 13:15 UTC, "Yes, build it, deletion stays off" on the card for this plan, with its periods and recommendations (project thread "Find parts not ready for production").
+
+---
+
+## Brief: the design (2027-01-01, written by the orchestrator after the owner's yes; the plan above stays the scope)
+
+### The links, mapped on the schema at T381 (`pg_constraint`)
+- **A chat** (`conversations`): `conversation_events`, `tool_invocations`, `messages_taken`, `handoffs`, `leads`, `staff_replies`, `conversation_resumes`, `channel_messages`
+  that carry its id, and her inbound `channel_messages`, which carry **no** chat id: the chat's `customer_message` events name them (`payload -> 'sources'` holds `provider_message_id`).
+  Also `bookings` (kept longer), `llm_calls` (kept) and `simulation_results`.
+- **A simulation run**: `simulation_results`, their chats (`channel = 'simulation'`), those chats' `bookings` (`simulated`). **A snapshot**: `active_snapshots`, `conversations`, `simulation_runs`.
+- **A contact**: `contact_identities`, `contact_blocks`, `channel_messages`, `conversations`, `bookings.contact_id`; by phone only: `diary_appointments`, `bookings.phone`; no key: `private.watch_pickups`.
+- An appointment of ours (`diary_appointments`) has no link. Bills, `usage_events` (ids), `audit_events` (ids, codes), `llm_calls` (numbers) hold no name, number or text.
+
+### Decisions
+1. **One switch, in the database.** The table `private.retention_switch` (no row: off). No role of ours may write it, only the database's owner, through `scripts/retention.py on`
+   (shows the counts, asks for a typed confirmation) and `off`. Every function that deletes refuses (55000) without it. So no `.env` line can turn it on, and a copied setting turns nothing on.
+2. **The periods are settings** in a class of their own, `core/retention_settings.py` (as `core/storage_settings.py`; `core/settings.py` is in T373 and T383): `RETENTION_CHATS_DAYS` 365,
+   `_APPOINTMENTS_DAYS` 730, `_PRACTICE_DAYS` 90, `_FILES_DAYS` 90, `_SUGGESTIONS_DAYS` 365, `_VERSIONS_DAYS` 365, `_JOBS_DAYS` 30; 30 to 3650 each. Every function refuses a period outside that (22023).
+3. **Due**, one owner-only helper function for each kind, used by the count and by the deletion, so they cannot disagree:
+   - *WhatsApp chat*: nothing of it (events, staff replies, sent messages; else its start) is newer than the period, and no booking made in it has still to end. It goes whole in one
+     transaction, with the inbound messages its events name unless a kept chat names them too. `llm_calls.conversation_id` and a kept `bookings.conversation_id` become null
+     (the column becomes nullable). An inbound message older than the period that no kept chat names goes too. A chat that "waits" (the app's rule: handed off, active in the last day) is never that old.
+   - *Practice chat* (`playground`): the same with its own period. *Simulation run* with everything of it, once run and newest result are older; kept, for each full or short kind and prompt
+     version: the newest finished run on the live version's content, and the newest run that finished or has a failure (`simulation/service.py` `_BASE`: a failed full test must not be forgotten).
+     *Draft* (`version is null`): older, and no chat or run uses it.
+   - *Appointment*: `bookings` (not simulated) and `diary_appointments` (any status) whose end is older.
+   - *Contact*: created before the chats period; no chat, message, booking (by contact or phone) or diary appointment (by phone) left; no open block. With it: identities, closed blocks, pick-ups.
+   - *Suggestion*: `rejected`, decided before the period. *Deleted fact*: every decided `proposals` row of an entry that is no longer in its Brain table and whose newest row is older.
+     Undo of an old group then puts back only what the screen still shows of it.
+   - *Published version*: not live, not the highest number (the next one is `max + 1`), no chat or run uses it, and replaced before the period. Replaced = the first publish or rollback
+     (`audit_events`) after it last went live, by either. Not known: kept.
+   - *File*: a `done` file source, `finished_at` older. The worker deletes it through `StoragePort` (its key may), then marks `knowledge_sources.file_deleted_at` (new column;
+     `storage_path` is generated). Delete first, mark after: a stop in between repeats safely. A reading never fetches a marked file.
+   - *Finished job*: `succeeded`, `failed`, `cancelled`, `aborted`, last event older. Never `todo` or `doing`. Across salons.
+4. **Who may call.** Everything of one salon: `SECURITY DEFINER`, EXECUTE for `aibos_job` alone, the salon only from `private.job_business_id()`. The two cross-salon ones (which salons are due a run; finished
+   jobs): `aibos_worker` alone. Helpers, the switch, erasing: nobody. No table gets a DELETE grant or policy.
+5. **The job** `retention.clean` (background lane, priority 0, one attempt), queued by a tick of the background worker for each salon not looked at in 23 hours (`private.retention_runs`: one row a salon, times, mode and counts
+   by kind, nothing else; also the report). Off: it counts and writes the row. On: it deletes in the order chats, practice, simulations and drafts, appointments, contacts, versions, suggestions, files, in short side
+   transactions of few units each, for at most 60 s; what is left goes on at the next tick. Row locks with a second look after the lock; `skip locked`. One log line of counts.
+   The tick also counts, or deletes, finished jobs.
+6. **Erasing one customer**: `private.erase_customer(business, contact, phone)` and its count, for the database's owner only, through `scripts/retention.py erase`. It is the one path below 30 days, because a request cannot wait;
+   no role of ours can call it. It refuses while she has an appointment still to come (cancel it first) or an open block (unblock first). It takes all her chats, messages, bookings and diary appointments by phone, and
+   leads and messages left with her phone in another chat, and writes one `audit_events` row `customer.erased` (target: the business, counts only, no actor). Not reached, and said: free text in somebody else's chat,
+   the salon's Google Calendar, backups.
+7. `scripts/retention.py report|on|off|erase`: report prints counts by salon id and kind. Local stack by default; any other database only from `RETENTION_ADMIN_DATABASE_URL`, its host shown before the confirmation. Prints no name or number.
+8. **Large tables.** A migration may hold `concurrently` only as its single statement: `create index concurrently <name> on ...` or `drop index concurrently <name>` (the test, narrowed). `throwaway_db` applies such a file outside a
+   transaction. `scripts/check_indexes.py` names every index of our schemas that is not valid (exit 1), run by a test on the real stack; runbook `docs/runbooks/large-tables.md`.
+9. ADR-053. `docs/runbooks/keeping-data.md`. `docs/legal/privacy-policy.md` gives the periods and says plainly that automatic deletion is not on yet. `.claude/rules/database.md`: the second exception to "nothing else writes `audit_events`".
+
+### Steps
+A (one builder): 1. migration `20270101190000_retention.sql` and its refusals. 2. store, settings, count, job, tick. 3. script (report, on, off, erase). 4. load check. B (another, other files): decision 8 and the two notes. Then docs (orchestrator).
+
+### Where each criterion is proved (plan above; all on throwaway databases)
+1, 2, 4, 6, 7: `tests/integration/test_retention*.py` (two salons, each kind one day too young and one too old; counts equal to what then goes; a run cut after any step ends the same; billing, ledger, log and the
+"סקירה" and cap reads unchanged). 3: self-check pins and attacks in `tests/tenant-isolation/test_retention.py`. 5, 9: `tests/load/` scripts, 300,000 rows, output in `tasks/evidence/T384/`; a small version of 9 as a test.
+8: every column of every table of `public`, `private` and `procrastinate` cast to text holds none of her name, number or words.
+
+### Review panel
+`reviewer`; `security-reviewer` (definer functions, deletion); `qa-reviewer` (schema). Then `verifier`. Guarded (the index test, `.claude/`, `scripts/`): another thread reads and merges, on the Mac.
+
+### Shared with other branches
+`tests/tenant-isolation/test_schema_self_check.py` (own entries only), `throwaway_db.py` (T383 adds other lines), `audit/service.py` (one enum line; T373 too). Nothing of T386's.
+
+### Questions for the owner
+None new.
