@@ -1,10 +1,11 @@
-"""The list of what is ahead in a business's calendar, for the switch to our own diary
-and for nothing else (T354 step 1).
+"""The list of what is ahead in a business's calendar, and the move of one event, for
+the switch between it and our own diary and for nothing else (T354).
 
 BESIDE `CalendarPort`, NOT PART OF IT. The receptionist, her tools and her prompts see
 `CalendarPort` and never this: a chat must not learn the owner's events.
 `GoogleCalendar` and `FakeCalendar` answer it too (`EventLister`); the caller is the
-switch.
+switch. `GoogleCalendar` also moves an event (`EventMover`): on the way back to Google
+an appointment that was moved in our diary keeps its event and its id.
 
 WHAT IS LISTED: every event that takes time and overlaps [`start`, `end`), earliest
 first. Left out: cancelled events; events marked free (`transparent`) and invitations
@@ -32,12 +33,17 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Protocol
 
-from aibos_api.modules.integrations.calendar_port import CalendarCode, CalendarError
+from aibos_api.modules.integrations.calendar_port import (
+    CalendarCode,
+    CalendarError,
+    EventState,
+)
 
 __all__ = [
     "MAX_LIST_DAYS",
     "MAX_LIST_EVENTS",
     "EventLister",
+    "EventMover",
     "ListLimit",
     "ListTooLarge",
     "ListedEvent",
@@ -85,6 +91,18 @@ class EventLister(Protocol):
     ) -> list[ListedEvent]:
         """The events ahead (see the module docstring). `keep`: event or series ids
         listed even when marked free. Raises `ListTooLarge` or `CalendarError`."""
+        ...
+
+
+class EventMover(Protocol):
+    async def move_event(
+        self, event_id: str, *, start: datetime, end: datetime, version: str
+    ) -> EventState:
+        """Give the event these times IF it is still at `version`, sending no notice to
+        anyone and changing nothing else of it; the event as the calendar has it then.
+        Raises `CalendarError`: `CHANGED` when it is no longer at `version` and
+        `NOT_FOUND` when it is gone (nothing was written), `BAD_REQUEST`, `TIMEOUT` or
+        `UNAVAILABLE` (unknown: read it back)."""
         ...
 
 

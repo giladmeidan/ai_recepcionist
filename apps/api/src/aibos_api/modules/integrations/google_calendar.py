@@ -5,7 +5,8 @@ One adapter per connection and turn, made by `connections.GoogleCalendars`: free
 `sendUpdates=none` and no attendees, `events.get` for the read-back, and (T331)
 `events.delete` with `sendUpdates=none` for the one caller that removes an orphan event
 (`tools.claims`), and (T354) `events.list` for the switch to our own diary
-(`calendar_list.py`: no part of the port the receptionist uses).
+(`calendar_list.py`: no part of the port the receptionist uses), and `events.patch` for
+the way back (an event's times only, with `If-Match` and `sendUpdates=none`).
 Every time is sent as RFC3339 in the business's IANA zone WITH that zone's offset, and
 the zone's name goes with it (`timeZone`), so both clock changes of a year come out
 right (criterion 15). Facts: `docs/references/google-calendar.md` (verified
@@ -390,6 +391,40 @@ class GoogleCalendar:
                 return ordered
             params = {**params, "pageToken": str(page)}
         raise ListTooLarge(ListLimit.EVENTS)
+
+    async def move_event(
+        self, event_id: str, *, start: datetime, end: datetime, version: str
+    ) -> EventState:
+        if not valid_event_id(event_id) or not version:
+            raise CalendarError(CalendarCode.BAD_REQUEST)
+        _require_range(start, end)
+
+        def edge(moment: datetime) -> dict[str, Any]:
+            # `date` is cleared: an all-day event has one and no `dateTime`.
+            return {
+                "dateTime": self._rfc3339(moment),
+                "timeZone": self._zone_name,
+                "date": None,
+            }
+
+        answer = await self._send(
+            "PATCH",
+            f"{CALENDAR_API}/calendars/{CALENDAR_ID}/events/{quote(event_id)}",
+            params={"sendUpdates": "none"},
+            headers={"If-Match": version},
+            json={"start": edge(start), "end": edge(end)},
+        )
+        if answer.status_code == 412:
+            raise CalendarError(CalendarCode.CHANGED)
+        if answer.status_code in (404, 410):
+            raise CalendarError(CalendarCode.NOT_FOUND)
+        if answer.status_code in (400, 422):
+            raise CalendarError(CalendarCode.BAD_REQUEST)
+        body = _json(answer)
+        state = _event_state(body) if isinstance(body, dict) else None
+        if answer.status_code != 200 or state is None:
+            raise CalendarError(CalendarCode.UNAVAILABLE)
+        return state
 
     # --- inside ---
 

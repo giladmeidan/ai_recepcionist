@@ -35,9 +35,15 @@ A booking that started and finished between our read of Google and the lock show
 row we did not see, and the press reads again.
 Nobody waits for the diary's write lock while holding the other, so no deadlock.
 
-THE SECOND TIME. An appointment that is here already, as Google has it, is left alone.
-One that Google has at another time, or that was cancelled here, is listed like a new
-one and brought back to Google's state. The blocks of the earlier move are replaced."""
+THE SECOND TIME (criterion 8). Google was the record meanwhile. Each appointment that is
+here already is known by its link (`copies.py`), whether it came from Google or was
+copied there (`switch_back.py`), so it is never a block or a second appointment.
+  - Nobody touched its event since we last read it, or it has the appointment's times:
+    silent, and our diary's word stands, a cancellation here too.
+  - Its event was changed: listed like a new one, at Google's time, and brought to it.
+  - Its event was deleted in Google: listed in `removed`, and the press cancels it.
+  - It never had an event there: it stays as it is.
+The blocks of the earlier move are replaced."""
 
 import asyncio
 import hashlib
@@ -56,6 +62,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aibos_api.core.settings import Settings
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.diary.calendar_adapter import request_key_of
+from aibos_api.modules.diary.copies import Linked, ahead, link_moved, linked, see
 from aibos_api.modules.diary.draft_view import require_checked
 from aibos_api.modules.diary.models import DiarySettings, Mode, StaffView
 from aibos_api.modules.diary.staff import allowed_here, staff_rows
@@ -91,8 +98,13 @@ from aibos_api.modules.integrations.google_calendar import (
 from aibos_api.modules.integrations.own_bookings import OwnBooking, OwnBookings
 
 __all__ = [
+    "READ_SECONDS",
+    "Scope",
     "SwitchReason",
     "SwitchRefused",
+    "connected_google",
+    "events_by_id",
+    "names_of",
     "switch_list",
     "switch_to_own",
 ]
@@ -125,11 +137,17 @@ class SwitchReason(StrEnum):
     PERSON = "person_not_active"
     TOO_LONG = "event_too_long"
     SAME_HOUR = "same_hour"
+    # About the way back to Google (`switch_back.py`).
+    ALREADY_GOOGLE = "already_google"
+    NO_GOOGLE = "no_google"  # none is connected, so nothing can be copied
+    NOT_PAUSED = "not_paused"  # the copy was not started, or has ended since
+    NOT_CONFIRMED = "not_confirmed"
 
 
 class SwitchRefused(Exception):
-    """Nothing was written. The message is the code. `bookings` and `appointments` name
-    what it is about: bookings of the list, and appointments already in our diary."""
+    """The mode stays as it is. The message is the code. `bookings` and `appointments`
+    name what it is about: bookings of the list, and appointments already in our
+    diary."""
 
     def __init__(
         self,
@@ -149,31 +167,44 @@ class _LookAgain(Exception):
 
 
 @dataclass(frozen=True)
-class _Here:
-    """An appointment of our diary that an earlier move made of the same event."""
+class _Ours:
+    """What Google may hold an event of: a booking of hers that is not here, or an
+    appointment that is here already, by its own id and its link's event."""
 
-    id: uuid.UUID
-    staff_id: uuid.UUID
-    starts_at: datetime
-    ends_at: datetime
-    booked: bool
+    booking: OwnBooking
+    here: Linked | None = None
+
+    @property
+    def ahead(self) -> bool:
+        """Is it to be asked for by its id when the list does not hold it?"""
+        return self.here is None or self.here.booked
 
 
 @dataclass(frozen=True)
 class _Moving:
-    """A booking of hers with its event as Google has it now."""
+    """One of ours with its event as Google has it now."""
 
     booking: OwnBooking
     event: ListedEvent
-    here: _Here | None
+    here: Linked | None
 
     @property
-    def stays(self) -> bool:
+    def same_times(self) -> bool:
         here, event = self.here, self.event
         return (
             here is not None
             and here.booked
+            and not event.all_day
             and (here.starts_at, here.ends_at) == (event.start, event.end)
+        )
+
+    @property
+    def stays(self) -> bool:
+        link = None if self.here is None else self.here.link
+        return self.same_times or (
+            link is not None
+            and link.version is not None
+            and link.version == self.event.version
         )
 
     @property
@@ -184,10 +215,14 @@ class _Moving:
 @dataclass(frozen=True)
 class _Found:
     shown: SwitchList
-    # Every booking row the list was made with, and the event ids they were asked by.
-    bookings: list[OwnBooking]
+    # Everything of ours the list was made with, and the event ids asked by.
+    ours: list[_Ours]
     event_ids: list[str]
     moving: list[_Moving]
+    # Here already at Google's times, its event at another version than we knew.
+    newer: list[_Moving]
+    # Booked here, and deleted in Google.
+    removed: list[Linked]
     # The other events by the key the owner decides on: a series' id, or the event's.
     others: dict[str, list[ListedEvent]]
 
@@ -305,43 +340,45 @@ async def _read_once(
     since = since.astimezone(UTC)
     until = since + timedelta(days=MAX_LIST_DAYS)
     async with scope() as session:
-        rows = await _bookings(session, business_id, since, [], bookings)
-    calendar = await _google(scope, business_id, google)
+        rows, _ = await _all_ours(session, business_id, since, [], bookings)
+    calendar = await connected_google(scope, business_id, google)
     listed: list[ListedEvent] = []
     further: dict[str, ListedEvent | None] = {}
     if calendar is not None:
-        ours = [row for row in rows if _in_google(row)]
+        asked = {
+            row.booking.event_id: (row.booking.starts_at, row.booking.ends_at)
+            for row in rows
+            if _in_google(row.booking)
+        }
         try:
             async with asyncio.timeout(READ_SECONDS):
-                listed = await calendar.list_events(
-                    since, until, keep={row.event_id for row in ours}
-                )
-                seen = {name for event in listed for name in _names(event)}
-                further = await _by_id(
-                    calendar, [row for row in ours if row.event_id not in seen]
+                listed = await calendar.list_events(since, until, keep=asked.keys())
+                seen = {name for event in listed for name in names_of(event)}
+                further = await events_by_id(
+                    calendar, {e: at for e, at in asked.items() if e not in seen}
                 )
         except ListTooLarge:
             raise SwitchRefused(SwitchReason.TOO_MANY) from None
         except (CalendarError, TimeoutError):
             raise SwitchRefused(SwitchReason.GOOGLE) from None
-    event_ids = sorted({name for event in listed for name in _names(event)})
-    asked = {*event_ids, *further}
+    event_ids = sorted({name for event in listed for name in names_of(event)})
+    known = {*event_ids, *further}
     async with scope() as session:
-        rows = await _bookings(session, business_id, since, event_ids, bookings)
+        rows, old = await _all_ours(session, business_id, since, event_ids, bookings)
         if calendar is not None and any(
-            _in_google(row) and row.event_id not in asked for row in rows
+            row.ahead and _in_google(row.booking) and row.booking.event_id not in known
+            for row in rows
         ):
             return None
-        here = await _here(session, business_id, rows)
         people = [p for p in await staff_rows(session, business_id, now) if p.is_active]
     return _sort_out(
         since,
         until,
         rows,
+        old,
         event_ids,
         listed,
         further,
-        here,
         people,
         google_read=calendar is not None,
     )
@@ -351,7 +388,7 @@ def _in_google(row: OwnBooking) -> bool:
     return row.provider == GOOGLE_CAPABILITIES.provider
 
 
-def _names(event: ListedEvent) -> list[str]:
+def names_of(event: ListedEvent) -> list[str]:
     """The ids a booking may know this event by. A booking's event that the owner made
     a series is listed as its instances, and the series has the booking's id."""
     return [
@@ -360,7 +397,7 @@ def _names(event: ListedEvent) -> list[str]:
     ]
 
 
-async def _google(
+async def connected_google(
     scope: Scope, business_id: uuid.UUID, google: GoogleCalendars | None
 ) -> GoogleCalendar | None:
     """The connected calendar; None without a connection. One that cannot be read is a
@@ -375,34 +412,42 @@ async def _google(
     return found.calendar
 
 
-async def _by_id(
-    calendar: GoogleCalendar, rows: list[OwnBooking]
+type Times = tuple[datetime, datetime]
+
+
+async def events_by_id(
+    calendar: GoogleCalendar, asked: Mapping[str, Times]
 ) -> dict[str, ListedEvent | None]:
-    """The events of bookings that the list does not hold, None for one that is gone.
-    `read_event_state`, not `get_event`: it also answers for an all-day event."""
+    """These events, one by one, None for one that is gone; `asked` gives the times to
+    show for one that became an all-day event. `read_event_state`, not `get_event`: it
+    also answers for such a one. A whole series is its own first event, with its own id
+    as `series_id`."""
     found: dict[str, ListedEvent | None] = {}
-    for first in range(0, len(rows), _AT_ONCE):
-        some = rows[first : first + _AT_ONCE]
+    event_ids = list(asked)
+    for first in range(0, len(event_ids), _AT_ONCE):
+        some = event_ids[first : first + _AT_ONCE]
         answers = await asyncio.gather(
-            *(calendar.read_event_state(row.event_id) for row in some),
+            *(calendar.read_event_state(event_id) for event_id in some),
             return_exceptions=True,
         )
-        for row, state in zip(some, answers, strict=True):
+        for event_id, state in zip(some, answers, strict=True):
             if isinstance(state, BaseException):
                 raise state
-            found[row.event_id] = None if state is None else _stands(row, state)
+            found[event_id] = (
+                None if state is None else _as_listed(state, asked[event_id])
+            )
     return found
 
 
-def _stands(row: OwnBooking, state: EventState) -> ListedEvent:
-    if state.start is None or state.end is None:  # an all-day event: no hours to take
-        return ListedEvent(
-            row.event_id, row.starts_at, row.ends_at, True, version=state.version
-        )
+def _as_listed(state: EventState, otherwise: Times) -> ListedEvent:
+    all_day = state.start is None or state.end is None
+    start, end = state.start or otherwise[0], state.end or otherwise[1]
     return ListedEvent(
-        row.event_id,
-        state.start.astimezone(UTC),
-        state.end.astimezone(UTC),
+        state.event_id,
+        start.astimezone(UTC),
+        end.astimezone(UTC),
+        all_day=all_day,
+        series_id=state.event_id if state.recurring else None,
         version=state.version,
     )
 
@@ -422,34 +467,57 @@ async def _bookings(
     return rows
 
 
-async def _here(
-    session: AsyncSession, business_id: uuid.UUID, rows: list[OwnBooking]
-) -> dict[uuid.UUID, _Here]:
-    """The diary's appointments these bookings made before, by request key."""
-    found = await session.execute(
-        text(
-            "select request_key, id, staff_id, starts_at, ends_at, status = 'booked' "
-            "as booked from public.diary_appointments "
-            "where business_id = :b and request_key = any(:keys)"
-        ),
-        {"b": business_id, "keys": [request_key_of(row.event_id) for row in rows]},
-    )
-    return {
-        row.request_key: _Here(
-            row.id, row.staff_id, row.starts_at, row.ends_at, row.booked
-        )
-        for row in found
+async def _all_ours(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    since: datetime,
+    event_ids: list[str],
+    bookings: OwnBookings,
+) -> tuple[list[_Ours], set[str]]:
+    """Her bookings that are not here and the appointments that are, ahead or named by
+    `event_ids`; and the events that an appointment had before its last one."""
+    rows = await _bookings(session, business_id, since, event_ids, bookings)
+    here = {
+        one.link.event_id: one
+        for one in await ahead(session, business_id, since)
+        if one.link is not None
     }
+    named = {*event_ids, *(row.event_id for row in rows)}
+    old: set[str] = set()
+    for one in await linked(session, business_id, named):
+        assert one.link is not None
+        if one.link.last:
+            here[one.link.event_id] = one
+        else:
+            old.add(one.link.event_id)
+    return [
+        *(_Ours(r) for r in rows if r.event_id not in here and r.event_id not in old),
+        *(_Ours(_as_booking(event_id, one), one) for event_id, one in here.items()),
+    ], old
+
+
+def _as_booking(event_id: str, one: Linked) -> OwnBooking:
+    return OwnBooking(
+        one.id,
+        event_id,
+        GOOGLE_CAPABILITIES.provider,
+        one.service_id,
+        one.service_name,
+        one.starts_at,
+        one.ends_at,
+        one.customer_name,
+        one.phone,
+    )
 
 
 def _sort_out(
     since: datetime,
     until: datetime,
-    rows: list[OwnBooking],
+    ours: list[_Ours],
+    old: set[str],
     event_ids: list[str],
     listed: list[ListedEvent],
     further: Mapping[str, ListedEvent | None],
-    here: Mapping[uuid.UUID, _Here],
     people: list[StaffView],
     *,
     google_read: bool,
@@ -457,15 +525,29 @@ def _sort_out(
     """Her bookings, and every other event by the key the owner decides on."""
     by_name: dict[str, ListedEvent] = {}
     for event in listed:  # earliest first: of a series, the next one
-        for name in _names(event):
+        for name in names_of(event):
             by_name.setdefault(name, event)
-    moving, gone, not_read = [], 0, 0
-    for row in rows:
+    moving: list[_Moving] = []
+    removed: list[Linked] = []
+    gone, not_read = 0, 0
+    for one in ours:
+        row, here = one.booking, one.here
+        stands = here is not None and here.booked and here.ends_at > since
         its = by_name.get(row.event_id) or further.get(row.event_id)
         if its is not None:
-            if its.end > since:  # not one the owner moved into the past
-                key = request_key_of(row.event_id)
-                moving.append(_Moving(row, its, here.get(key)))
+            # Not one the owner moved into the past, unless it is ahead here.
+            if its.end > since or stands:
+                moving.append(_Moving(row, its, here))
+        elif here is not None:
+            its_link = here.link
+            # A copy we took back ourselves was not deleted by the owner.
+            known = (
+                its_link is not None
+                and its_link.version is not None
+                and not its_link.given_up
+            )
+            if row.event_id in further and stands and known:
+                removed.append(here)
         elif row.event_id in further:
             gone += 1
         else:
@@ -475,6 +557,8 @@ def _sort_out(
     ):
         raise SwitchRefused(SwitchReason.TOO_MANY)
     taken = {m.event.event_id for m in moving}
+    # An event an appointment had before is no time of somebody else's.
+    listed = [e for e in listed if old.isdisjoint(names_of(e))]
     others: dict[str, list[ListedEvent]] = {}
     for event in listed:
         if event.event_id not in taken:
@@ -485,9 +569,10 @@ def _sort_out(
     )
     seen = [
         since.isoformat(),
-        sorted((str(row.id), row.provider) for row in rows),
+        sorted((str(one.booking.id), one.booking.provider) for one in ours),
         google_read,
         [str(m.booking.id) for m in new],
+        [str(one.id) for one in removed],
         [_facts(event) for event in listed],
         sorted(_facts(event) for event in further.values() if event is not None),
     ]
@@ -497,6 +582,7 @@ def _sort_out(
         fingerprint=hashlib.sha256(json.dumps(seen).encode()).hexdigest(),
         google_read=google_read,
         appointments=[_appointment(m, people) for m in new],
+        removed=[_removed(one) for one in removed],
         events=[
             SwitchEvent(
                 key=key,
@@ -508,11 +594,19 @@ def _sort_out(
             )
             for key, events in others.items()
         ],
-        already_here=len(moving) - len(new),
+        already_here=sum(m.here.booked for m in moving if m.stays and m.here),
         gone=gone,
         not_read=not_read,
     )
-    return _Found(shown, rows, event_ids, new, others)
+    newer = [
+        m
+        for m in moving
+        if m.same_times
+        and m.here is not None
+        and m.here.link is not None
+        and m.here.link.version != m.event.version
+    ]
+    return _Found(shown, ours, event_ids, new, newer, removed, others)
 
 
 def _facts(event: ListedEvent) -> tuple[str, str, str, bool, str]:
@@ -532,7 +626,7 @@ def _appointment(moving: _Moving, people: list[StaffView]) -> SwitchAppointment:
     if moving.here is not None and any(p.id == moving.here.staff_id for p in people):
         staff_id = moving.here.staff_id
     return SwitchAppointment(
-        booking_id=moving.booking.id,
+        id=moving.booking.id,
         service_name=moving.booking.service_name,
         customer_name=moving.booking.customer_name,
         phone=moving.booking.phone,
@@ -540,6 +634,18 @@ def _appointment(moving: _Moving, people: list[StaffView]) -> SwitchAppointment:
         ends_at=moving.event.end,
         staff_id=staff_id,
         too_long=moving.too_long,
+    )
+
+
+def _removed(one: Linked) -> SwitchAppointment:
+    return SwitchAppointment(
+        id=one.id,
+        service_name=one.service_name,
+        customer_name=one.customer_name,
+        phone=one.phone,
+        starts_at=one.starts_at,
+        ends_at=one.ends_at,
+        staff_id=one.staff_id,
     )
 
 
@@ -563,17 +669,16 @@ async def _move(
     if await read_mode(session, business_id) is Mode.OWN:  # a second press, just before
         return await read_settings(session, business_id)
     people = await _ready(session, business_id, now, settings)
-    if await bookings.in_progress(session, business_id) or found.bookings != (
-        await _bookings(
-            session, business_id, found.shown.seen_at, found.event_ids, bookings
-        )
-    ):
+    now_ours, _ = await _all_ours(
+        session, business_id, found.shown.seen_at, found.event_ids, bookings
+    )
+    if await bookings.in_progress(session, business_id) or found.ours != now_ours:
         raise _LookAgain
     chosen = _people_chosen(press, found, {p.id for p in people})
-    await _refuse_same_hour(session, business_id, found.moving, chosen)
+    await _refuse_same_hour(session, business_id, found, chosen)
     blocks = _blocks(press, found)
     await _write_blocks(session, business_id, found.shown.seen_at, blocks)
-    await _write_appointments(session, business_id, found.moving, chosen)
+    await _write_appointments(session, business_id, found, chosen)
     await session.execute(
         text(
             "insert into public.diary_settings (business_id, mode) values (:b, 'own') "
@@ -593,6 +698,7 @@ async def _move(
             "google_read": found.shown.google_read,
             "appointments": len(found.moving),
             "already_here": found.shown.already_here,
+            "removed": len(found.removed),
             "blocks": len(blocks),
         },
     )
@@ -603,7 +709,7 @@ def _people_chosen(
     press: SwitchPress, found: _Found, active: set[uuid.UUID]
 ) -> dict[uuid.UUID, uuid.UUID]:
     """Who does each moving booking, by its id. Refuses what the owner has to fix."""
-    chosen = {choice.booking_id: choice.staff_id for choice in press.appointments}
+    chosen = {choice.id: choice.staff_id for choice in press.appointments}
     moving = [m.booking.id for m in found.moving]
     if not chosen.keys() <= set(moving) or any(
         choice.key not in found.others for choice in press.events
@@ -625,14 +731,16 @@ def _people_chosen(
 async def _refuse_same_hour(
     session: AsyncSession,
     business_id: uuid.UUID,
-    moving: list[_Moving],
+    found: _Found,
     chosen: Mapping[uuid.UUID, uuid.UUID],
 ) -> None:
     """Refuse two appointments at one time for one person, by name: the exclusion
     constraint would refuse the whole move without saying which."""
+    moving, removed = found.moving, found.removed
     if not moving:
         return
     replaced = {m.here.id for m in moving if m.here is not None}
+    replaced |= {one.id for one in removed}
     there = await booked_between(
         session,
         business_id,
@@ -641,7 +749,13 @@ async def _refuse_same_hour(
     )
     # Person, start, end, the booking or None, the appointment or None.
     held = [
-        (chosen[m.booking.id], m.event.start, m.event.end, m.booking.id, None)
+        (
+            chosen[m.booking.id],
+            m.event.start,
+            m.event.end,
+            m.booking.id if m.here is None else None,
+            None if m.here is None else m.here.id,
+        )
         for m in moving
     ] + [
         (a.staff_id, a.starts_at, a.ends_at, None, a.id)
@@ -712,9 +826,11 @@ async def _write_blocks(
 async def _write_appointments(
     session: AsyncSession,
     business_id: uuid.UUID,
-    moving: list[_Moving],
+    found: _Found,
     chosen: Mapping[uuid.UUID, uuid.UUID],
 ) -> None:
+    moving = found.moving
+
     def times(m: _Moving) -> dict[str, Any]:
         return {
             "b": business_id,
@@ -724,15 +840,19 @@ async def _write_appointments(
         }
 
     back = [{**times(m), "id": m.here.id} for m in moving if m.here is not None]
-    if back:
-        # All let go of their time first: two may have changed places in Google.
+    if back or found.removed:
+        # Deleted in Google; and the others let go of their time first: two may have
+        # changed places there.
+        freed = [*(row["id"] for row in back), *(one.id for one in found.removed)]
         await session.execute(
             text(
-                "update public.diary_appointments set status = 'cancelled' "
+                "update public.diary_appointments set status = 'cancelled', "
+                "customer_change = null, updated_at = now() "
                 "where business_id = :b and id = any(:ids)"
             ),
-            {"b": business_id, "ids": [row["id"] for row in back]},
+            {"b": business_id, "ids": freed},
         )
+    if back:
         await session.execute(
             text(
                 "update public.diary_appointments set status = 'booked', "
@@ -764,3 +884,27 @@ async def _write_appointments(
             ),
             new,
         )
+    await link_moved(
+        session,
+        business_id,
+        [
+            (m.booking.event_id, request_key_of(m.booking.event_id), _version(m))
+            for m in moving
+            if m.here is None
+        ],
+    )
+    await see(
+        session,
+        business_id,
+        [
+            (m.booking.event_id, _version(m))
+            for m in (*moving, *found.newer)
+            if m.here is not None
+        ],
+    )
+
+
+def _version(moving: _Moving) -> str:
+    """The event's, unless it is one time of a series: the series has another."""
+    event = moving.event
+    return event.version if event.event_id == moving.booking.event_id else ""

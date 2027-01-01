@@ -57,6 +57,27 @@ async def read_mode(session: AsyncSession, business_id: uuid.UUID) -> Mode:
     return Mode.GOOGLE if row is None else Mode(row.mode)
 
 
+async def paused_since(
+    session: AsyncSession, business_id: uuid.UUID
+) -> datetime | None:
+    """Since when the appointments stand still while they are copied back to Google
+    (T354, `switch_back.py`); None: no pause. A write path asks it under the write
+    lock, which starting the pause takes too: a change is copied, or it is refused."""
+    return await session.scalar(  # type: ignore[no-any-return]
+        text("select paused_at from public.diary_settings where business_id = :b"),
+        {"b": business_id},
+    )
+
+
+async def refuse_paused(session: AsyncSession, business_id: uuid.UUID) -> None:
+    if await paused_since(session, business_id) is not None:
+        raise refused(
+            ErrorCode.DIARY_OFF,
+            "The appointments are being copied back to Google.",
+            ["paused"],
+        )
+
+
 async def read_settings(session: AsyncSession, business_id: uuid.UUID) -> DiarySettings:
     """The business's mode and rules; `google` and the default rules with no row."""
     row = (

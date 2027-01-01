@@ -48,6 +48,7 @@ from aibos_api.modules.diary.store import (
     not_found,
     read_services,
     read_settings,
+    refuse_paused,
     refused,
     take_write_lock,
 )
@@ -279,12 +280,13 @@ async def find_appointment(
 async def _open_for_writing(
     session: AsyncSession, business_id: uuid.UUID
 ) -> DiarySettings:
-    """The role, the lock and the mode, in that order."""
+    """The role, the lock, the mode and the pause (T354), in that order."""
     await require_role(session, business_id, DESK)
     await take_write_lock(session, business_id)
     rules = await read_settings(session, business_id)
     if rules.mode is not Mode.OWN:
         raise refused(ErrorCode.DIARY_OFF, "This business does not use our diary.")
+    await refuse_paused(session, business_id)
     return rules
 
 

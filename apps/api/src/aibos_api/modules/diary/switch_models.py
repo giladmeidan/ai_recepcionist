@@ -1,4 +1,5 @@
-"""What the move to our own diary shows and takes back (T354).
+"""What a switch of diaries shows and takes back (T354): the move to our own, and the
+way back to Google.
 
 An event's title and a customer's name and phone are for the page and the diary only:
 left out of every repr, and the title is never stored, logged or audited."""
@@ -20,8 +21,15 @@ from aibos_api.modules.diary.models import Instant
 from aibos_api.modules.integrations.calendar_list import MAX_LIST_EVENTS
 
 __all__ = [
+    "BackAppointment",
+    "BackChoice",
+    "BackStay",
+    "BackStep",
+    "BackView",
     "BlockFor",
     "EventChoice",
+    "GoogleRead",
+    "Keep",
     "PersonChoice",
     "SwitchAppointment",
     "SwitchEvent",
@@ -35,12 +43,14 @@ class _Model(BaseModel):
 
 
 class SwitchAppointment(_Model):
-    """A booking the receptionist made whose event still stands, at the event's time
-    now. `staff_id` is filled in only where nothing is guessed: the one active person,
-    or whoever had it in our diary before. `too_long`: it is an all-day event now, or
-    longer than a day, and cannot be an appointment until it is changed in Google."""
+    """An appointment whose event still stands in Google, at the event's time now: a
+    booking the receptionist made (`id` is the booking's), or one that is in our diary
+    already and was changed in Google since (`id` is the appointment's). `staff_id` is
+    filled in only where nothing is guessed: the one active person, or whoever had it in
+    our diary before. `too_long`: it is an all-day event now, or longer than a day, and
+    cannot be an appointment until it is changed in Google."""
 
-    booking_id: uuid.UUID
+    id: uuid.UUID
     service_name: str
     customer_name: str = Field(repr=False)
     phone: str = Field(repr=False)
@@ -73,6 +83,9 @@ class SwitchList(_Model):
     google_read: bool
     appointments: list[SwitchAppointment]
     events: list[SwitchEvent]
+    # Booked in our diary and deleted in Google since: the press cancels them, at their
+    # time in our diary.
+    removed: list[SwitchAppointment]
     # In our diary already, as Google has them (the salon was here before).
     already_here: int
     # Her bookings ahead whose event is no longer in Google: not moved.
@@ -82,7 +95,7 @@ class SwitchList(_Model):
 
 
 class PersonChoice(_Model):
-    booking_id: uuid.UUID
+    id: uuid.UUID
     staff_id: uuid.UUID
 
 
@@ -117,8 +130,93 @@ class SwitchPress(_Model):
 
     @model_validator(mode="after")
     def _once(self) -> Self:
-        if len({a.booking_id for a in self.appointments}) != len(
-            self.appointments
-        ) or len({e.key for e in self.events}) != len(self.events):
+        if len({a.id for a in self.appointments}) != len(self.appointments) or len(
+            {e.key for e in self.events}
+        ) != len(self.events):
             raise ValueError("a choice is given twice")
         return self
+
+
+# --- the way back to Google (`switch_back.py`) ---
+
+
+class GoogleRead(StrEnum):
+    """What the view knows of Google."""
+
+    READ = "read"
+    NONE = "none"  # no calendar is connected
+    UNREADABLE = "unreadable"  # connected, and it did not answer whole
+
+
+class BackAppointment(_Model):
+    """An appointment of our diary, at its time here, with the event of its own that
+    stands in Google, if it is about one: its id, its times there and `version`, which
+    says exactly what the owner saw. `booked`: False for one that was cancelled here, or
+    whose customer did not come."""
+
+    appointment_id: uuid.UUID
+    service_name: str
+    customer_name: str = Field(repr=False)
+    person: str
+    starts_at: datetime
+    ends_at: datetime
+    booked: bool
+    event_id: str | None = None
+    google_starts_at: datetime | None = None
+    google_ends_at: datetime | None = None
+    google_all_day: bool = False
+    version: str | None = None
+
+
+class BackView(_Model):
+    """Where the way back stands. Read before it starts it says what will happen; during
+    it, what is left. All but `paused_at`, `total` and `copied` need Google
+    (`google` is `read`), and are empty without it."""
+
+    # Since when nothing in our diary can be booked or changed; None: not started.
+    paused_at: datetime | None
+    google: GoogleRead
+    # The booked appointments ahead, and how many of them Google has as they are here.
+    total: int
+    copied: int
+    # How many more get a new event, and how many events move to the time here.
+    to_add: int
+    to_move: int
+    # Events of ours that no appointment ahead stands behind any more (cancelled here):
+    # removed from Google at the very end.
+    removals: list[BackAppointment]
+    # Changed in Google since we last had them: the owner says whose word counts.
+    conflicts: list[BackAppointment]
+
+
+class Keep(StrEnum):
+    GOOGLE = "google"  # leave the event as it is there
+    OURS = "ours"  # the time here; for a cancelled one, remove the event
+
+
+class BackChoice(_Model):
+    """The owner's word on one conflict, about the version they saw and no other."""
+
+    event_id: Annotated[StrictStr, Field(min_length=1, max_length=1024)]
+    version: Annotated[StrictStr, Field(min_length=1, max_length=200)]
+    keep: Keep
+
+
+class BackStep(_Model):
+    """What one batch did. `after` is where the next one goes on, None when this was the
+    last. `failed`: Google did not confirm them; a run from the start tries them
+    again."""
+
+    after: uuid.UUID | None
+    total: int
+    copied: int
+    failed: list[BackAppointment]
+    conflicts: list[BackAppointment]
+
+
+class BackStay(_Model):
+    """The salon stays on our diary and books again. `left`: copies that Google could
+    not be asked to remove; `edited`: copies the owner changed, which stay there."""
+
+    left: list[BackAppointment]
+    edited: list[BackAppointment]

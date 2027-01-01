@@ -1,5 +1,5 @@
 """A fake Google (T303): OAuth (authorize, token, revoke) and Calendar (freeBusy,
-events.insert, events.get, events.delete, events.list) behind an
+events.insert, events.get, events.delete, events.list, events.patch) behind an
 `httpx.MockTransport`, so every test runs the real adapter (`google_calendar.py`,
 `google_oauth.py`) with no network.
 The API and the worker use it only with `GOOGLE_CALENDAR_FAKE=1` and an explicit
@@ -25,10 +25,11 @@ is accepted in any process until revoked; an access token is valid only in the p
 that issued it (each process refreshes on its own, as with Google).
 
 SCRIPTED FAILURES (`fail`): per operation (`token`, `refresh`, `free_busy`, `insert`,
-`get`, `delete`, `list`, `revoke`), the next `times` calls answer `invalid_grant`,
+`get`, `delete`, `list`, `patch`, `revoke`), the next `times` calls answer
+`invalid_grant`,
 `conflict` (409), `rate_limit` (429), `rate_limit_403`, `server_error` (500),
 `unauthorized` (401), `timeout` (raised before anything happens), `timeout_after` (an
-insert that stored its event, or a delete that removed it, then timed out) or
+insert, a delete or a patch that did its work, then timed out) or
 `calendar_errors` (free/busy answers 200 with `calendars.primary.errors` and no busy
 times, as Google does when it could not read the calendar). Revoking a refresh token
 ends the access tokens issued with it; revoking a token it does not know, or no longer,
@@ -54,6 +55,9 @@ series is expanded into instances at the same wall-clock time in its zone (an
 `RRULE:FREQ=DAILY` or `WEEKLY`, with or without `COUNT`: no other rule), each with
 `recurringEventId` and `originalStartTime`; free/busy expands it the same way and
 leaves out an event marked free (`transparent`).
+
+THE MOVE (T354): `events.patch` takes new times and nothing else, with `If-Match` as a
+delete does; the event gets a new version and is a timed one from then on.
 """
 
 import json
@@ -164,6 +168,8 @@ class FakeGoogle:
     inserts: list[dict[str, Any]] = field(default_factory=list)
     # Every delete's query, event id and `If-Match` as received (no token).
     deletes: list[dict[str, Any]] = field(default_factory=list)
+    # Every patch's event id and `If-Match` as received (T354).
+    patches: list[dict[str, Any]] = field(default_factory=list)
     # How long after `created` a fresh insert's `updated` reads (real Google's gap on an
     # insert has not been observed, T331): zero until a test says otherwise.
     insert_gap: timedelta = timedelta(0)
@@ -258,6 +264,8 @@ class FakeGoogle:
             return await self._calendar("get", request, self._get)
         if request.method == "DELETE" and url.startswith(_EVENTS + "/"):
             return await self._calendar("delete", request, self._delete)
+        if request.method == "PATCH" and url.startswith(_EVENTS + "/"):
+            return await self._calendar("patch", request, self._patch)
         return httpx.Response(404, json={"error": {"code": 404}})
 
     async def _begin(self, operation: str) -> httpx.Response | None:
@@ -427,21 +435,10 @@ class FakeGoogle:
         if not isinstance(event_id, str) or not valid_event_id(event_id):
             self.problems.append("id")
             return _calendar_error(400, "invalid")
-        times = []
-        for edge in ("start", "end"):
-            part = body.get(edge)
-            if not isinstance(part, dict):
-                self.problems.append(edge)
-                return _calendar_error(400, "required")
-            zone = self._zone(part.get("timeZone"))
-            moment = self._moment(part.get("dateTime"), zone, edge)
-            if zone is None or moment is None:
-                return _calendar_error(400, "invalid")
-            times.append((moment, part["timeZone"]))
-        (start, zone_name), (end, _) = times
-        if not start < end:
-            self.problems.append("range")
-            return _calendar_error(400, "timeRangeEmpty")
+        times = self._times(body)
+        if isinstance(times, httpx.Response):
+            return times
+        start, end, zone_name = times
         if event_id in self.events:
             return _calendar_error(409, "duplicate")
         summary = body.get("summary")
@@ -520,6 +517,51 @@ class FakeGoogle:
             return _calendar_error(412, "conditionNotMet")
         event.cancelled = True
         return httpx.Response(204)
+
+    def _patch(self, request: httpx.Request) -> httpx.Response:
+        event_id = str(request.url.path).rsplit("/", 1)[-1]
+        match = request.headers.get("if-match")
+        self.patches.append({"id": event_id, "if_match": match})
+        body = _body(request)
+        if dict(request.url.params).get("sendUpdates") != "none":
+            self.problems.append("sendUpdates")
+            return _calendar_error(400, "badRequest")
+        if not match or body.keys() != {"start", "end"}:
+            self.problems.append("patch")
+            return _calendar_error(400, "badRequest")
+        times = self._times(body)
+        if isinstance(times, httpx.Response):
+            return times
+        event = self.events.get(event_id)
+        if event is None or event.cancelled:
+            return _calendar_error(404, "notFound")
+        if match != event.etag:
+            return _calendar_error(412, "conditionNotMet")
+        event.edit(
+            start=times[0].astimezone(UTC), end=times[1].astimezone(UTC), all_day=False
+        )
+        return httpx.Response(200, json=_event_json(event))
+
+    def _times(
+        self, body: dict[str, Any]
+    ) -> tuple[datetime, datetime, str] | httpx.Response:
+        """The `start` and `end` a write names, with the zone's name, or the 400."""
+        times = []
+        for edge in ("start", "end"):
+            part = body.get(edge)
+            if not isinstance(part, dict):
+                self.problems.append(edge)
+                return _calendar_error(400, "required")
+            zone = self._zone(part.get("timeZone"))
+            moment = self._moment(part.get("dateTime"), zone, edge)
+            if zone is None or moment is None:
+                return _calendar_error(400, "invalid")
+            times.append((moment, part["timeZone"]))
+        (start, zone_name), (end, _) = times
+        if not start < end:
+            self.problems.append("range")
+            return _calendar_error(400, "timeRangeEmpty")
+        return start, end, zone_name
 
     def _zone(self, name: object) -> ZoneInfo | None:
         if not isinstance(name, str):

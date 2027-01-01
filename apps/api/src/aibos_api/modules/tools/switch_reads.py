@@ -1,4 +1,4 @@
-"""The receptionist's own bookings as a switch to our diary asks for them (T354), behind
+"""The receptionist's own bookings as a switch of diaries asks for them (T354), behind
 `integrations.own_bookings.OwnBookings`. Read only.
 
 `in_progress` counts a claim nobody settled yet, for as long as the work behind it can
@@ -15,7 +15,12 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.modules.integrations.own_bookings import OwnBooking
-from aibos_api.modules.tools.booking import BOOKING_SECONDS, lock_claims
+from aibos_api.modules.tools.booking import (
+    BOOKING_SECONDS,
+    event_description,
+    event_summary,
+    lock_claims,
+)
 
 __all__ = ["SwitchBookings"]
 
@@ -60,3 +65,24 @@ class SwitchBookings:
             {"b": business_id, "since": since, "ids": list(event_ids), "limit": limit},
         )
         return [OwnBooking(**row) for row in rows.mappings()]
+
+    async def made_in_diary(
+        self, session: AsyncSession, business_id: uuid.UUID, since: datetime
+    ) -> list[str]:
+        rows = await session.scalars(
+            text(
+                "select event_id from public.bookings where business_id = :b "
+                "and not simulated and calendar_provider = 'diary' "
+                "and created_at >= :since"
+            ),
+            {"b": business_id, "since": since},
+        )
+        return list(rows)
+
+    def event_text(
+        self, service_name: str, customer_name: str, phone: str, person: str
+    ) -> tuple[str, str | None]:
+        return (
+            event_summary(service_name, customer_name, person),
+            event_description(phone),
+        )

@@ -56,6 +56,7 @@ from aibos_api.modules.diary.store import (
     DESK,
     MEMBERS,
     busy_between,
+    paused_since,
     read_services,
     read_settings,
     take_write_lock,
@@ -87,7 +88,8 @@ __all__ = [
 
 
 class Refusal(StrEnum):
-    DIARY_OFF = "diary_off"  # the business does not book in our diary
+    # The business does not book in our diary, or not now: a copy back to Google (T354).
+    DIARY_OFF = "diary_off"
     # The salon approves this booking itself (`always`, or a first visit).
     APPROVAL_NEEDED = "approval_needed"
     # Deleted from the Brain, no published length, or nobody active does it.
@@ -356,6 +358,7 @@ async def customer_upcoming(
     if not request_keys:
         return []
     rules = await read_settings(session, business_id)
+    paused = await paused_since(session, business_id) is not None
     result = await session.execute(
         text(
             "select a.request_key, a.service_id, a.service_name, a.staff_id, "
@@ -378,6 +381,7 @@ async def customer_upcoming(
             row.starts_at,
             row.ends_at,
             rules.mode is Mode.OWN
+            and not paused
             and row.by_receptionist
             and not _too_late(row.starts_at, rules, now),
         )
@@ -414,9 +418,7 @@ async def customer_move(
     here = (before.staff_id, before.starts_at.timestamp())
     if target != was and here == target and _made(before, CustomerChange.MOVED):
         return before, False
-    rules = await read_settings(session, business_id)
-    if rules.mode is not Mode.OWN:
-        raise DiaryRefused(Refusal.DIARY_OFF)
+    rules = await _booking_here(session, business_id)
     if before.status is not AppointmentStatus.BOOKED or here != was:
         raise DiaryRefused(Refusal.CHANGED)
     _in_time(before, rules, now)
@@ -479,9 +481,7 @@ async def customer_cancel(
     here = (before.staff_id, before.starts_at.timestamp())
     if here == was and _made(before, CustomerChange.CANCELLED):
         return before, False
-    rules = await read_settings(session, business_id)
-    if rules.mode is not Mode.OWN:
-        raise DiaryRefused(Refusal.DIARY_OFF)
+    rules = await _booking_here(session, business_id)
     if before.status is not AppointmentStatus.BOOKED or here != was:
         raise DiaryRefused(Refusal.CHANGED)
     _in_time(before, rules, now)
@@ -500,6 +500,18 @@ async def customer_cancel(
         {"by": "customer"},
     )
     return gone, True
+
+
+async def _booking_here(session: AsyncSession, business_id: uuid.UUID) -> DiarySettings:
+    """The rules, where the business books in our diary now: not while its appointments
+    are copied back to Google (T354)."""
+    rules = await read_settings(session, business_id)
+    if (
+        rules.mode is not Mode.OWN
+        or await paused_since(session, business_id) is not None
+    ):
+        raise DiaryRefused(Refusal.DIARY_OFF)
+    return rules
 
 
 async def _ours(
@@ -631,9 +643,7 @@ async def _open_to_customers(
     and the treatment. Returns the rules, the zone and the length: the published one,
     or the own length of the appointment being `moved`, whose treatment must be the one
     given."""
-    rules = await read_settings(session, business_id)
-    if rules.mode is not Mode.OWN:
-        raise DiaryRefused(Refusal.DIARY_OFF)
+    rules = await _booking_here(session, business_id)
     if rules.approval is Approval.ALWAYS or (
         rules.approval is Approval.FIRST_VISIT
         and not await _has_been_here(session, business_id, verified_phone, now)

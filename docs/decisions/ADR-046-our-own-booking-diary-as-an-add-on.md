@@ -141,3 +141,23 @@ own services write); no transaction is held during the call; it has its own spen
   Google; the switch takes the same lock and waits for a claim that is open, or refuses.
 - **What is kept of Google's events:** the id and the times. Never the title.
 - **An appointment that moved here is the desk's** (`by_receptionist` false): a customer changes it through a message.
+
+## Note, 2027-01-01 (T354 step 3: the way back to Google)
+
+- **A pause, not a race.** `diary_settings.paused_at` is set under the diary's write lock, and every path that changes an
+  appointment or time off asks for it under that lock: a booking in the same instant is in the list that is copied, or is
+  refused. She has no calendar meanwhile. Staff, hours and rules may still change: none of them moves an appointment.
+- **`diary_copies` is the one answer to "whose event is this?"**, in both directions: a row for the event an appointment came
+  from, and one for each event made for it, written before Google is asked. The last one made counts. `version` is Google's
+  when the event last agreed with the appointment, so an event still at it was touched by nobody.
+- **The owner's own change in Google is never written over or removed** without their word on that very version. A title
+  alone is no conflict. We touch only events that have a row here.
+- **Google's etag decides, every time:** a move and a removal name the version just read. Removals come last, after Google was
+  read and has every appointment.
+- **An answer that was lost is looked up by the id, never sent again blindly.** A removal whose answer was lost may still land
+  later, so a copy given up at "stay" is never counted as a copy again: the next attempt makes another. The mark is
+  `updated_at` before `created_at` (no column, no migration).
+- **At the next move to our diary** an event that nobody touched leaves our diary's word as it is, a cancellation here too; a
+  changed one is listed as Google has it, and one the owner deleted there is listed and cancelled by the press.
+- **Known limit:** where Google refuses an id that was deleted, the appointment gets a new one, and a booking row of hers still
+  names the old. Only `diary_copies` knows both, and the worker's role cannot read it.

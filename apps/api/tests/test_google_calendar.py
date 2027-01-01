@@ -8,6 +8,7 @@ import logging
 import uuid
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -624,6 +625,81 @@ async def test_a_delete_of_an_event_changed_since_it_was_read_is_refused(
     assert error.value.code is CalendarCode.CHANGED
     assert not rig.fake.events[EVENT].cancelled
     assert rig.fake.deletes[-1]["if_match"] == V1 and rig.fake.problems == []
+
+
+# --- move_event, for the way back from our diary (T354 step 3) ---
+
+
+async def test_a_move_sends_the_times_alone_and_names_the_version(rig: Rig) -> None:
+    """The owner's title and notes stay; an all-day event gets hours; nobody is
+    written to."""
+    await _made(rig)
+    event = rig.fake.events[EVENT]
+    event.edit(summary="hers", description="note", all_day=True)
+    start = local(2027, 11, 2, 9, 0)  # past the clock change
+    moved = await rig.calendar().move_event(
+        EVENT, start=start, end=start + timedelta(hours=2), version='"2"'
+    )
+    assert (moved.start, moved.end, moved.version) == (
+        start,
+        start + timedelta(hours=2),
+        '"3"',
+    )
+    assert (event.summary, event.description, event.all_day) == ("hers", "note", False)
+    (sent,) = rig.fake.patches
+    assert (sent["id"], sent["if_match"]) == (EVENT, '"2"')
+    assert rig.fake.problems == []
+
+
+@pytest.mark.parametrize(
+    ("change", "code"),
+    [
+        ({"summary": "hers"}, CalendarCode.CHANGED),  # 412
+        ({"cancelled": True}, CalendarCode.NOT_FOUND),
+    ],
+)
+async def test_a_move_of_an_event_changed_since_it_was_read_is_refused(
+    rig: Rig, change: dict[str, Any], code: CalendarCode
+) -> None:
+    start = await _made(rig)
+    rig.fake.events[EVENT].edit(**change)
+    later = start + timedelta(hours=5)
+    version = V1 if code is CalendarCode.CHANGED else '"2"'
+    with pytest.raises(CalendarError) as error:
+        await rig.calendar().move_event(
+            EVENT, start=later, end=later + timedelta(hours=1), version=version
+        )
+    assert error.value.code is code
+    assert rig.fake.events[EVENT].start == start
+
+
+@pytest.mark.parametrize(
+    ("kind", "code"),
+    [
+        ("server_error", CalendarCode.UNAVAILABLE),
+        ("timeout", CalendarCode.TIMEOUT),
+        ("timeout_after", CalendarCode.TIMEOUT),
+    ],
+)
+async def test_a_move_with_no_answer_is_never_a_success(
+    rig: Rig, kind: str, code: CalendarCode
+) -> None:
+    start = await _made(rig)
+    rig.fake.fail("patch", kind, times=10)
+    with pytest.raises(CalendarError) as error:
+        await rig.calendar().move_event(
+            EVENT, start=start, end=start + timedelta(hours=2), version=V1
+        )
+    assert error.value.code is code
+
+
+async def test_a_move_with_no_version_is_refused_before_any_request(rig: Rig) -> None:
+    start = local(2027, 6, 1, 10, 0)
+    with pytest.raises(CalendarError) as error:
+        await rig.calendar().move_event(
+            EVENT, start=start, end=start + timedelta(hours=1), version=""
+        )
+    assert error.value.code is CalendarCode.BAD_REQUEST and rig.fake.calls == []
 
 
 # --- the list of what is ahead, for the switch to our diary (T354 step 1) ---

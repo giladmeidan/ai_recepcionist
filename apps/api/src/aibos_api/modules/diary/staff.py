@@ -30,8 +30,10 @@ from aibos_api.modules.diary.store import (
     booked_between,
     invalid,
     not_found,
+    paused_since,
     read_services,
     read_settings,
+    refuse_paused,
     refused,
     take_write_lock,
 )
@@ -82,7 +84,8 @@ async def set_mode(
     session: AsyncSession, business_id: uuid.UUID, mode: Mode, *, settings: Settings
 ) -> DiarySettings:
     """Switch between Google and our diary. `own` only where `allowed_here`, and not
-    while an open draft has an item to check (T351)."""
+    while an open draft has an item to check (T351). Not during the copy back to Google
+    either (T354): `switch_back.py` ends that."""
     await require_role(session, business_id, MANAGERS)
     if mode is Mode.OWN and not allowed_here(settings):
         raise refused(
@@ -92,6 +95,11 @@ async def set_mode(
     before = await read_settings(session, business_id)
     if before.mode is mode:
         return before
+    if await paused_since(session, business_id) is not None:
+        raise refused(
+            ErrorCode.DIARY_MODE_REFUSED,
+            "The appointments are being copied back to Google.",
+        )
     if mode is Mode.OWN:
         await require_checked(session, business_id)
     await session.execute(
@@ -332,6 +340,7 @@ async def add_time_off(
     if data.ends_at <= now:  # it blocks nothing, and the count below would miss it
         raise invalid("ends_at", "past", "the time off has ended already")
     await take_write_lock(session, business_id)
+    await refuse_paused(session, business_id)
     if data.staff_id is not None and not await staff_exists(
         session, business_id, data.staff_id
     ):
@@ -395,6 +404,7 @@ async def remove_time_off(
 ) -> None:
     await require_role(session, business_id, MANAGERS)
     await take_write_lock(session, business_id)
+    await refuse_paused(session, business_id)
     removed = await session.scalar(
         text(
             "delete from public.diary_time_off "

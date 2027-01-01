@@ -27,7 +27,8 @@ every turn. A business whose mode is `own` gets its diary, or, for a caller who 
 write to it, no calendar: never Google and never the demo one. A mode that cannot be
 read raises, and the turn goes on with no calendar. Any other business is as above, and
 the calendar it gets can be asked, at the moment it books, whether the business has
-moved to our diary since (`calendar_choice.py`, T354).
+moved to our diary since (`calendar_choice.py`, T354). While a diary is copied back to
+Google it takes no change, so a turn gets no calendar and she takes a message.
 """
 
 import asyncio
@@ -72,10 +73,14 @@ type Loader = Callable[[], Awaitable[Iterable[CalendarEvent]]]
 
 class Diaries(Protocol):
     """Our own diary, as the directory asks it (`diary.calendar_adapter.OwnDiaries`).
-    Both calls stay inside the caller's Row-Level Security."""
+    Every call stays inside the caller's Row-Level Security."""
 
     async def in_use(self, session: AsyncSession, business_id: uuid.UUID) -> bool:
         """Is this business's mode `own`?"""
+        ...
+
+    async def paused(self, session: AsyncSession, business_id: uuid.UUID) -> bool:
+        """Do its appointments stand still, while they are copied back to Google?"""
         ...
 
     def calendar(self, scope: Scope, business_id: uuid.UUID) -> CalendarPort:
@@ -210,6 +215,9 @@ class CalendarDirectory:
         if diaries is not None and scope is not None:
             async with scope() as session:
                 own = await diaries.in_use(session, business_id)
+                paused = own and await diaries.paused(session, business_id)
+            if paused:
+                return None
             if own:
                 may = writer if diary_writer is None else diary_writer
                 return diaries.calendar(scope, business_id) if may else None

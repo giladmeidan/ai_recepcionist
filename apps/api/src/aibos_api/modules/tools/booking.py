@@ -108,6 +108,7 @@ from aibos_api.modules.integrations.availability import (
 )
 from aibos_api.modules.integrations.calendar_choice import still_chosen
 from aibos_api.modules.integrations.calendar_port import (
+    MAX_SUMMARY_CHARS,
     CalendarCode,
     CalendarError,
     CalendarEvent,
@@ -582,6 +583,12 @@ async def _not_bookable(plan: _Plan) -> _Verdict:
     return _Verdict(code="slot_taken", slots=await _alternatives(plan))
 
 
+def event_summary(*parts: str) -> str:
+    """The title of a booking's calendar event: the treatment, the customer, and the
+    person where the calendar knows one (T354), within the port's bound."""
+    return _SUMMARY_SEPARATOR.join(parts)[:MAX_SUMMARY_CHARS]
+
+
 def event_description(phone: str) -> str | None:
     """The description of a booking's calendar event (T328): the customer's phone as the
     owner dials it, on one line, or none when there is no phone. `phone` is
@@ -635,7 +642,7 @@ async def _confirm(plan: _Plan, name: str) -> _Verdict:
     if refused is not None:
         return refused
     # 3. The event, under the id made from the key.
-    summary = (plan.service.name + _SUMMARY_SEPARATOR + name)[:200]
+    summary = event_summary(plan.service.name, name)
     description = event_description(plan.phone)
     try:
         event = await _call(
@@ -1000,7 +1007,7 @@ async def booked_events(
             row.event_id,
             row.starts_at,
             row.ends_at,
-            (row.service_name + _SUMMARY_SEPARATOR + row.customer_name)[:200],
+            event_summary(row.service_name, row.customer_name),
         )
         for row in rows
     ]

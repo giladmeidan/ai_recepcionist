@@ -800,6 +800,9 @@ class OwnMode:
     async def in_use(self, *_: Any) -> bool:
         return True
 
+    async def paused(self, *_: Any) -> bool:
+        return False
+
     def calendar(self, *_: Any) -> Any:
         return PeopleCalendar()
 

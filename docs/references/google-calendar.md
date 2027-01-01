@@ -1,6 +1,6 @@
 # Google Calendar API (OAuth, free/busy, event creation, sync)
 
-Last verified: 2027-01-01 (T354 step 1: events.list for the switch; 2026-12-20 T331 review fix: event `etag`, `created`, `updated`, `recurrence`, `recurringEventId`, all-day `date`, conditional `If-Match` delete and 412; 2026-12-18 T331 step 1: events.delete, events.get on cancelled events, events.list; 2026-12-12 T303 step 1: scopes, PKCE, token, refresh, revoke, granular consent, insert id, `sendUpdates`, ID token; first pass 2026-11-27)
+Last verified: 2027-01-01 (T354 step 3: events.patch for the way back; T354 step 1: events.list for the switch; 2026-12-20 T331 review fix: event `etag`, `created`, `updated`, `recurrence`, `recurringEventId`, all-day `date`, conditional `If-Match` delete and 412; 2026-12-18 T331 step 1: events.delete, events.get on cancelled events, events.list; 2026-12-12 T303 step 1: scopes, PKCE, token, refresh, revoke, granular consent, insert id, `sendUpdates`, ID token; first pass 2026-11-27)
 
 ## Use this when
 Implementing the salon owner's Google Calendar connection (OAuth, availability lookup, booking, change sync) in the FastAPI backend.
@@ -72,6 +72,13 @@ Sources: the discovery document https://www.googleapis.com/discovery/v1/apis/cal
 - Our use (`GoogleCalendar.list_events`): `singleEvents=true`, `showDeleted=false`, `maxResults=250`, `timeMin`, `timeMax`, `timeZone`; every page followed, or the whole read fails.
 - NOT observed (no real Google call): the read on a connected account with only `calendar.events.owned` (T354's try on the Mac); which calendar zone Google uses to match an all-day event against `timeMin`/`timeMax`; what a declined invitation looks like on the owner's calendar (the rule above is from the schema only; without a `self` entry the event is listed).
 
+## Moving an event (verified 2027-01-01, T354 step 3)
+- `events.patch`: `PATCH .../calendars/{calendarId}/events/{eventId}`, "supports patch semantics": fields that are not sent stay as they are. `calendar.events.owned`, which we hold, is enough. "Each patch request consumes three quota units; prefer using a get followed by an update": we patch, because an update must send the whole event back, the owner's own changes included. [events.patch](https://developers.google.com/workspace/calendar/api/v3/reference/events/patch)
+- A field set to `null` is deleted; an invalid patch answers 400 or 422. So `date: null` beside `dateTime` turns an all-day event into one with hours. [Performance tips, patch](https://developers.google.com/workspace/calendar/api/guides/performance)
+- `sendUpdates` as for a delete (default `externalOnly`): send `none`. `If-Match` with the last etag makes it conditional, and 412 means it changed since. [Version resources](https://developers.google.com/workspace/calendar/api/guides/version-resources)
+- Our use (`GoogleCalendar.move_event`): `start` and `end` alone, `sendUpdates=none`, `If-Match`. Only the switch of diaries calls it.
+- NOT observed (no real Google call): a 412 on a patch (the version page names update and delete), and `date: null` on a real all-day event.
+
 ## Recommended approach for this project
 - Request `calendar.events.freebusy` + `calendar.events.owned` (or `calendar.freebusy` + `calendar.events`); avoid full `calendar`. Use `primary` as calendarId.
 - Keep scopes minimal and request incrementally; store refresh token encrypted per salon; use `access_type=offline` + `prompt=consent` on connect.
@@ -118,6 +125,7 @@ Sources: the discovery document https://www.googleapis.com/discovery/v1/apis/cal
 - https://developers.google.com/workspace/calendar/api/v3/reference/events/get
 - https://developers.google.com/workspace/calendar/api/v3/reference/events/delete
 - https://developers.google.com/workspace/calendar/api/v3/reference/events/list
+- https://developers.google.com/workspace/calendar/api/v3/reference/events/patch
 - https://developers.google.com/workspace/calendar/api/v3/reference/events
 - https://developers.google.com/workspace/calendar/api/auth
 - https://developers.google.com/identity/protocols/oauth2/scopes

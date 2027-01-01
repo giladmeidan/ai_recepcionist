@@ -46,7 +46,7 @@ from aibos_api.modules.diary.models import (
     CustomerBooking,
     Mode,
 )
-from aibos_api.modules.diary.store import read_mode
+from aibos_api.modules.diary.store import paused_since, read_mode
 from aibos_api.modules.identity.businesses import business_zone
 from aibos_api.modules.integrations.calendar_port import (
     BusyInterval,
@@ -354,6 +354,9 @@ class OwnDiaries:
 
     async def in_use(self, session: AsyncSession, business_id: uuid.UUID) -> bool:
         return await read_mode(session, business_id) is Mode.OWN
+
+    async def paused(self, session: AsyncSession, business_id: uuid.UUID) -> bool:
+        return await paused_since(session, business_id) is not None
 
     def calendar(
         self,

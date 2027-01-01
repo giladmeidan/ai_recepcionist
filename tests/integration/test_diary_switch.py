@@ -243,7 +243,7 @@ def decided(
         seen_at=seen.seen_at,
         fingerprint=seen.fingerprint,
         appointments=[
-            PersonChoice(booking_id=a.booking_id, staff_id=people[n % len(people)])
+            PersonChoice(id=a.id, staff_id=people[n % len(people)])
             for n, a in enumerate(seen.appointments)
         ],
         events=events or [],
@@ -371,7 +371,8 @@ async def test_everything_ahead_moves_at_the_time_google_has_it(
         "'diary_mode.changed'"
     ) == [
         (
-            '{"mode": "own", "blocks": 5, "google_read": true, "already_here": 0, '
+            '{"mode": "own", "blocks": 5, "removed": 0, "google_read": true, '
+            '"already_here": 0, '
             '"appointments": 3}'
         )
     ]
@@ -493,7 +494,7 @@ async def test_nothing_moves_until_every_appointment_has_an_active_person(
         return decided(seen, salon.noa).model_copy(update=changes)
 
     def choice(booking: uuid.UUID, staff_id: uuid.UUID) -> PersonChoice:
-        return PersonChoice(booking_id=booking, staff_id=staff_id)
+        return PersonChoice(id=booking, staff_id=staff_id)
 
     ruth = EventChoice(key="lunch", block=BlockFor.PERSON, staff_id=gone)
     other = EventChoice(key="nothing", block=BlockFor.NOBODY)
@@ -564,7 +565,7 @@ async def test_a_booking_that_is_no_appointment_any_more_is_named(
     )
     salon.fake.events[long_event].edit(end=at(TUESDAY, 12) + timedelta(days=1))
     seen = await salon.look()
-    assert {a.booking_id for a in seen.appointments if a.too_long} == {near, far, long}
+    assert {a.id for a in seen.appointments if a.too_long} == {near, far, long}
     error = await refused(salon.press(decided(seen, salon.noa)))
     assert error.reason is SwitchReason.TOO_LONG
     assert set(error.bookings) == {near, far, long} and fine not in error.bookings
@@ -785,16 +786,18 @@ async def test_pressed_twice_it_moves_once(salon: Salon) -> None:
 async def test_moved_a_second_time_google_s_state_wins_and_nothing_is_doubled(
     salon: Salon,
 ) -> None:
-    """Back on Google two changed places, one cancelled at the desk before stands there,
-    and one did not change; a block moved and one is gone."""
-    events = [(await salon.booked(hour))[1] for hour in (9, 10, 11, 14)]
+    """Back on Google two changed places, one cancelled at the desk before was written
+    on there since, one cancelled at the desk was touched by nobody, and one did not
+    change; a block moved and one is gone."""
+    events = [(await salon.booked(hour))[1] for hour in (9, 10, 11, 14, 16)]
     salon.writes("lunch", at(TUESDAY, 13))
     salon.writes("doctor", at(TUESDAY, 15))
     await salon.move(salon.noa)
-    salon.target.sql(
-        "update public.diary_appointments set status = 'cancelled' "
-        f"where request_key = '{request_key_of(events[2])}'"
-    )
+    for event in (events[2], events[4]):
+        salon.target.sql(
+            "update public.diary_appointments set status = 'cancelled' "
+            f"where request_key = '{request_key_of(event)}'"
+        )
     by_hand = (at(TUESDAY, 8), at(TUESDAY, 9))
     async with salon.google.scope()() as session:
         await add_time_off(
@@ -808,6 +811,7 @@ async def test_moved_a_second_time_google_s_state_wins_and_nothing_is_doubled(
     held = salon.fake.events
     held[events[0]].edit(start=at(TUESDAY, 10), end=at(TUESDAY, 11))
     held[events[1]].edit(start=at(TUESDAY, 9), end=at(TUESDAY, 10))
+    held[events[2]].edit(summary="חוזרת בכל זאת")
     held["lunch"].edit(start=at(TUESDAY, 12), end=at(TUESDAY, 13))
     held["doctor"].edit(cancelled=True)
 
@@ -826,6 +830,7 @@ async def test_moved_a_second_time_google_s_state_wins_and_nothing_is_doubled(
         f"{noa} 06-01 10:00-11:00 booked",
         f"{noa} 06-01 11:00-12:00 booked",
         f"{noa} 06-01 14:00-15:00 booked",
+        f"{noa} 06-01 16:00-17:00 cancelled",  # the desk's word stands
     ]
     assert salon.blocks() == [
         "everyone 06-01 08:00-09:00",  # typed by hand: it stays

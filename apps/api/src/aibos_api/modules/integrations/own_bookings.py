@@ -1,4 +1,5 @@
-"""What a switch to our own diary asks of the receptionist's own bookings (T354).
+"""What a switch between Google and our own diary asks of the
+receptionist's own bookings (T354).
 
 Here, beside `team_hours.py`, because `diary` may not import `tools`, which keeps the
 `bookings` rows and the booking claims: `tools/switch_reads.py` implements the port and
@@ -53,4 +54,18 @@ class OwnBookings(Protocol):
         """The bookings in an outside calendar that end after `since` by their row, and
         those of `event_ids` whatever their row says, earliest first, at most
         `limit`."""
+        ...
+
+    async def made_in_diary(
+        self, session: AsyncSession, business_id: uuid.UUID, since: datetime
+    ) -> list[str]:
+        """The event ids of the bookings made in our own diary whose rows were written
+        at `since` or later. No such id was ever in an outside calendar."""
+        ...
+
+    def event_text(
+        self, service_name: str, customer_name: str, phone: str, person: str
+    ) -> tuple[str, str | None]:
+        """The title and the description of an appointment's event in an outside
+        calendar: a booking's own, with the person's name."""
         ...
