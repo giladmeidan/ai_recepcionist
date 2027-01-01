@@ -9,7 +9,7 @@ import pytest
 from aibos_api.modules.integrations.calendar_port import CalendarCode
 from aibos_api.modules.llm import ProviderTimeout, ToolCall, scripted_reply
 from aibos_api.modules.receptionist.booking_sentences import BOOKING_PROMPT_VERSION
-from aibos_api.modules.receptionist.diary_sentences import NO_MORE_LOOKS
+from aibos_api.modules.receptionist.loop import MAX_MODEL_CALLS
 from aibos_api.modules.receptionist.models import ChoicesPart, TurnView
 from aibos_api.modules.receptionist.texts import DONE
 from aibos_api.modules.tools.booking_summary import NOT_CHECKED_RULE
@@ -390,7 +390,7 @@ async def test_a_lead_kept_is_told_above_the_summary_when_no_step_is_left(
     world: World,  # noqa: F811
 ) -> None:
     conversation = await world.start()
-    world.model.queue += [asking(look()), asking(look()), asking(look())]
+    world.model.queue += [asking(look()), asking(look())]
     world.model.queue += [asking(lead()), asking(propose())]
     turn = await world.say(conversation, f"{DETAILS}. ותשמרו את הפרטים שלי")
     assert world.count("leads") == 1
@@ -442,19 +442,15 @@ async def test_after_a_hand_over_there_is_no_summary_and_no_later_yes(
     assert rows(world) == []
 
 
-async def test_a_look_in_the_fourth_step_still_gets_an_answer(
+async def test_four_calls_are_the_most_a_turn_makes(
     world: World,  # noqa: F811
 ) -> None:
-    """E6: as on our own diary, one step more that only answers."""
+    """ADR-047 bounds the platform's spend by it; the fifth is our own diary's only."""
     conversation = await world.start()
-    found = replying("יש בשלישי ב-10:00. איך קוראים לך?")
-    world.model.queue += [asking(look())] * 4 + [found]
-    turn = await world.say(conversation, "תספורת אישה בשלישי?")
-    assert said_in(turn) == "יש בשלישי ב-10:00. איך קוראים לך?"
-    assert NO_MORE_LOOKS in str(world.model.requests[-1].messages[-1].content)
-    world.model.queue += [asking(look())] * 5
-    failed = await world.say(conversation, "ובשעה אחרת?")
+    world.model.queue += [asking(look())] * 4
+    failed = await world.say(conversation, "תספורת אישה בשלישי?")
     assert failed.failure_code == "too_many_steps"
+    assert len(world.model.requests) == MAX_MODEL_CALLS == 4
 
 
 async def test_a_time_taken_after_the_yes_gets_a_new_summary_in_the_same_turn(

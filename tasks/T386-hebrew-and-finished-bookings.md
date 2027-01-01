@@ -114,10 +114,10 @@ Needed: yes, a change in what the AI does, with paid tests · Given on: 2027-01-
 **Follow-ups after a125564.** (a) `channels/turn.py`'s own lines and the simulation's WhatsApp view are in a language the salon speaks; a version nobody can read: as before. `receptionist/simple.py:531` is unchanged on purpose: its line goes into the next requests of the second receptionist. (b) An eval report names the prompts its calls carried (v12 where she books). (c) The publish gate: a run of a draft that books, made on v11, is stale and no base, unless the business books in our own diary; an old failed one still blocks a short test. A business with booking on and no calendar is on the strict side too. New runs store the prompt they were played with. Tests: `test_simulation_gate.py`, `test_simulation_short.py`, `test_simulation_runs.py`, 305 passed, 3 skipped (pending cassettes) with the other simulation, snapshot and publish tests.
 **The panel's fix pass.**
 - f53dd62 (M3, M4): brands, handles and passwords alone on a line or a choice pass beside a Hebrew reply; "ok", a name, a phone or an email does not change the language on Google (on the diary the tag is pinned, so the check accepts both there).
-- d9ca43d (M1, M2, M5, E6): what the turn did is told above the summary, and a hand-over ends it with no summary; on WhatsApp only a yes written after the summary was sent books; after a refused `create_booking` a new proposal works; a fifth, answer-only call, as on the diary.
+- d9ca43d (M1, M2, M5, E6): what the turn did is told above the summary, and a hand-over ends it with no summary; on WhatsApp only a yes written after the summary was sent books; after a refused `create_booking` a new proposal works. E6 (a fifth call) was taken back after the verification: ADR-047 bounds the platform's spend by 4 calls a turn, and a looser bound is the owner's choice.
 - 70205ef (E1, E2, E3, E5, E8, E10): v12's wording only: the team lines first, no proposal the salon cannot keep. v12 keeps its name: it was never released or recorded.
 - df72df0 (Q1 to Q10): a test for each. It found one slip: a proposal right after a booking in the same answer was told `already_agreed`.
-- Tests changed for M2 and E6, not loosened: the longest turn counts five calls, not four; the WhatsApp test harness and the scripted window leave time between her reply and the next message (the provider's times are whole seconds).
+- Tests changed for M2, not loosened: the WhatsApp test harness and the scripted window leave time between her reply and the next message (the provider's times are whole seconds).
 - Commands: `make lint`, `make typecheck`, `make imports`, `make contract-check`, `mypy tests/integration`: pass. Unit tests of receptionist, tools, channels, simulation, evals, language: 5359 passed, 1 skipped. Integration, group receptionist: 1404 passed, 14 skipped, 3 failed (timing of the test harness, above); fixed, and those two files with the spend cap and billing shadow files: 106 passed. The whole group was not run again.
 **Cost of two saved prompts** (estimate, no call): about 12,100 tokens written instead of read once a chat, 0.0014 USD, 0 when another chat of the salon warmed it in the last 5 minutes; the extra step for the summary about 0.0004. So a booking chat goes from about 0.0022 to at most 0.0040 USD.
 **Commands** (at 8389152): `make lint`, `make typecheck`, `make imports` (27 kept), `make contract-check` (in sync), `mypy tests/integration`: pass. Unit tests of receptionist, tools, simulation, evals, llm: 4756 passed, 2 skipped. Integration, group receptionist: 1355 passed, 14 skipped, 1 failed (a test that v1 has no `propose_booking`; it has one now, test changed, its file passes). Group rest (at 9f8a571, in a second checkout): 2340 passed, 19 failed for lack of the Supabase CLI there; that file passes here. Merged with the evals branch on trial: its judges' and eval tests, 754 passed. Playground browser spec: 8 passed. `make verify` not run (CI's).
@@ -154,10 +154,21 @@ AC8: met. The pin test's requests built with main's code (2fa2ed6) give the same
 
 AC9: unverified. Paid Haiku runs, on the owner's Mac.
 
-AC10: not met. CI on cf17f3c is red, and it fails here 3 of 3: a turn on the demo or Google calendar now makes 5 model calls, the test and ADR-047 ("up to 4 model calls, 5 on our own diary") say 4.
+AC10: not met at cf17f3c (put right after it, see Outcome). CI on cf17f3c is red, and it fails here 3 of 3: a turn on the demo or Google calendar now makes 5 model calls, the test and ADR-047 ("up to 4 model calls, 5 on our own diary") say 4.
 `FAILED tests/integration/test_worker_lanes.py::test_turns_that_run_pass_the_platform_s_cap_with_their_later_calls_too - assert [5, 5, 5, 5, 5, 5, ...] == [4, 4, 4, 4, 4, 4, ...]`
 Replay: `17 passed, 11 skipped in 41.88s`; 8 of the skipped are the recordings still to be made on the Mac.
 
 **Publish gate.** Salon that books on Google, run passed on v12: gate passed. The same run marked v11: `data-passed=false`, "הטיוטה או המזכירה השתנו מאז הסימולציה האחרונה. צריך להריץ אותה שוב.", a button to "סימולציה", and the API answers `409 simulation_stale`. A salon that does not book still publishes on v11.
 **Beyond the brief.** The same WhatsApp webhook twice: one booking. Reload after a summary: the same summary. Minor: "סימולציה" then still shows 10/10 and "לפרסום" as its main button, and its note speaks of "השינוי הזה" though nothing was changed. Minor: when the proposal is refused (time taken) in a turn that hands over, her own "לקבוע לך?" goes out and the hand-over is not told.
 **Definition of done, not met:** CI green; `make eval` run and compared; ADR-047 and overview §5 ("4 model calls") now untrue; the Outcome section.
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request: #255. Panel: `reviewer` (5 majors), `eval-engineer` (1 blocker, 3 majors), `qa-reviewer` (3 missing tests): all fixed; E9 and E6 not. Without the fifth call a fourth look at the calendar ends the turn with the apology, as today.
+- After the verification: the red CI leg is fixed by going back to 4 model calls a turn. ADR-047, overview §5 and that test are as they were.
+- Left as it is: after an older run "סימולציה" still shows its 10/10 (the publish screen is right); the hand-over is not told when the model itself asks "לקבוע לך?" after it and the proposal was refused (seen only with a scripted model).
+- Known effect: a business that books on Google needs one new full test before its next publish.
+- Added to `BEFORE_PILOT.md`: nothing.
+- Open until the Mac: criterion 9, the paid half of criterion 1, eight recordings.

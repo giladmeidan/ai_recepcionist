@@ -1114,19 +1114,17 @@ async def test_a_look_a_refusal_and_a_false_claim_still_end_in_a_read_back(
     world: World, code: str
 ) -> None:
     """The longest turn the two guards can make: a look, the refused booking, a false
-    "booked" held back once, the read-back on the fourth call, and the answer-only
-    call that is left for words of hers, as in our own diary (T386 E6)."""
+    "booked" held back once, and the read-back on the fourth and last call."""
     conversation, said = await one_message_before(world, code)
     before = len(world.model.requests)
     world.model.queue += [
         asking(look(id="toolu_look")),
         asking(book()),
         scripted_reply(answer(NOT_BOOKED, outcome="booked", facts=())),
-        asking(propose()),
-        replying("הנה הפרטים."),
+        asking(propose()),  # no step is left for words of hers: code's are enough
     ]
     turn = await world.say(conversation, said)
-    assert len(world.model.requests) - before == MAX_MODEL_CALLS + 1 == 5
+    assert len(world.model.requests) - before == MAX_MODEL_CALLS == 4
     assert last_result(world, before + 2)["error"] == code
     assert turn.state == "replied" and turn.reply is not None
     assert turn.reply.held_back == 1 and turn.reply.outcome == "clarify"

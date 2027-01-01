@@ -1989,9 +1989,9 @@ async def _converse(
 
     messages = list(prompt.messages)
     held_back = False  # a false claim is asked about once
-    # Where code writes the summary, one more call, which only answers: a look asked for
-    # in the one before it is not run (`NO_MORE_LOOKS`).
-    calls = MAX_MODEL_CALLS + (looks is not None or sums is not None)
+    # On our own diary one more call, which only answers: a look asked for in the one
+    # before it is not run (`NO_MORE_LOOKS`). Not elsewhere: ADR-047 counts on it.
+    calls = MAX_MODEL_CALLS + (looks is not None)
     for number in range(1, calls + 1):
         last = number == calls
         request = LLMRequest(
