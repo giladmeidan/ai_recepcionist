@@ -175,7 +175,10 @@ pull requests and git hold that. A trap that will still be true next month goes 
 
 Up to four builders may run at the same time (owner, 2027-01-01; two until then), and only when all of these hold:
 
-1. Their briefs list disjoint paths, each against every other, under "Files likely touched".
+1. Their briefs list disjoint paths, each against every other, under "Files likely touched". **They may share three kinds of file** (owner, 2027-01-01): the Hebrew and English texts
+   (`apps/web/messages/`), the generated contracts (`openapi.json` and `src/schema.ts` in `packages/api-contracts`) and documentation (`docs/`,
+   `tasks/BEFORE_PILOT.md`; not `docs/process/`, except `gotchas.md`, and not the product plan). Tasks that change the same code, tests included, or the
+   same rule or decision, still wait for each other. Whichever lands later brings `main` in, regenerates what is generated, and passes all the checks again before it merges.
 2. At most one of them writes a database migration. Migrations are strictly one at a time.
 3. Any API contract that two of them depend on is already merged. Contract first, then web and API in parallel.
 4. Each works in its own git worktree and branch.
@@ -233,7 +236,7 @@ branch switch in one moves every other (2026-11-29: a commit landed on local `ma
 
 A **lane** is one session that owns two to five related tasks and takes each from brief to merged (owner, 2026-12-28; why:
 [dev process v3](../plan/dev-process-v3-plan.md)). Its tasks run one after another, each with its own branch, worktree and pull request.
-Two lanes have disjoint files.
+Two lanes have disjoint files, except the three kinds that "Working in parallel", rule 1, lets them share.
 
 **Before a lane starts, the coordinator asks once** (in the project, each thread asks in its own conversation). It reads the lane's tasks, writes down every question that will come up, with a
 recommendation each, and shows the owner one list, together with the briefs that need the owner's yes. The answers go into the inbox files. A task

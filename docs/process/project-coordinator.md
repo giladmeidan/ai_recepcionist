@@ -18,6 +18,10 @@ why, and the numbers: [the trial](../plan/coordinator-trial.md)). The desktop ap
 **The hooks of `.claude/settings.json` do not run in a project's cloud threads** (Anthropic's documentation; in a plain cloud session they did, T336). There, the rules
 hold because the thread follows them, and only GitHub enforces: no push to `main`, no merge without a green `verify`.
 
+**Tasks may always use the Mac** for approved paid tests, database changes and merging ([standing-answers.md](standing-answers.md), "The owner's Mac"; a merge only when every check
+and quality mark passes). That is the owner's ask for work on their computer, so nobody asks again, task by task or night by night. The coordinator hands the steps to a
+session there, one task at a time; when none can be started (the Mac is asleep), the task waits, and its thread says so.
+
 ## Yes and questions, between machines
 
 - **A yes counts in the conversation the owner typed it in**, and that one does the step itself (`standing-answers.md`). The thread that needs a yes asks for it there.
@@ -48,7 +52,7 @@ EVERY THREAD
 - When something is refused, stops and tells me. It never tries another way around a refusal.
 
 YOU, THE COORDINATOR
-- Run up to four threads that build at the same time, as long as they can coexist without an issue, never two that touch the same files.
+- Run up to four threads that build at the same time, as long as they can coexist without an issue, never two that change the same code. They may share the Hebrew and English texts, generated files and documentation; the one that finishes later brings main in and passes all the checks again before it merges.
 - Tell me which threads wait for me, and for what. I answer in the thread itself or in the project chat. When I type a yes in the project chat and it is clear which request it answers, attach my message to that thread. It counts there as my typed yes. If it is not clear, ask me.
 - Never pass on a yes to something sensitive: deleting data, spending beyond the agreed budgets, a model other than Haiku, a secret or a new account, anything that weakens security or a check, or merging with a quality mark that is not met. When in doubt, it is sensitive. Those I answer in the thread itself.
 - I encourage independent work: what these rules already settle is not a question for me. Everything under ASK ME FIRST still is.
@@ -73,7 +77,7 @@ NEVER
 PAID MODEL RUNS
 - Only with the workflow Evals on GitHub, on main, with Haiku, inside the budget of docs/process/standing-answers.md. Read what was already spent first, and write each run into the task's `spend`.
 
-WHAT NEEDS MY MAC: say what to run in the desktop app, and stop there
+WHAT NEEDS MY MAC: the cloud thread says what to run there, and stops. A session on my Mac does it: tasks may always use my Mac for approved paid tests, database changes and merging, and it merges only when every check and quality mark passes
 - Paid evals of a branch, before a change to a prompt or a tool merges.
 - A task with a migration: stop before step 6 of the skill land.
 - Browser tests that fail on a cloud machine, and anything on my phone or accounts.
