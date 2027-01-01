@@ -229,6 +229,19 @@ _FORBIDDEN = {
 }
 
 
+# Words that look like a promise or a number and are not one. Only what can be told
+# apart by the words beside it; anything doubtful stays, and drops the answer.
+_INNOCENT = _any(
+    _hebrew("משקל"),  # weight
+    r"(?<!\w)[ושהכ]{0,3}מבצע(?:ים)?(?= את ה)",  # the one who performs it
+    # "assuming that the ...", only where a clause begins
+    r"(?:^|(?<=[.,;:!?] ))ו?בהנחה(?= שה(?!יא|וא))",
+    r"(?<!\w)שבעים(?= רצון)",  # satisfied
+    r"\brounds off\b(?! (?:the |your )?(?:bill|total))",
+    r"\btake-off\b",
+)
+
+
 def _in_language(folded: str, language: str) -> bool:
     hebrew = len(re.findall(r"[א-ת]", folded))
     latin = len(re.findall(r"[a-z]", folded))
@@ -250,7 +263,9 @@ def refused_answer(
         return "gift_digit"
     if not 0 < len(normal(reason)) <= REASON_CHARS:
         return "reason_length"
-    folded_gift, folded = loose(gift)[1], loose(reason)[1]
+    folded_gift, folded = (
+        _INNOCENT.sub(" ", loose(text)[1]) for text in (gift, reason)
+    )
     if not _in_language(folded, language):
         return "language"
     # The proposed number, its replay row, and what we sent.
