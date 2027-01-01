@@ -105,8 +105,12 @@ Needed: yes (`schema`). Given on: 2027-01-01, 08:36 UTC, "Yes, build it" on the 
 
 ## Build log — written by `builder`
 
-What was built · decisions and deviations from the brief · commands run and their result lines · not
-done and open questions.
+**Step 1 (2027-01-01): the migration and the queue adapter.** `aibos_enqueue_v3` and `_v4` with the lists, the mutex lock and the grants of design point 7; v1 and v2 unchanged. `JobDefinition` has `lane`, `priority` and `spread_by`; adapter and fake work out the place. One worker still reads every queue, `default` included (tested).
+- Deviations: `spread_by` is the NAME of a UUID payload field, checked at definition time, not a function (a function made every mixed list of definitions a type error). `WORKER_TURNS_PER_BUSINESS` came now, because the adapter needs it; its "lower than `WORKER_CUSTOMER_JOBS`" check is step 2's. `simulation.scenario` keeps the default 20 until the last step (pinned with a note in `test_sample_job.py`).
+- The locks are live from this step, before design point 4: until step 3, a job whose end could not be written keeps its place shut until a restart. Old `default` rows (priority 0) run after all new ones until step 3 moves them.
+- For steps 2 and 3: with `wait=False` and more than one job at once the library stops at the first fetch that finds nothing, also when jobs only wait for a held place. Test those with `wait=True` and a stop.
+- Before the merge window `real` cases accept the older shape (`t379_applied`); `CI` or `REQUIRE_T379=1` makes that a failure.
+- Run: queue, role, login and worker files 482 passed; the queue's callers 493 passed; self-check, job and webhook isolation 925 passed; `apps/workers/tests` with the job, settings, webhook and import files 749 passed; `make lint`, `make typecheck` and `make imports` clean.
 
 ---
 
