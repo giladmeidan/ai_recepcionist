@@ -225,6 +225,18 @@ _FORBIDDEN = {
         r"\b(?:free|complimentary|gratis|on the house|buy one)\b",
         r"\b(?:no|without)(?: any)?(?: extra| additional)? (?:charge|cost|payment)\b",
     ),
+    # The gift is given once, when the number is reached: never at each visit.
+    "every_visit": _any(
+        _hebrew(
+            "כל[ -]ה?"
+            "(?:ביקור|ביקורים|פעם|פעמים|תור|תורים|טיפול|טיפולים|הגעה|פגישה|מפגש)"
+        ),
+        _hebrew("(?:מדי|מידי)[ -](?:ביקור|תור)"),  # "מדי פעם" is now and then
+        r"\b(?:every|each)[ -](?:single )?"
+        r"(?:visit|time|appointment|booking|treatment|session|haircut|cut)\b",
+        r"\bper (?:visit|appointment)\b",
+        r"\ball (?:your |their |the )?(?:visits|appointments)\b",
+    ),
     # A word, a dot and an ending with no space: never a sentence's full stop. A
     # Latin ending, also with Hebrew written onto it, or one of the two Hebrew ones.
     "link": _any(

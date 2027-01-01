@@ -340,3 +340,50 @@ def test_true_numbers_in_digits_and_words(reason: str) -> None:
 )
 def test_one_failure_drops_the_answer(changed: dict[str, object], problem: str) -> None:
     assert judged(**changed) == problem  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("gift", "language"),
+    [
+        ("ביסקוויט קטן לכלב בסוף כל ביקור", "he"),
+        ("קפה בכל ביקור", "he"),
+        ("קפה לכל ביקור", "he"),
+        ("משקה וכל ביקור", "he"),
+        ("מסכה בכל פעם", "he"),
+        ("מסכה כל פעם מחדש", "he"),
+        ("קפה בכל תור", "he"),
+        ("שתייה חמה בכל הביקורים", "he"),
+        ("מסכה עם כל טיפול", "he"),
+        ("ממתק בכל הגעה", "he"),
+        ("ממתק בכל פגישה", "he"),
+        ("קפה מדי ביקור", "he"),
+        ("קפה מידי ביקור", "he"),
+        ("ממתק בכל־ביקור", "he"),
+        ("A treat at every visit", "en"),
+        ("A biscuit on each visit", "en"),
+        ("A hot drink every time", "en"),
+        ("A hand massage with each treatment", "en"),
+        ("A treat at every single visit", "en"),
+        ("A drink per visit", "en"),
+        ("A treat on all your visits", "en"),
+        ("An every-visit treat", "en"),
+        ("A towel after each haircut", "en"),
+    ],
+)
+def test_a_gift_at_every_visit_is_dropped(gift: str, language: str) -> None:
+    reason = ENGLISH if language == "en" else REASON
+    assert judged(gift=gift, reason=reason, language=language) == "every_visit"
+
+
+@pytest.mark.parametrize(
+    ("gift", "language"),
+    [
+        ("מסכה לכל סוגי השיער", "he"),
+        ("ספריי שמתאים לכל שיער", "he"),
+        ("מתנה קטנה מדי פעם", "he"),
+        ("A cream for all skin types", "en"),
+    ],
+)
+def test_all_and_every_of_something_else_pass(gift: str, language: str) -> None:
+    reason = ENGLISH if language == "en" else REASON
+    assert judged(gift=gift, reason=reason, language=language) is None
