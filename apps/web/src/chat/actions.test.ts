@@ -78,6 +78,7 @@ describe("startChatAction", () => {
     [{ status: "unavailable" }, { status: "unavailable" }],
     [{ status: "error" }, { status: "error" }],
     [{ status: "forbidden" }, { status: "forbidden" }],
+    [{ status: "too_many" }, { status: "too_many" }],
     [
       { status: "draft_not_ready", blockers: ["no_services"] },
       { status: "draft_not_ready", blockers: ["no_services"] },

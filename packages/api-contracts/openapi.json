@@ -15880,7 +15880,7 @@
         ]
       },
       "post": {
-        "description": "Start a chat with the receptionist: on the live version, on `version`, or on the\ndraft.",
+        "description": "Start a chat with the receptionist: on the live version, on `version`, or on the\ndraft. Starts on the draft are limited per account (429).",
         "operationId": "start_chat",
         "parameters": [
           {
@@ -15971,6 +15971,16 @@
               }
             },
             "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
           },
           "503": {
             "content": {

@@ -123,6 +123,7 @@ describe("startChat", () => {
 
   it.each([
     [403, "forbidden", { status: "forbidden" }],
+    [429, "rate_limited", { status: "too_many" }],
     [409, "not_published", { status: "not_published" }],
     [404, "not_found", { status: "not_found" }],
     [401, "unauthenticated", { status: "unauthenticated" }],

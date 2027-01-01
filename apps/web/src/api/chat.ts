@@ -86,6 +86,8 @@ export type StartResult =
   | { status: "not_found" }
   // 403: only an owner or administrator tries the draft.
   | { status: "forbidden" }
+  // 429: too many starts on the draft.
+  | { status: "too_many" }
   // 409 `draft_not_ready`: the codes of the `document` gate's items.
   | { status: "draft_not_ready"; blockers: string[] }
   | { status: "unauthenticated" }
@@ -115,6 +117,7 @@ export async function startChat(
   logFailure("POST", route, answer);
   if (answer.status === 403) return { status: "forbidden" };
   if (answer.status === 404) return { status: "not_found" };
+  if (answer.status === 429) return { status: "too_many" };
   if (answer.status === 503) return { status: "unavailable" };
   const code = (answer.body as { error?: { code?: unknown } } | null)?.error?.code;
   if (answer.status === 409 && code === "not_published") return { status: "not_published" };

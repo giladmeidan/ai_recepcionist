@@ -999,6 +999,7 @@
       "not_found": "The version you picked wasn't found. Pick another one.",
       "forbidden": "Only an owner or administrator can try the draft.",
       "draft_not_ready": "A chat on the draft can't start yet:",
+      "too_many": "Too many attempts. Try again in a few minutes.",
       "unavailable": "The service is unavailable right now. Try again in a moment.",
       "error": "We couldn't start a chat. Try again."
     },

@@ -691,7 +691,7 @@ export interface paths {
         /**
          * Start Chat
          * @description Start a chat with the receptionist: on the live version, on `version`, or on the
-         *     draft.
+         *     draft. Starts on the draft are limited per account (429).
          */
         post: operations["start_chat"];
         delete?: never;
@@ -9947,6 +9947,15 @@ export interface operations {
             };
             /** @description The input is not valid. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

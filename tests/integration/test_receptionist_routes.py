@@ -41,6 +41,7 @@ from aibos_api.modules.llm import (
 from aibos_api.modules.llm.runner import CallRunner, StreamSink
 from aibos_api.modules.receptionist import conversations, events
 from aibos_api.modules.receptionist.texts import REPLY_LENGTH_HE
+from aibos_api.modules.snapshots import service as snapshots
 from aibos_api.modules.snapshots.document import canonical_text, content_hash_of
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -1610,7 +1611,8 @@ async def test_only_an_owner_or_an_administrator_uses_a_draft_chat(
     rig.sql(member.format("administrator"))
     draft = await rig.start(draft=True)
     live = await rig.start()
-    assert names(parse((await rig.send(draft)).text)[0])[-1] == "done"
+    answered = uuid.uuid4()
+    assert names(parse((await rig.send(draft, key=answered)).text)[0])[-1] == "done"
     rig.sql(member.format(role))
     before, calls = stored(rig, rig.a), len(rig.model.requests)
 
@@ -1618,7 +1620,8 @@ async def test_only_an_owner_or_an_administrator_uses_a_draft_chat(
     assert (refused.status_code, refused.json()["error"]["code"]) == (403, "forbidden")
     read = await view_of(rig, draft)
     sent = await rig.send(draft)  # the message is not stored
-    for response in (read, sent):
+    resent = await rig.send(draft, key=answered)  # nor is the stored reply given again
+    for response in (read, sent, resent):
         assert (response.status_code, response.json()["error"]["code"]) == (
             404,
             "not_found",
@@ -1672,6 +1675,54 @@ async def test_a_draft_start_that_is_wrong_or_fails_leaves_nothing(
     rig.model.queue.append(ProviderOverloaded("busy"))
     found, _ = parse((await rig.send(conversation)).text)
     assert found[-1][1]["turn"]["failure_code"] == "model_overloaded"
+
+
+async def test_two_draft_starts_at_once_give_two_chats_on_one_draft_row(
+    rig: Rig, throwaway: Target, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two tabs, or two administrators: both read that no row of the draft's hash is
+    there before either has inserted one."""
+    fill(throwaway, rig.a)
+    read = snapshots._row_of_hash
+    both, reads = asyncio.Barrier(2), 0
+
+    async def together(*args: Any) -> Any:
+        nonlocal reads
+        reads += 1
+        mine = reads
+        found = await read(*args)
+        if mine <= 2:
+            await both.wait()
+        return found
+
+    monkeypatch.setattr(snapshots, "_row_of_hash", together)
+    made = await asyncio.wait_for(
+        asyncio.gather(
+            start_as(rig, rig.a, draft=True), start_as(rig, rig.a, draft=True)
+        ),
+        20,
+    )
+    assert [r.status_code for r in made] == [201, 201], [r.text for r in made]
+    assert len({r.json()["conversation_id"] for r in made}) == 2
+    assert reads == 3  # the loser read again, for the winner's row
+    assert stored(rig, rig.a) == ["1", "draft", "2/0"]
+
+
+async def test_one_account_starts_a_limited_number_of_draft_chats(
+    rig: Rig, throwaway: Target
+) -> None:
+    """A draft start keeps a row for good and calls no model, so no spending cap holds
+    it: 30 in 10 minutes. A chat on a version is not counted."""
+    fill(throwaway, rig.a)
+    for _ in range(30):
+        await rig.start(draft=True)
+    before = stored(rig, rig.a)
+    refused = await start_as(rig, rig.a, draft=True)
+    assert refused.status_code == 429, refused.text
+    assert refused.json()["error"]["code"] == "rate_limited"
+    assert 1 <= int(refused.headers["retry-after"]) <= 600
+    assert stored(rig, rig.a) == before
+    assert (await start_as(rig, rig.a)).status_code == 201
 
 
 async def test_draft_chats_spend_the_playground_s_daily_cap(

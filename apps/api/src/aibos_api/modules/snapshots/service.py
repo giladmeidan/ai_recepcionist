@@ -786,7 +786,9 @@ async def store_draft(session: AsyncSession, business_id: uuid.UUID) -> StoredDr
     is not a member of the business. Raises `DraftNotReady` with nothing written when
     the `document` gate is not passed. No lock: a draft takes no number, and two callers
     that store the same hash at once end with one row (the partial unique index; the
-    loser reads the winner's). Writes no audit event: the run that pins it does."""
+    loser reads the winner's). Writes no audit event: a simulation run writes one of
+    its own, and a practice chat writes none (the row's `published_by` and the chat's
+    own row say who)."""
     await require_role(session, business_id, DRAFT_WRITERS)
     draft = await _draft(session, business_id, None)
     blocked = next(

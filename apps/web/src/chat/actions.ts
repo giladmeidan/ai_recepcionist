@@ -14,7 +14,7 @@ import type { TurnView } from "./sse";
 export type StartState =
   | { status: "ok"; chat: Chat }
   | { status: "draft_not_ready"; blockers: string[] }
-  | { status: "not_published" | "not_found" | "forbidden" | "unavailable" | "error" };
+  | { status: "not_published" | "not_found" | "forbidden" | "too_many" | "unavailable" | "error" };
 
 export type ReadState =
   | { status: "ok"; turns: TurnView[]; running: boolean }

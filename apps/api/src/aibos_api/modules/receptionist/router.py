@@ -39,9 +39,9 @@ import logging
 import uuid
 from collections.abc import AsyncIterator, Callable
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -50,13 +50,21 @@ from aibos_api.core.errors import AppError, ErrorCode, ErrorEnvelope
 from aibos_api.core.openapi import (
     AUTH_RESPONSES,
     EVENT_STREAM,
+    RATE_LIMIT_RESPONSES,
     ROLE_RESPONSES,
     event_stream_response,
 )
 from aibos_api.core.settings import Settings
 from aibos_api.core.turns import Slot, TurnRunner
 from aibos_api.modules.identity.businesses import Role, require_role
-from aibos_api.modules.identity.service import UserScope, UserScopeDep, UserSessionDep
+from aibos_api.modules.identity.limits import take_draft_start
+from aibos_api.modules.identity.service import (
+    UserContext,
+    UserScope,
+    UserScopeDep,
+    UserSessionDep,
+    get_current_user,
+)
 from aibos_api.modules.llm import SinkBinder, SpendCap
 from aibos_api.modules.receptionist import events
 from aibos_api.modules.receptionist.conversations import (
@@ -183,6 +191,7 @@ class SendMessageRequest(BaseModel):
     responses={
         **AUTH_RESPONSES,
         **ROLE_RESPONSES,
+        **RATE_LIMIT_RESPONSES,
         **_NOT_FOUND,
         **_NOT_PUBLISHED,
         **_VALIDATION,
@@ -190,12 +199,16 @@ class SendMessageRequest(BaseModel):
 )
 async def start_chat(
     business_id: uuid.UUID,
+    request: Request,
     session: UserSessionDep,
+    user: Annotated[UserContext, Depends(get_current_user)],
     body: StartConversationRequest | None = None,
 ) -> ConversationStart:
     """Start a chat with the receptionist: on the live version, on `version`, or on the
-    draft."""
+    draft. Starts on the draft are limited per account (429)."""
     wanted = body or StartConversationRequest()
+    if wanted.draft:
+        take_draft_start(request, user)
     return await start_conversation(
         session,
         business_id,
