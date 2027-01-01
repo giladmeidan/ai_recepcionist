@@ -19,7 +19,9 @@ vi.mock("../../../../../api/integrations", () => ({ readIntegrations: api.readIn
 vi.mock("../../../../../api/whatsapp", () => ({ readWhatsapp: api.readWhatsapp }));
 vi.mock("../../../../../api/diary", () => ({ readDiaryMode: api.readDiaryMode }));
 vi.mock("../../../../../components/integrations-calendar-card", () => ({
-  CalendarCard: () => null,
+  CalendarCard: ({ switcher }: { switcher?: React.ReactNode }) => switcher ?? null,
+  LaterIcon: () => null,
+  UseBand: ({ use }: { use: string }) => `[${use}]`,
 }));
 vi.mock("../../../../../components/integrations-whatsapp-card", () => ({
   WhatsappCard: () => null,
@@ -61,7 +63,10 @@ describe.each(["he", "en"] as const)("the diary switch in %s", (locale) => {
     async (mode) => {
       api.readDiaryMode.mockResolvedValue({ status: "ok", mode });
       const out = await draw(locale);
-      for (const text of [m.title, m.local, m[mode], m.note]) expect(out).toContain(esc(text));
+      for (const text of [m.title, m.local, m.ownName, m.lead, m.note])
+        expect(out).toContain(esc(text));
+      expect(out).toContain(`data-diary-mode="${mode}"`);
+      expect(out).toContain(mode === "own" ? "[here]" : "[other]");
       expect(out).toContain(esc(mode === "google" ? m.toOwn : m.toGoogle));
       expect(out).toContain(`name="mode" value="${mode === "google" ? "own" : "google"}"`);
       expect(out).toContain(`href="${prefix}/businesses/${ID}/diary/staff"`);
