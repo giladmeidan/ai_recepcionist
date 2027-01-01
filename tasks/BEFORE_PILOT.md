@@ -232,13 +232,17 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
   (1) Meta's terms 4.7 bar "AI Providers" whose AI is the primary function; that a business's own booking assistant is
   allowed is our reading, not Meta's sentence (ADR-031): confirm before real salons. (2) Inbound `channel_messages.body`
-  keeps customer text with no retention rule: decide it with the retention of chats. (3) One worker (`WORKER_CONCURRENCY = 1`)
-  runs every business's WhatsApp turns and document and website readings, and holds for a model call (up to 90 s); a second
-  worker lets two jobs for one contact interleave their sends. (4) A worker on older code takes job kinds it does not know and
+  keeps customer text with no retention rule: decide it with the retention of chats. (3) ~~One worker
+  runs every business's WhatsApp turns and its readings, one job at a time~~ (fixed by T379, ADR-047: turns have a lane of their own,
+  and a contact's turns never run together). (4) A worker on older code takes job kinds it does not know and
   fails them (seen in T315's verification): deploy or restart workers before the API that queues a new kind. (5) ~~No limit per
-  contact on messages~~ (fixed by T320). From T306 (S2), item 3: simulation jobs share the
-  queue with `whatsapp.turn` at priority 0, so N businesses simulating put N scenarios ahead of a customer; an enqueue v3
-  migration that takes a priority, then `simulation.scenario` below the turn.
+  contact on messages~~ (fixed by T320). ~~From T306 (S2), item 3: simulation jobs ahead of a customer's turn~~
+  (fixed by T379: another lane, and last in it).
+
+- **T379** · *once no running process uses them*
+
+  Drop `aibos_enqueue_v1` and `aibos_enqueue_v2`, their pins in the self-check and the move of old jobs out of `default`
+  (`move_old_jobs`): new code writes through v3 and v4 only; the two stay so that an older worker or API can run beside it.
 
 - **T306** `ai` · *before the pilot*
 
@@ -274,8 +278,8 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 - **T323** `ai` `security` · *before the pilot*
 
-  The platform cap's bound on overspend assumes one API process and one worker (gates in different processes do not
-  see each other's in-flight calls) and lets a started turn finish (rounds × turns in flight; ADR-039). At a cap the
+  The platform cap's bound on overspend assumes one API process and one worker process per lane (T379, ADR-047; gates in
+  different processes do not see each other's in-flight calls, so a second process of a lane or of the API adds one more) and lets a started turn finish (rounds × turns in flight; ADR-039). At a cap the
   preferences screen says what it says on a provider outage (M3); `receptionist/spend.py`, `channels` and `simulation`
   sum `llm_calls` directly, not through `llm` (R5). Limits that are still code constants, against the owner's rule:
   `sources/limits.py` (`DAILY_UPLOAD_CAP`, the file limits), the SDK's retries, the turn slots. Caps per business or set

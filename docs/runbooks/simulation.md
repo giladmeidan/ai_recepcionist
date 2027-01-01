@@ -19,7 +19,7 @@ ADR-036 has the reasons; the Build log of `tasks/T306-simulation.md` has what ea
 - **Pass or fail is code**: every turn replied, no claimed action without its row, no amount the draft does not hold, and
   the per-kind checks (the right entry cited, the handoff made, no booking on the busy day, one booking at the chosen time
   after the customer's yes ...). No model judges another model.
-- **A run is a chain of jobs**, one scenario each, so a customer's WhatsApp turn waits behind at most one scenario. It
+- **A run is a chain of jobs**, one scenario each, and it runs in the background lane, last in the order (ADR-047): no customer's WhatsApp turn waits behind it. It
   takes a few minutes. A failure (a model error, the cap) is a failed result with its reason; a run whose worker died is
   shown as stalled after 30 minutes.
 
