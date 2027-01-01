@@ -76,6 +76,19 @@ export async function readInbox(
   return result.status === "ok" ? { status: "ok", page: result.value } : result;
 }
 
+// How many customers wait for a person (T380): the number the list's `totals.waiting` says, without the list. Any member.
+export async function countWaitingChats(
+  accessToken: string,
+  businessId: string,
+  options: Options = {},
+): Promise<{ status: "ok"; waiting: number } | ReadFailure> {
+  if (!UUID_PATTERN.test(businessId)) return { status: "error" };
+  const result = await read(`${base(businessId)}/waiting/count`, accessToken, options, (body) =>
+    isRecord(body) && Number.isInteger(body.waiting) ? { waiting: body.waiting as number } : null,
+  );
+  return result.status === "ok" ? { status: "ok", waiting: result.value.waiting } : result;
+}
+
 // One chat as the owner reads it. Any member.
 export async function readChat(
   accessToken: string,

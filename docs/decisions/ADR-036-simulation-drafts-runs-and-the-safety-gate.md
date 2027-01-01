@@ -11,6 +11,31 @@ T043, 18 December 2026 (ADR-044), the "T043 residual (Q4, accepted again)" of th
 
 T368, 1 January 2027, approved by the owner: decision 1's "drafts never appear in ... the playground" no longer holds. "שיחת ניסיון" may pin a stored draft, for an owner or administrator only: `receptionist.start_conversation(draft=True)` stores it with `store_draft` (a draft equal to a numbered version reuses that row), and every read of a chat's snapshot goes through one door, `chat_snapshot`, which gives a version-less row only to a playground chat read by one of `DRAFT_WRITERS`, or to the job's simulation chat. The role rule is code, not RLS (any member can select a snapshot row, as before). The rest of decision 1 stands: a draft is never live, numbered, listed by `list_snapshots` or in the history. The rows are kept (BEFORE_PILOT).
 
+T369, 1 January 2027 (the owner chose option B, T369-1): **a small change may be published after a short run.** It amends decisions 3 and 7 for
+such a draft only; a full run, its mark and every other gate are as they were.
+- *The base* is the newest published version whose latest finished full run, on the receptionist's current prompt version, met the mark with no
+  failed safety check, and there is none while the business's newest full run, on any draft, did not pass: a small edit never makes a failed full run
+  forgotten. The draft is compared with the base, never with the live version, so small changes cannot pile up untested.
+- *Small* is code (`simulation/small.py`) that fails closed: at most 3 entries differ, each the price or length of an existing service or the
+  hours of one weekday or date, and nothing else in the two documents differs. Hours count only while booking is on.
+- *A short run* plays the price question of each changed service, a booking and a refused time on each changed day, a booking of each service
+  whose length changed, always the three booking scenarios when booking is on, and a person asked for. It is named by its generator version, `scenarios-v2-short-v<base version>`: no new column.
+- *The gate* computes the base, the smallness and the scenarios again at publish time and counts a short run only when they still match.
+  **Every** scenario must pass (`simulation_short_failed` names the one that did not). The newest finished full run on the draft, when there is one,
+  decides over any short run, so a short pass never hides a failed full one.
+- *Accepted limits:* an old price or hour that also stands in an FAQ or a policy, the other services, complaints, unknown questions and English
+  are not tried again. Rejected: a lower mark for every draft (a weaker check for all), and no run at all for a price (nothing would show a wrong answer).
+
+T385, 1 January 2027: **a short run tries a booking that can rightly be made.** The first real try changed a day's closing time; the run asked for an
+hour in which nobody on the team works, she refused rightly, and the run failed. No check, mark or condition changed; what is asked did.
+- A business on our own diary: the start and the service are chosen by the diary's hours and time off (`integrations/team_hours.py`, a port the diary
+  implements, as `simulation` may not import it; appointments are not read). A changed day is tried at a new start; if nobody works at any, there is no short run (`nobody_works_then`) and no old start is tried instead.
+- The diary may change after the run started, so the chosen bookings are frozen in the run's name after the base (`short.py`); one the draft does not offer makes no scenarios, so the gate counts nothing.
+- A business on Google has its team in free text, which code does not read: the run goes by the opening hours as before and the card says what that
+  means (`team_note`). On our diary too she answers by the team's notes, never the diary: where they disagree she refuses, the run fails and the card had
+  said so; `booked_once` is not loosened. The full run is as it was, with the same limit (BEFORE_PILOT, T343).
+- A full run that is still going with a failure stops a short run as before, with a reason of its own (`full_run_going`).
+
 ## Context
 
 "סימולציה" runs scenarios, made by code from the owner's draft, through the real receptionist and says pass or fail with a reason.

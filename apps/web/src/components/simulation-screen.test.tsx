@@ -258,6 +258,20 @@ describe.each(LOCALES)("the simulation screen in %s", (locale) => {
     expect(out).toContain(esc(t.checks.safetyNote));
   });
 
+  it("a Hebrew-only salon's English chat is not said to be a Hebrew one (T385)", () => {
+    const checks = [
+      {
+        code: "reply_script",
+        passed: false,
+        safety: false,
+        params: { expected: "hebrew", hebrew_letters: 0 },
+      },
+    ];
+    const out = draw(locale, finishedWithFailure({ scenario: scenario({ checks }) }));
+    expect(out).toContain(esc(m(locale).Simulation.reason.reply_script_hebrew));
+    expect(out).not.toContain(esc(m(locale).Simulation.reason.reply_script_latin));
+  });
+
   it("words every check's reason from its code and params, and never shows a code it does not know", () => {
     const failed = (code: string, params: Record<string, unknown> = {}) => ({
       code,
@@ -488,6 +502,10 @@ describe.each(LOCALES)("the simulation screen in %s", (locale) => {
       ]),
     });
     expect(draw(locale, going, { status: "started" })).toContain(esc(t.started));
+    // One line on the screen, not two (T385): the other stays for the button it describes.
+    const line = (html: string) => /<p id="simulation-going" class="([^"]*)"/.exec(html)?.[1];
+    expect(line(draw(locale, going, { status: "started" }))).toBe("sr-only");
+    expect(line(draw(locale, going))).not.toContain("sr-only");
     expect(draw(locale, finishedWithFailure(), { status: "started" })).not.toContain(
       esc(t.started),
     );
@@ -500,5 +518,157 @@ describe("the simulation screen's direction and names", () => {
     expect(out).not.toMatch(/\b(?:ml|mr|pl|pr|left|right)-/);
     expect(out).toContain(`aria-label="${esc(catalogues.he.Simulation.list.label)}"`);
     expect(out).toContain(`aria-label="${esc(catalogues.he.Simulation.checks.label)}"`);
+  });
+});
+
+describe.each(["he", "en"] as const)("the short test of a small change in %s (T369)", (locale) => {
+  const m = catalogues[locale].Simulation;
+  const offer = (over: Record<string, unknown> = {}) => ({
+    why_not: null,
+    base_version: 4,
+    scenarios: [
+      INFOS[0],
+      info("booking_free.sunday", "booking_free", "תספורת אישה", 1),
+      info("out_of_policy.sunday", "out_of_policy", "outside_hours", 2),
+      info(`booking_free.${SERVICE_ID}`, "booking_free", "צבע", 3),
+      info("out_of_policy.2027-02-14", "out_of_policy", "closed_day", 4),
+    ],
+    ...over,
+  });
+  const cardOf = (out: string) =>
+    /<section aria-labelledby="short-test".*?<\/section>/s.exec(out)?.[0];
+
+  it("says what it tests, what it does not, and has the one primary button", () => {
+    const out = draw(
+      locale,
+      props({ overview: overview({ short: offer(), latest: run({ matches_draft: false }) }) }),
+    );
+    const card = cardOf(out)!;
+    for (const text of [m.short.title, m.short.tested, m.short.notTested, m.short.notTestedText]) {
+      expect(card).toContain(esc(text));
+    }
+    expect(card).toContain("4");
+    // "What will be tested" names the day or the service, not the same words twice (review U3).
+    const day = (key: string) =>
+      esc(key.replace("{subject}", locale === "he" ? "יום ראשון" : "Sunday"));
+    expect(card).toContain(day(m.scenario.booking_free_about));
+    expect(card).toContain(day(m.scenario.out_of_policy_about));
+    expect(card).toContain(esc(m.scenario.booking_free_about.replace("{subject}", "צבע")));
+    expect(card).toMatch(locale === "he" ? /14 בפברואר/ : /February 14/);
+    expect(card).toContain('name="scope" value="short"');
+    expect(card).toContain(esc(m.short.run));
+    // The full test stays there.
+    expect(out).toContain(esc(m.run));
+  });
+
+  it("a viewer sees it with no button, and a refused start says why in words", () => {
+    const viewer = draw(locale, props({ overview: overview({ short: offer(), can_run: false }) }));
+    expect(cardOf(viewer)).not.toContain("<button");
+    const refused = draw(locale, props({ overview: overview({ short: offer() }) }), {
+      status: "refused",
+      code: "simulation_not_ready",
+      blockers: ["too_many_changes"],
+    });
+    expect(cardOf(refused)).toContain(esc(m.short.why.too_many_changes));
+  });
+
+  it.each([
+    "too_many_changes",
+    "other_detail_changed",
+    "hours_without_booking",
+    "no_full_pass",
+    "change_cannot_be_tried",
+    "last_full_run_failed",
+    "closed_now",
+    "full_run_going",
+    "nobody_works_then",
+  ] as const)("says why only the full test will do: %s", (why) => {
+    const out = draw(
+      locale,
+      finishedWithFailure({
+        overview: overview({ short: offer({ why_not: why, scenarios: [] }), latest: run() }),
+      }),
+    );
+    const card = cardOf(out)!;
+    expect(card).toContain(esc(m.short.why[why]));
+    expect(card).not.toContain("<button");
+    expect(card).not.toContain(why);
+  });
+
+  it("says when nobody typed who works at the new hours, and only then (T385)", () => {
+    const withTeam = (team_note: string | null) =>
+      cardOf(draw(locale, props({ overview: overview({ short: offer({ team_note }) }) })))!;
+    expect(withTeam("opening_hours")).toContain(esc(m.short.teamNote.opening_hours));
+    expect(withTeam("diary")).toContain(esc(m.short.teamNote.diary));
+    expect(withTeam("diary")).toContain(esc(m.short.run));
+    expect(withTeam(null)).not.toContain("data-team-note");
+  });
+
+  it("leads to the team's screen when nobody works then", () => {
+    const why = (why_not: string) =>
+      cardOf(
+        draw(locale, finishedWithFailure({ overview: overview({ short: offer({ why_not }) }) })),
+      )!;
+    expect(why("nobody_works_then")).toContain("/diary/staff");
+    expect(why("too_many_changes")).not.toContain("/diary/staff");
+  });
+
+  it("says nothing where there is nothing to say, and never a raw code", () => {
+    const none = (why_not: string) =>
+      cardOf(draw(locale, props({ overview: overview({ short: offer({ why_not }) }) })));
+    expect(none("nothing_changed")).toBeUndefined();
+    expect(none("no_full_pass")).toBeUndefined(); // nothing was ever run
+    expect(none("full_run_on_this_draft")).toBeUndefined(); // its own results say it (review U2)
+    const unknown = none("something_new")!;
+    expect(unknown).toContain(esc(m.short.why.unknown));
+    expect(unknown).not.toContain("something_new");
+  });
+
+  const SHORT = { scope: "short", generator_version: "scenarios-v2-short-v4" };
+  const afterShort = (over: Record<string, unknown> = {}, last = SHORT) =>
+    finishedWithFailure({
+      overview: overview({ short: offer(over), latest: run(last), latest_on_draft: run(last) }),
+      run: detail(last, ["passed", "failed", "passed"]),
+    });
+
+  it("the results of a short run say so, with its own mark and its own run again", () => {
+    const out = draw(locale, afterShort());
+    expect(out).toContain(esc(m.short.wasTitle));
+    expect(out).not.toContain("data-team-note");
+    expect(draw(locale, afterShort({ team_note: "diary" }))).toContain(esc(m.short.teamNote.after));
+    expect(out).toContain(esc(m.short.wasNotTested));
+    expect(out).toContain(esc(m.short.notTestedText));
+    expect(out).toMatch(new RegExp(`${esc(m.counters.mark)}</dt><dd[^>]*><bdi>100%`));
+    // Once: the offer does not stand above its own results (review U1).
+    expect(cardOf(out)).toBeUndefined();
+    // "Run again" sends a short run, not a full one (review Q5).
+    const again = out.split("<form").find((part) => part.includes(esc(m.short.rerun)))!;
+    expect(again).toContain('name="scope" value="short"');
+    expect(out).not.toContain(esc(m.rerun));
+  });
+
+  it("offers it again when the run stopped, or was counted from an older version", () => {
+    const old = { ...SHORT, generator_version: "scenarios-v2-short-v3" };
+    expect(cardOf(draw(locale, afterShort({}, old)))).toBeDefined();
+    const stopped = afterShort();
+    stopped.overview.latest_on_draft!.state = "stalled";
+    expect(cardOf(draw(locale, stopped))).toBeDefined();
+  });
+
+  it("running it again refused: why in words, not that the draft is not ready (review C5)", () => {
+    const out = draw(locale, afterShort(), {
+      status: "refused",
+      code: "simulation_not_ready",
+      blockers: ["closed_now"],
+    });
+    expect(out).toContain(esc(m.short.why.closed_now));
+    expect(out).not.toContain(esc(m.refusal.simulation_not_ready));
+  });
+
+  it("a result links to the detail it is about", () => {
+    const out = draw(locale, finishedWithFailure());
+    const prefix = locale === "he" ? "" : "/en";
+    expect(out).toContain(`href="${prefix}/businesses/${ID}/details/services/${SERVICE_ID}"`);
+    expect(out).toContain(esc(m.about.service));
   });
 });

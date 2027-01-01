@@ -726,6 +726,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/conversations/waiting/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count Waiting Conversations
+         * @description How many customers wait for a person: the list's `totals.waiting`, and nothing
+         *     else. Any member.
+         */
+        get: operations["count_waiting_conversations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/businesses/{business_id}/conversations/{conversation_id}": {
         parameters: {
             query?: never;
@@ -1887,9 +1908,9 @@ export interface paths {
         /**
          * Get Simulation
          * @description What the simulation screen opens with: the draft's hash and whether it can be
-         *     played, the scenarios it would be played with, the latest run on this draft and the
-         *     latest run at all, and what the day's simulations have cost against the cap. Any
-         *     member.
+         *     played, the scenarios it would be played with, whether a short test will do (T369),
+         *     the latest run on this draft and the latest run at all, and what the day's
+         *     simulations have cost against the cap. Any member.
          */
         get: operations["get_simulation"];
         put?: never;
@@ -5385,6 +5406,11 @@ export interface components {
             safety_failed: number;
             /** Scenario Count */
             scenario_count: number;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "full" | "short";
             /** Started By You */
             started_by_you: boolean;
             /**
@@ -5561,6 +5587,24 @@ export interface components {
             weekday: number;
         };
         /**
+         * ShortTest
+         * @description The short test of this draft (T369): `why_not` says why only the full test will
+         *     do (None: a short one may start), `base_version` is the version the change is
+         *     counted from, and `scenarios` are what a short test would play. `team_note`: a
+         *     changed day is tried while the team has notes, which she reads and code does not, so
+         *     she may rightly refuse (T385). `opening_hours`: the time is by these alone;
+         *     `diary`: it is by the diary, which the notes may contradict.
+         */
+        ShortTest: {
+            /** Base Version */
+            base_version: number | null;
+            /** Scenarios */
+            scenarios: components["schemas"]["ScenarioInfo"][];
+            /** Team Note */
+            team_note: ("opening_hours" | "diary") | null;
+            why_not: components["schemas"]["Why"] | null;
+        };
+        /**
          * Similar
          * @description What a suggestion's name is near (T209): an entry of the Brain or another waiting
          *     suggestion, by its id and its name. Only a service or an employee has any.
@@ -5592,6 +5636,7 @@ export interface components {
             mark: number;
             /** Scenarios */
             scenarios: components["schemas"]["ScenarioInfo"][];
+            short: components["schemas"]["ShortTest"] | null;
             /** Spent Today Usd */
             spent_today_usd: number;
         };
@@ -5881,13 +5926,22 @@ export interface components {
             /** Version */
             version?: number | null;
         };
-        /** StartRun */
+        /**
+         * StartRun
+         * @description `scope` short is the short test of a small change (T369).
+         */
         StartRun: {
             /**
              * Mode
              * @enum {string}
              */
             mode: "text" | "whatsapp";
+            /**
+             * Scope
+             * @default full
+             * @enum {string}
+             */
+            scope: "full" | "short";
         };
         /** StartedUpload */
         StartedUpload: {
@@ -6220,6 +6274,14 @@ export interface components {
             unit: string;
             /** Used */
             used: number;
+        };
+        /**
+         * WaitingChats
+         * @description How many customers wait for a person: `totals.waiting` of the list.
+         */
+        WaitingChats: {
+            /** Waiting */
+            waiting: number;
         };
         /** WaitingCount */
         WaitingCount: {
@@ -6746,6 +6808,13 @@ export interface components {
             simulator: boolean;
             whatsapp: components["schemas"]["WhatsappNumberCard"] | null;
         };
+        /**
+         * Why
+         * @description Why a draft cannot have a short test. Codes, never Brain text; the first four are
+         *     `small.NotSmall`'s.
+         * @enum {string}
+         */
+        Why: "nothing_changed" | "too_many_changes" | "other_detail_changed" | "hours_without_booking" | "no_full_pass" | "change_cannot_be_tried" | "full_run_on_this_draft" | "last_full_run_failed" | "closed_now" | "full_run_going" | "nobody_works_then";
     };
     responses: never;
     parameters: never;
@@ -9923,7 +9992,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            /** @description auth_unavailable or database_unavailable; unavailable: this user is reading too many lists at the same moment. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -10063,6 +10132,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InboxPage"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description auth_unavailable or database_unavailable; unavailable: this user is reading too many lists at the same moment. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    count_waiting_conversations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitingChats"];
                 };
             };
             /** @description No valid access token. */
@@ -15353,7 +15489,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description simulation_running: a run of this business has not finished; or simulation_not_ready: the draft cannot be played (one detail per reason of the `document` gate). */
+            /** @description simulation_running: a run of this business has not finished; or simulation_not_ready: the draft cannot be played (one detail per reason of the `document` gate), or a short test was asked for where only the full one will do (one detail at `short`, its type the reason). */
             409: {
                 headers: {
                     [name: string]: unknown;

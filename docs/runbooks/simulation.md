@@ -38,6 +38,29 @@ ADR-036 has the reasons; the Build log of `tasks/T306-simulation.md` has what ea
    a booking on the busy day). Missing, stale (the draft changed), still running, below the mark and a failed safety
    check each show their own line with a link back here. Restoring an old version is never gated.
 
+## The short test of a small change (T369)
+
+After one full run that passed and a publish, change a price, a service's length or one day's hours. "פרסום" and "סימולציה" then offer
+"הרצת בדיקה קצרה": only what changed, a person asked for and, when booking is on, the booking scenarios (at most 10 scenarios, as text). All of them must pass.
+
+- **At most 3 such changes** since the last version that passed the full test, also over several publishes. The fourth, or any other kind
+  of change (a name, a policy, a question, a note on a day, a service added or removed), needs the full run, and the screen says why.
+- **Also the full run:** her instructions changed since that version was tested; hours changed while booking is off; the changed date is past the
+  days she can book ahead; a full run on this same draft already ended (its result decides); or the newest full run, on any draft, did not pass.
+- **Not now:** with "only a message outside opening hours", a short test starts only while the business is open: closed, she rightly refuses every booking.
+- **Who works when (T385).** A business on our own diary: the booking is tried at a time, and with a service, that someone on the team works. A
+  changed day is tried at its new hours; if nobody works then, there is no short test and the screen says so: change the team's hours or run the full test.
+  A business on Google has its team only in words: the card says that she may rightly refuse, and that the full test is then the way.
+  She answers by the notes about the team, also on our diary: when they say otherwise she refuses, and the card says so. Only one new time of a day is
+  tried: with new hours at both ends and someone working at one of them, that one.
+- **After a short test that failed,** "פרסום" says both ways on: fix and run it again, or run the full test, whose result decides.
+- **Going back to a version of the code from before T369:** that code counts a short run as a full one. After such a revert, run the full test before publishing.
+- **Not tried again:** the other services, policies, complaints, unknown questions and English. An old price that is also written in a
+  question or a policy is not found by the short test.
+- Under a scenario's title a link opens the detail it is about, in short and full runs.
+
+To see it fail without a model: `make e2e E2E_ARGS='--trace off short-test.spec.ts'`. How long a short test takes on the real model is not measured yet.
+
 ## The local skip
 
 `make demo-salon`, `make demo` and `make demo-versions`, and the throwaway salon of `make eval`, publish without a run:

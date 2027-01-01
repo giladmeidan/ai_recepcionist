@@ -409,7 +409,7 @@ it is not the owner's concern here; "סימולציה" and "שיחת ניסיו�
   back, by the link or the browser's Back, puts the list where it was with the focus on that customer's row. No sideways
   scroll at 375 px.
 - **Who waits (T360):** how many, on "שיחות" in the sidebar (on a phone also on the closed "תפריט" button) and before the tab's title, for owner and
-  administrator, asked every 30 seconds. The open inbox draws itself every 15 seconds while seen and leaves what is typed,
+  administrator, asked every 30 seconds while the tab is seen, and at once when it is seen again (T380). The open inbox draws itself every 15 seconds while seen and leaves what is typed,
   the focus, a dialog and the reading place alone (unsent text is each chat's own, held in the page only); if it cannot, the last draw stays with one line that it is not current.
 - **פרטי שיחה (T325):** read only from the chat the API returns and the customer's list row: the status first (when paused,
   "נדרשת התערבות" on the amber soft fill, or "עניתם" on a plain box once the team answered, the latest handoff's reason and summary; then "הפעולה הבאה" in words for the

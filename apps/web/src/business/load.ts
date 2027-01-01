@@ -23,7 +23,7 @@ import {
   readBillingStatements,
   readCardSetupState,
 } from "../api/billing";
-import { readInbox } from "../api/conversations";
+import { countWaitingChats, readInbox } from "../api/conversations";
 import { readIntegrations } from "../api/integrations";
 import { readWhatsapp } from "../api/whatsapp";
 import { countWaiting, readProposals, type Proposals } from "../api/proposals";
@@ -189,8 +189,7 @@ export const loadWaitingCount = cache((locale: AppLocale, id: string) =>
   }),
 );
 
-// The customers who wait for a person, newest first. Null is "not known". The sidebar's badge and "סקירה"'s card
-// (T366) take it from the same answer, so one draw never says two numbers.
+// The customers who wait for a person, newest first, for "סקירה"'s card (T366). Null is "not known".
 export const loadWaitingInbox = cache((locale: AppLocale, id: string) =>
   optional(locale, id, async ({ accessToken }) => {
     const query = { filter: "paused", cursor: null } as const;
@@ -199,10 +198,12 @@ export const loadWaitingInbox = cache((locale: AppLocale, id: string) =>
   }),
 );
 
-// How many wait, for the sidebar's badge as it is first drawn (T360).
-export const loadWaitingChats = cache(
-  async (locale: AppLocale, id: string) =>
-    (await loadWaitingInbox(locale, id))?.totals.waiting ?? null,
+// How many wait, for the sidebar's badge as it is first drawn (T360): the number alone (T380), as every page asks for it.
+export const loadWaitingChats = cache((locale: AppLocale, id: string) =>
+  optional(locale, id, async ({ accessToken }) => {
+    const result = await countWaitingChats(accessToken, id, { timeoutMs: COUNT_TIMEOUT_MS });
+    return result.status === "ok" ? result.waiting : null;
+  }),
 );
 
 // Google or our diary, for the sidebar and the switch. Null is "could not be read": the sidebar then has no entry for
@@ -261,12 +262,12 @@ export const loadBannerView = cache((locale: AppLocale, id: string) =>
   }),
 );
 
-// The latest simulation on the draft, which "פרסום" follows while its condition says one is running (T363). Null is
-// none, or could not be read: the page is then as it was read, until a reload.
-export const loadRunOnDraft = cache((locale: AppLocale, id: string) =>
+// The simulations of the draft, for "פרסום": the latest one, which it follows while its condition says one is running
+// (T363), and whether a short test will do (T369). Null: could not be read, and the page is as it was read, until a reload.
+export const loadSimulationOverview = cache((locale: AppLocale, id: string) =>
   optional(locale, id, async ({ accessToken }) => {
     const result = await readOverview(accessToken, id);
-    return result.status === "ok" ? (result.overview.latest_on_draft?.id ?? null) : null;
+    return result.status === "ok" ? result.overview : null;
   }),
 );
 

@@ -2,12 +2,15 @@ import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { Card, PageHeader } from "@aibos/ui";
 import type { PublishView } from "../api/snapshots";
 import type { BusinessView } from "../api/businesses";
+import type { SimulationOverview } from "../api/simulation";
 import { canPublish } from "../business/labels";
 import { nothingWaits } from "../business/publish-state";
+import { shortToShow } from "../simulation/short";
 import { getPathname } from "../i18n/navigation";
 import { PublishChanges } from "./publish-changes";
 import { PublishGates, ReconnectAlerts } from "./publish-gates";
 import { PublishPanel } from "./publish-panel";
+import { ShortTestCard } from "./short-test";
 import { SimulationWatch } from "./simulation-watch";
 import { StatusPill } from "./status-pill";
 import { VersionHistory } from "./version-history";
@@ -23,11 +26,14 @@ export function PublishScreen({
   view,
   running,
   runId,
+  simulation,
 }: {
   business: BusinessView;
   view: PublishView;
   running: boolean;
   runId: string | null;
+  // Read while the simulation's condition is not met (T369); null: it is met, or it could not be read.
+  simulation: SimulationOverview | null;
 }) {
   const t = useTranslations("Publish");
   const format = useFormatter();
@@ -36,6 +42,15 @@ export function PublishScreen({
   const live = view.live ?? null;
   const ready = view.gates.every((gate) => gate.passed);
   const nothing = nothingWaits(view);
+  // The short test, or why only the full one will do. Before the first publish there is no change to speak of.
+  const short = nothing || live === null || simulation === null ? null : shortToShow(simulation);
+  const last = simulation?.latest_on_draft ?? null;
+  // A second short test is one of the two ways on only while the draft may have one.
+  const shortFailed =
+    simulation?.short?.why_not == null &&
+    last?.scope === "short" &&
+    last.state === "finished" &&
+    last.passed < last.scenario_count;
   return (
     <main className="flex flex-col gap-6">
       <PageHeader title={t("title")} description={t("lead")} />
@@ -76,7 +91,17 @@ export function PublishScreen({
       {/* Each part keeps its place when it is left out, so the history and the panel keep their state. */}
       {nothing && <ReconnectAlerts gates={view.gates} businessId={business.id} />}
       <SimulationWatch businessId={business.id} running={running} runId={runId} quiet={nothing} />
-      {!nothing && <PublishGates gates={view.gates} businessId={business.id} />}
+      {!nothing && (
+        <PublishGates gates={view.gates} businessId={business.id} shortFailed={shortFailed} />
+      )}
+      {short !== null && simulation !== null && (
+        <ShortTestCard
+          businessId={business.id}
+          short={short}
+          canRun={simulation.can_run}
+          going={running}
+        />
+      )}
       {!nothing && (
         <PublishChanges changes={view.changes ?? null} liveVersion={live?.version ?? null} />
       )}

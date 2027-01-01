@@ -60,6 +60,7 @@ from aibos_api.modules.channels.whatsapp_connect import (
 from aibos_api.modules.diary.calendar_adapter import OwnDiaries
 from aibos_api.modules.diary.router import router as diary_router
 from aibos_api.modules.diary.router import shared_router as diary_shared_router
+from aibos_api.modules.diary.team_hours import DiaryTeamHours
 from aibos_api.modules.identity.router import router as identity_router
 from aibos_api.modules.identity.service import create_token_verifier
 from aibos_api.modules.integrations.calendar_port import CalendarPort
@@ -292,6 +293,8 @@ def create_app(
             )
         )
     )
+    # Who of the team works when, for the short test of a small change (T385).
+    app.state.team_hours = DiaryTeamHours()
     # Fetches nothing until the first token, so the app starts while Auth is down.
     app.state.token_verifier = create_token_verifier(settings)
     # Inside the request-context middleware, so a 413 carries the request ID; before

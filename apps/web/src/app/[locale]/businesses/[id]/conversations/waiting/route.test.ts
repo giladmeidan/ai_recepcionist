@@ -14,15 +14,10 @@ const ID = "11111111-1111-4111-8111-111111111111";
 const api = vi.fn();
 const ask = (id = ID, locale = "he") =>
   GET(new Request("http://web/waiting"), { params: Promise.resolve({ locale, id }) });
-const page = {
-  rows: [],
-  next_cursor: null,
-  totals: { contacts: 9, waiting: 3, unanswered: 1, blocked: 0 },
-};
 
 beforeEach(() => {
   session.read.mockResolvedValue({ accessToken: "token-of-the-user", claims: {} });
-  api.mockResolvedValue(Response.json(page));
+  api.mockResolvedValue(Response.json({ waiting: 3, secret: "x" }));
   vi.stubGlobal("fetch", api);
   vi.stubEnv("API_BASE_URL", "http://api");
   vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -42,10 +37,10 @@ async function answered(response: Response, status: number) {
 }
 
 describe("GET conversations/waiting", () => {
-  it("answers only how many wait, read with the filter paused and the user's own token", async () => {
+  it("answers only how many wait, read by the API's own count with the user's own token", async () => {
     expect(await answered(await ask(), 200)).toEqual({ waiting: 3 });
     const [url, init] = api.mock.calls[0]!;
-    expect(url).toBe(`http://api/v1/businesses/${ID}/conversations?filter=paused`);
+    expect(url).toBe(`http://api/v1/businesses/${ID}/conversations/waiting/count`);
     expect(init.headers.authorization).toBe("Bearer token-of-the-user");
   });
 
