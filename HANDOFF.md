@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. In flight, live: `make flow`. Waiting for the owner: `make inbox`. Open and done
-tasks: `make board`. Traps: `docs/process/gotchas.md`. Last updated: 2027-01-01, 19:25 UTC (T353, T378, T379, T381, T387 and T388 merged).
+tasks: `make board`. Traps: `docs/process/gotchas.md`. Last updated: 2027-01-01, 19:45 UTC (T353, T378, T379, T381, T387, T388 and T389 merged).
 
 ## Where we are
 
@@ -42,7 +42,7 @@ T367 (find a customer by name or number), T370 (the setup after publishing), T36
 ## Next
 
 1. **In flight** (`make flow` is the truth): T383 (#249, two copies of the server with the same limits; its migration goes on the Mac next);
-   T373 (#250, the small gift); T386 (the receptionist's language and unfinished Google bookings); T389 (#251, a dialog opened again). T384 (keeping data) is approved with **deletion off**; turning it on is always the owner's own yes. T354 (switching on and off, copy to Google), T355 (the price): **not approved**; T356 waits for the pilot.
+   T373 (#250, the small gift); T386 (the receptionist's language and unfinished Google bookings). T384 (keeping data) is approved with **deletion off**; turning it on is always the owner's own yes. T354 (switching on and off, copy to Google), T355 (the price): **not approved**; T356 waits for the pilot.
 2. `plan-phase` 4 (Pilot). Every row there is paid or needs an owner account: plan first, build nothing without the owner's yes.
    Before the first real salon: the phone run and T331's cleanup against the real Google (`tasks/BEFORE_PILOT.md`, T313), T322 (WhatsApp cost),
    then T232 (a salon's own number, 360dialog: the owner's yes).

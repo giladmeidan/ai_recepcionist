@@ -148,6 +148,7 @@ In the order they merged. Read as above: GitHub for the merge times and CI, the 
 | T388 | #247 | 14:22 (the go-ahead) | 16:37 | 2 h 15 min, held at the end for #228 |
 | T378 | #242 | 08:43 (the yes to its third scope) | 17:30, from the Mac | 8 h 47 min; a migration |
 | T381 | #248 | 09:38 (the yes) | 19:23, from the Mac | 9 h 45 min, waiting for T353, T379 and T380 first; two migrations |
+| T389 | #251 | 18:42 (the pull request) | 19:43 | 1 h 1 min, held for #248 |
 
 - **Screens and reads went through alone:** seven of the first ten merged themselves within a minute of green CI, and five of those needed the owner for nothing
   but the one yes to the whole list of tasks (T360 to T371).
