@@ -145,7 +145,8 @@ class S3Storage:
     ) -> SignedUpload:
         expires_at = self._clock() + timedelta(seconds=UPLOAD_SECONDS)
         # Arithmetic only, no request. The headers of `upload_headers` and the length
-        # are signed: a request without exactly them is refused.
+        # are signed: a server refuses a plainly sent request that differs in them.
+        # The length is no sure limit on every server (`core/storage.py`).
         url = self._client.generate_presigned_url(
             "put_object",
             Params={

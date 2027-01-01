@@ -2,10 +2,14 @@
 
 **`StoragePort` (T378, ADR-049)** is private file storage of any server that speaks the
 S3 protocol. The browser sends a document to it with an address the port signs for one
-path, type and exact size, valid `UPLOAD_SECONDS`; the worker asks for its size, reads
-it in pieces and deletes it. No method makes an address for reading. The adapter is
+path, type and size, valid `UPLOAD_SECONDS`; the worker asks for its size, reads it in
+pieces and deletes it. No method makes an address for reading. The adapter is
 `core/storage_s3.py`; `FakeStorage` is the fake, its browser side
 `FakeStorage.request`.
+
+**The signed size is not a size limit to rely on.** A server refuses a plainly sent body
+of another length, but not every server holds every request to it. Whoever reads the
+file measures it and stops at its own limit.
 """
 
 import secrets
@@ -55,9 +59,9 @@ class StoragePort(Protocol):
     async def sign_upload(
         self, *, path: str, content_type: str, size: int
     ) -> SignedUpload:
-        """An upload of exactly `size` bytes of `content_type` to `path`, once, for
-        `UPLOAD_SECONDS`. No request is made, and the server enforces what it enforces:
-        the reader measures what arrived."""
+        """An upload of `size` bytes of `content_type` to `path`, signed for once, for
+        `UPLOAD_SECONDS`. No request is made, and the server enforces what it enforces
+        (see the module docstring): the reader measures what arrived."""
         ...
 
     async def size(self, path: str) -> int:

@@ -5,6 +5,11 @@ What is not in the common base is not asserted for all: a second write is refuse
 the server honours `If-None-Match` (Garage ignores it), and one key only writing while
 the other only reads and deletes is the local server's set-up.
 
+The signed size is in the common base only for a plainly sent request, one that states
+the body's length as a browser's upload of a file does. Not every server holds every
+request to it (seen with Garage), so nothing here shows that a server limits the size:
+the only sure limit is the worker's own measuring (`sources/intake.py`).
+
 Another server: set `CONTRACT_STORAGE_ENDPOINT_URL`, `..._REGION`, `..._BUCKET`,
 `..._UPLOAD_KEY_ID`, `..._UPLOAD_KEY_SECRET`, `..._READ_KEY_ID` and
 `..._READ_KEY_SECRET` (the names the app reads, with `CONTRACT_` in front) and run
@@ -209,7 +214,9 @@ async def test_a_file_goes_up_by_the_address_and_is_read_and_deleted(
     await target.read.delete(path)  # nothing there is not an error
 
 
-async def test_the_address_takes_only_what_was_signed(target: Target) -> None:
+async def test_the_address_refuses_a_plain_request_that_differs_from_the_signed(
+    target: Target,
+) -> None:
     path, other = new_path(), new_path()
     body = b"%PDF-1.7 " + b"x" * 100
     signed = await target.upload.sign_upload(
