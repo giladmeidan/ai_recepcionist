@@ -8,8 +8,22 @@ export const MAX_PDF_PAGES = 30;
 export const MAX_CHARACTERS = 60_000;
 export const DAILY_UPLOAD_CAP = 50;
 export const MAX_NAME_CHARS = 1000;
-// What the file picker offers. The API reads the type from the bytes, never from the name.
-export const ACCEPT = ".pdf,.docx,.txt,.csv";
+// The name's ending, any case, decides which files are sent at all (`EXTENSION_TYPES`): what the file picker offers.
+// What the file really is, the worker reads from its bytes.
+export const EXTENSIONS = [".pdf", ".docx", ".txt", ".csv"] as const;
+export const ACCEPT = EXTENSIONS.join(",");
+
+// What is refused before any request, with the code the API would give (`refuse_before_upload`, in its order). The
+// name is read as the API cleans it: dots and spaces at the end do not count.
+export function refusalBeforeUpload(
+  name: string,
+  size: number,
+): "file_type_unsupported" | "file_empty" | "file_too_large" | null {
+  const cleaned = name.replace(/[\s.]+$/, "").toLowerCase();
+  if (!EXTENSIONS.some((ending) => cleaned.endsWith(ending))) return "file_type_unsupported";
+  if (size === 0) return "file_empty";
+  return size > MAX_FILE_BYTES ? "file_too_large" : null;
+}
 
 export const LIMIT_VALUES = {
   size: MAX_FILE_MB,

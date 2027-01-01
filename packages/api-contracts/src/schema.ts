@@ -2118,7 +2118,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/businesses/{business_id}/sources/files": {
+    "/v1/businesses/{business_id}/sources/uploads": {
         parameters: {
             query?: never;
             header?: never;
@@ -2128,12 +2128,35 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Upload Source File
-         * @description Upload one business document (PDF, DOCX, TXT or CSV with a text layer) as the
-         *     request body, its name in `name`. 201 with a `queued` source and one job; 200 when
-         *     the same bytes were uploaded before. Owner and administrator only.
+         * Start Source Upload
+         * @description Start the upload of one document (PDF, DOCX, TXT or CSV, at most 10 MB) straight
+         *     to file storage: 201 with an `uploading` source and the address to `PUT` the file
+         *     to, valid 10 minutes. Send "finished" once the file is there. Owner and
+         *     administrator only.
          */
-        post: operations["upload_source_file"];
+        post: operations["start_source_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/sources/uploads/{source_id}/finished": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish Source Upload
+         * @description Say the file of an upload is in storage: the source is `queued` and one job
+         *     reads it. Sent again, or after the worker moved the source on, it answers the
+         *     source as it is and queues nothing. Owner and administrator only.
+         */
+        post: operations["finish_source_upload"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3477,7 +3500,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "draft_not_ready" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable" | "not_paused" | "window_closed" | "already_paused" | "chat_over" | "contact_blocked" | "no_phone" | "request_too_large" | "rate_limited" | "business_limit_reached" | "diary_off" | "diary_mode_refused" | "time_taken" | "time_not_free" | "appointment_state" | "diary_draft_unchecked";
+        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "draft_not_ready" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable" | "not_paused" | "window_closed" | "already_paused" | "chat_over" | "contact_blocked" | "no_phone" | "request_too_large" | "rate_limited" | "business_limit_reached" | "diary_off" | "diary_mode_refused" | "time_taken" | "time_not_free" | "appointment_state" | "diary_draft_unchecked";
         /** ErrorDetail */
         ErrorDetail: {
             /** Loc */
@@ -5765,11 +5788,12 @@ export interface components {
          * SourceStatus
          * @enum {string}
          */
-        SourceStatus: "queued" | "reading" | "done" | "failed" | "stalled";
+        SourceStatus: "uploading" | "queued" | "reading" | "done" | "failed" | "stalled";
         /**
          * SourceView
          * @description One uploaded document, with what reading it found. `failure_code` is set when
-         *     `status` is `failed`. The counts are 0 until it is `done`.
+         *     `status` is `failed`. The counts are 0 until it is `done`. An upload nobody said
+         *     was finished for 15 minutes is `failed`, `upload_unfinished` (computed).
          */
         SourceView: {
             /** Address */
@@ -5963,6 +5987,11 @@ export interface components {
              * @enum {string}
              */
             scope: "full" | "short";
+        };
+        /** StartedUpload */
+        StartedUpload: {
+            source: components["schemas"]["SourceView"];
+            upload: components["schemas"]["UploadAddress"];
         };
         /**
          * StatementView
@@ -6235,6 +6264,35 @@ export interface components {
             state: "running" | "replied" | "failed";
             /** Turn */
             turn: number;
+        };
+        /**
+         * UploadAddress
+         * @description `PUT` the file's bytes to `url` with exactly `headers`, before `expires_at`. The
+         *     browser sets the length itself. `url` is a secret while it lives.
+         */
+        UploadAddress: {
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Headers */
+            headers: {
+                [key: string]: string;
+            };
+            /** Url */
+            url: string;
+        };
+        /**
+         * UploadRequest
+         * @description The file the browser is about to send: its name (which decides only the signed
+         *     type) and its size. What they may be is the route's rule, with the refusal codes.
+         */
+        UploadRequest: {
+            /** Name */
+            name: string;
+            /** Size */
+            size: number;
         };
         /**
          * UploadedSource
@@ -16166,40 +16224,28 @@ export interface operations {
             };
         };
     };
-    upload_source_file: {
+    start_source_upload: {
         parameters: {
-            query?: {
-                name?: string;
-            };
+            query?: never;
             header?: never;
             path: {
                 business_id: string;
             };
             cookie?: never;
         };
-        /** @description The file itself (at most 10 MB), not a form. */
         requestBody: {
             content: {
-                "application/octet-stream": string;
+                "application/json": components["schemas"]["UploadRequest"];
             };
         };
         responses: {
-            /** @description The same bytes were uploaded before (`duplicate`): the existing source, queued again only if it had failed or stalled. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UploadedSource"];
-                };
-            };
             /** @description Successful Response */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UploadedSource"];
+                    "application/json": components["schemas"]["StartedUpload"];
                 };
             };
             /** @description No valid access token. */
@@ -16238,7 +16284,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description file_is_image or file_type_unsupported, or a form was sent instead of the file itself. */
+            /** @description file_type_unsupported. */
             415: {
                 headers: {
                     [name: string]: unknown;
@@ -16247,7 +16293,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description file_empty, file_too_long, file_no_text, file_encrypted, file_unreadable, or an invalid query. Nothing was stored. */
+            /** @description file_empty, or an invalid body. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -16256,7 +16302,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description upload_in_progress (another upload of this business is being read; `Retry-After`) or upload_limit (50 new documents a day, in the business's time zone; the same bytes of a failed or stalled source count like a new one when they queue it again). */
+            /** @description upload_limit (50 new sources a day, in the business's time zone; an upload that was refused, unfinished or a duplicate counts). */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -16265,7 +16311,84 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description unavailable (Storage or the job queue cannot take it; nothing was kept), auth_unavailable or database_unavailable. */
+            /** @description unavailable (there is no file storage; nothing was kept), auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    finish_source_upload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description unavailable (the job queue cannot take it; the source is still `uploading` and this may be sent again), auth_unavailable or database_unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;

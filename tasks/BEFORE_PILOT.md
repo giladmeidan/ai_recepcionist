@@ -117,10 +117,13 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 - **Uploaded documents** `security` `ai` · *before the pilot*
 
-  From T206: (1) parse in a separate process with a memory and time limit (today two threads in the API, `ParseGate`);
-  (2) review S6: a sweep of Storage objects that no `knowledge_sources` row names, and a per-business quota; when originals
-  are served (KA-9), serve them from the server as attachments with the detected type, never the client's claim; (3) deleting
-  a document and its pages (KA-9). (T207 built the asking again in halves, for files too; T207's crawl stores no original, so it did not take these in)
+  From T206 and T378 (ADR-049). Step 2, with its own yes: (1) deleting a document, its pages and its original (KA-9);
+  (2) cleaning unfinished uploads after 24 hours and stored files nothing needs (also kept after a failed reading, or
+  written again by a signed address), with a per-business quota; with it, refuse "finished" on an upload older than
+  24 hours (today any age is accepted, so old ones could all be queued at once); (3) web pages read in a limited
+  process too, and that process run as a user with no files and no network. Step 3, with hosting: the storage vendor,
+  its account, keys and cost, the checklist of ADR-049 (a size limit of its own on the server), and a malware scan.
+  When originals are served (KA-9): from the server, as attachments with the detected type, never the client's claim.
 
 - **Websites** `security` `ai` · *before the pilot*
 

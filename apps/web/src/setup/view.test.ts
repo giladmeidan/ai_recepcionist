@@ -505,6 +505,8 @@ describe("sourcesAnswer: what each button of the sources step tells the API", ()
   it("continue with a source that counts is true; with an empty list, false", () => {
     expect(sourcesAnswer("continue", [src("1")])).toBe(true);
     expect(sourcesAnswer("continue", [src("1", { status: "reading" })])).toBe(true);
+    // A file still on its way counts: "ממשיכים" does not wait for it (T378).
+    expect(sourcesAnswer("continue", [src("1", { status: "uploading" })])).toBe(true);
     expect(sourcesAnswer("continue", [])).toBe(false);
   });
 

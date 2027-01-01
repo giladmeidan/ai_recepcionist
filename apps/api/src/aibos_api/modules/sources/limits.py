@@ -12,18 +12,20 @@ MAX_NAME_CHARACTERS = 200
 MAX_DOCX_UNPACKED_BYTES = 50 * 1024 * 1024
 MAX_DOCX_PARTS = 1_000
 PARSE_TIMEOUT_SECONDS = 20.0
-# Parser threads in the process; a third parse at once is refused at once (503).
-PARSE_WORKERS = 2
-# What Storage is told each type is (the bucket's own list in migration
-# `documents_storage`
-# holds exactly these four; a test reads the migration's row and sends one of each).
+# The content type an upload of each type is signed with (T378). The old bucket of
+# originals, in migration `documents_storage`, allows the same four (a test reads its
+# row).
 CONTENT_TYPES = {
     "pdf": "application/pdf",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "txt": "text/plain",
     "csv": "text/csv",
 }
-# One upload in flight per business, and this many new ones a day (business time zone).
+# After an upload is said to be finished the worker reads the bytes and decides the type
+# by them; before, the name's extension (any case) decides only the type the upload is
+# signed with.
+EXTENSION_TYPES = {".pdf": "pdf", ".docx": "docx", ".txt": "txt", ".csv": "csv"}
+# This many new sources a day (business time zone).
 DAILY_UPLOAD_CAP = 50
 # A PDF page with fewer letters than this has no text layer worth reading (a scan).
 MIN_LETTERS_PER_PAGE = 20
@@ -38,6 +40,20 @@ class Refusal(StrEnum):
     FILE_ENCRYPTED = "file_encrypted"
     FILE_TYPE_UNSUPPORTED = "file_type_unsupported"
     FILE_UNREADABLE = "file_unreadable"
+
+
+def refuse_before_upload(name: str, size: int) -> str:
+    """The type an upload of `name` and `size` bytes is signed for. Raises
+    `DocumentRefused` for a type we do not read, no bytes, or over `MAX_BYTES`."""
+    _, dot, extension = name.rpartition(".")
+    file_type = EXTENSION_TYPES.get(f"{dot}{extension}".lower())
+    if file_type is None:
+        raise DocumentRefused(Refusal.FILE_TYPE_UNSUPPORTED)
+    if size == 0:
+        raise DocumentRefused(Refusal.FILE_EMPTY)
+    if size > MAX_BYTES:
+        raise DocumentRefused(Refusal.FILE_TOO_LARGE)
+    return file_type
 
 
 _MESSAGES = {

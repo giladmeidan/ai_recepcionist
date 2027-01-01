@@ -146,8 +146,10 @@ class AuditAction(StrEnum):
     # agent offered. The turn and the proposal's id only.
     ONBOARDING_CONFIRMED = "onboarding.confirmed"
     # T206 (ADR-026): an uploaded document, added or put in the queue again by a person;
-    # read or failed by the job, which has no actor.
+    # read or failed by the job, which has no actor. T378: "finished" of an upload,
+    # which is what starts the reading, by the person who sent it.
     KNOWLEDGE_SOURCE_ADDED = "knowledge_source.added"
+    KNOWLEDGE_SOURCE_UPLOAD_FINISHED = "knowledge_source.upload_finished"
     KNOWLEDGE_SOURCE_QUEUED_AGAIN = "knowledge_source.queued_again"
     KNOWLEDGE_SOURCE_READ = "knowledge_source.read"
     KNOWLEDGE_SOURCE_FAILED = "knowledge_source.failed"
