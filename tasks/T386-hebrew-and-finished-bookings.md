@@ -160,4 +160,4 @@ Replay: `17 passed, 11 skipped in 41.88s`; 8 of the skipped are the recordings s
 
 **Publish gate.** Salon that books on Google, run passed on v12: gate passed. The same run marked v11: `data-passed=false`, "הטיוטה או המזכירה השתנו מאז הסימולציה האחרונה. צריך להריץ אותה שוב.", a button to "סימולציה", and the API answers `409 simulation_stale`. A salon that does not book still publishes on v11.
 **Beyond the brief.** The same WhatsApp webhook twice: one booking. Reload after a summary: the same summary. Minor: "סימולציה" then still shows 10/10 and "לפרסום" as its main button, and its note speaks of "השינוי הזה" though nothing was changed. Minor: when the proposal is refused (time taken) in a turn that hands over, her own "לקבוע לך?" goes out and the hand-over is not told.
-**Definition of done, not met:** CI green; `make eval` run and compared; ADR-047 and overview §7 ("4 model calls") now untrue; the Outcome section.
+**Definition of done, not met:** CI green; `make eval` run and compared; ADR-047 and overview §5 ("4 model calls") now untrue; the Outcome section.
