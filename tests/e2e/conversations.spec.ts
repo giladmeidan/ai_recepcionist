@@ -236,3 +236,45 @@ test("שיחות: a paused chat first and marked, a reply and its status, giving
   }
   await other.close();
 });
+
+// T381: the receptionist fails on a chat (`support/e2e_worker.py` refuses the marked message, twice in a row) and nobody is
+// left without an answer: the chat is handed to a person and the screen says why, in Hebrew.
+test('שיחות: a chat the receptionist failed on says why, waits in "ממתינות" and is counted in the badge', async ({
+  page,
+}) => {
+  const id = await newBusiness(page, "conversations");
+  const api = `/v1/businesses/${id}`;
+  await callApi(page, "POST", `${api}/brain/services`, {
+    name: "תספורת אישה",
+    price_kind: "fixed",
+    price_amount: 120,
+    duration_minutes: 45,
+  });
+  await completeCriticalFacts(page, id);
+  await setHandoff(page, id, true);
+  await publishDraft(page, id);
+  const account = connectWhatsapp(id);
+  const customer = { id: "IL.1000000000003", phone: "972501237777" };
+  const failedTurns = () =>
+    runBusinessSql(
+      `select count(*) from public.conversation_events where business_id = '${id}' and kind = 'turn_failed'`,
+    )[0];
+
+  // One failure alone asks nobody; the second is written only after it ended, so the two are two turns.
+  customerWrites(account, customer, "תקלה-קבועה");
+  await expect.poll(failedTurns, { timeout: 90_000, intervals: [1_000] }).toBe("1");
+  customerWrites(account, customer, "תקלה-קבועה", "again");
+  await expect.poll(failedTurns, { timeout: 90_000, intervals: [1_000] }).toBe("2");
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${webUrl}/businesses/${id}/conversations`);
+  await expect(page.locator('nav a[href$="/conversations"] span[dir="ltr"]')).toHaveText("1");
+  await page.getByRole("link", { name: `${c("list.paused")} 1`, exact: true }).click();
+  await expect(rowsOf(page)).toHaveCount(1);
+  await expect(rowsOf(page).first()).toContainText(c("list.waitingBadge"));
+  await rowsOf(page).first().click();
+  const details = page.getByRole("region", { name: c("details.title") });
+  await expect(details).toContainText(c("details.interventionTitle"));
+  await expect(details).toContainText(c("outcomeCard.reason.receptionist_failed"));
+  await shot(page, "conversations-receptionist-failed-he-1440");
+});
