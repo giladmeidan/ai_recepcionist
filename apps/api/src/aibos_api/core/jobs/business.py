@@ -411,7 +411,7 @@ def business_scope(engine: AsyncEngine, *, job_role: str) -> JobScope:
 
 @asynccontextmanager
 async def open_business_scope(
-    settings: Settings, *, job_role: str = JOB_ROLE
+    settings: Settings, *, job_role: str = JOB_ROLE, connections: int | None = None
 ) -> AsyncIterator[BusinessScope]:
     """The business scope on an engine this function makes and disposes (T034).
 
@@ -424,12 +424,12 @@ async def open_business_scope(
     copy (that would drop the bypass guard, T033 O4), and it is never left undisposed.
     Raises `ValueError`, after disposing the engine, if the engine has no bypass guard.
     Every handler runs as `job_role` (`aibos_job`; a test child passes a throwaway
-    name).
+    name). `connections` is the most the engine may open (`db.create_engine`).
 
     Only the worker process calls this (`aibos_workers.worker`); a test fails on any
     other caller, so a handler or a route cannot open a scope of its own.
     """
-    engine = db.create_engine(settings, login="worker")
+    engine = db.create_engine(settings, login="worker", connections=connections)
     try:
         yield business_scope(engine, job_role=job_role)
     finally:

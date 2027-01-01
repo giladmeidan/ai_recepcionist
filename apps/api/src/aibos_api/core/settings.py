@@ -294,10 +294,18 @@ class Settings(BaseSettings):
     calendar_reconcile_delete_margin_seconds: int = Field(default=30, ge=15, le=45)
     calendar_reconcile_touch_tolerance_seconds: int = Field(default=10, ge=1, le=60)
     calendar_reconcile_run_seconds: int = Field(default=60, ge=10, le=600)
-    # T379 (ADR-047): how many of ONE business's customers the worker answers at the
+    # T379 (ADR-047): how many jobs a worker process runs at the same moment: the one
+    # for the customers' WhatsApp turns, the one for everything else (readings,
+    # simulations, billing), or the sum of both in a process that serves both. Its
+    # connection pools are sized from them (`aibos_workers/lanes.py`; the sums are in
+    # docs/runbooks/job-queue.md): raise one only where the database has the room.
+    worker_customer_jobs: int = Field(default=8, ge=2, le=32)
+    worker_background_jobs: int = Field(default=2, ge=1, le=16)
+    # How many of ONE business's customers the worker answers at the
     # same moment: the places its WhatsApp turns are spread over, by the customer. Read
     # by every process that queues or runs a turn; if two processes differ, only the
     # grouping does. The top is `MAX_PLACES` (`core/jobs/port.py`), the database's list.
+    # It must be lower than `worker_customer_jobs`, or one business could hold them all.
     worker_turns_per_business: int = Field(default=3, ge=1, le=8)
     # T457 (ADR-041): the demo payment gateway, a fake that reads its outcome from the
     # demo card: the worker charges on it (`make billing-card`), and the API and the
@@ -433,6 +441,16 @@ class Settings(BaseSettings):
             raise ValueError(
                 "WHATSAPP_CONTACT_PARTS_PER_DAY is below WHATSAPP_REPLY_MAX_PARTS, "
                 "so no turn could ever start: raise it or lower the reply ceiling."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _check_one_business_never_fills_the_lane(self) -> Self:
+        if self.worker_turns_per_business >= self.worker_customer_jobs:
+            raise ValueError(
+                "WORKER_TURNS_PER_BUSINESS is not below WORKER_CUSTOMER_JOBS, so one "
+                "business could keep every other business's customers waiting: lower "
+                "it or raise the jobs."
             )
         return self
 

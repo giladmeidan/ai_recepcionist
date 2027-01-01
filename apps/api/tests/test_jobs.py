@@ -628,9 +628,9 @@ def engine_spy(monkeypatch: pytest.MonkeyPatch) -> _EngineSpy:
     real_scope = business_module.business_scope
     real_dispose = AsyncEngine.dispose
 
-    def create(settings: Settings, *, login: str = "api") -> AsyncEngine:
-        spy.logins.append(login)
-        spy.engine = real_create(settings, login=login)  # type: ignore[arg-type]
+    def create(settings: Settings, **kwargs: Any) -> AsyncEngine:
+        spy.logins.append(kwargs.get("login", "api"))
+        spy.engine = real_create(settings, **kwargs)
         return spy.engine
 
     def scoped(engine: AsyncEngine, **kwargs: Any) -> BusinessScope:
@@ -715,7 +715,7 @@ async def test_open_business_scope_refuses_an_unguarded_engine_and_still_dispose
 ) -> None:
     made: list[AsyncEngine] = []
 
-    def unguarded(settings: Settings, *, login: str = "api") -> AsyncEngine:
+    def unguarded(settings: Settings, **kwargs: Any) -> AsyncEngine:
         engine = create_async_engine(UNGUARDED_URL)  # lazy: no connection is made
         made.append(engine)
         return engine
