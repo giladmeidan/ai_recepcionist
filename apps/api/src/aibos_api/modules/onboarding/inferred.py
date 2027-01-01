@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.modules.brain.models import EntryKind, Source
 from aibos_api.modules.brain.service import take_write_lock
-from aibos_api.modules.onboarding.said import DayCopy, InferredFact
+from aibos_api.modules.onboarding.said import DayCopy, InferredFact, OwnerFact
 from aibos_api.modules.proposals.entries import match_key
 from aibos_api.modules.proposals.reads import read_open_for_rules
 from aibos_api.modules.proposals.rules import KnownEntries
@@ -37,6 +37,8 @@ class Suggested:
 
     added: list[uuid.UUID]
     refused: int
+    # which of the facts given those were (T370)
+    left: tuple[InferredFact, ...] = ()
 
 
 async def suggest_inferred(
@@ -55,7 +57,7 @@ async def suggest_inferred(
     the caller's transaction; `suggest` takes the Brain's write lock and checks the
     role (owner and administrator)."""
     made: list[Suggestion] = []
-    refused = 0
+    left: list[InferredFact] = []
     for fact in facts:
         try:
             made.append(
@@ -69,11 +71,59 @@ async def suggest_inferred(
                 )
             )
         except ValidationError:
-            refused += 1
+            left.append(fact)
     if not made:
-        return Suggested([], refused)
+        return Suggested([], len(left), tuple(left))
     result = await suggest(session, business_id, made)
-    return Suggested(result.added, refused)
+    return Suggested(result.added, len(left), tuple(left))
+
+
+async def suggest_later(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    facts: Sequence[OwnerFact],
+    owner_text: str,
+) -> Suggested:
+    """T370: what the owner said starts later (`said.plan_by_start`) waits as an
+    `interview` suggestion with the whole message, its start included, as the quote. A
+    weekday said in part ("סוגרים ב-18:00") is completed from the Brain's open day, as
+    `proposals.owner` completes one; with no such day it is left out. Reads under the
+    Brain's write lock, after this turn's own facts."""
+    await take_write_lock(session, business_id)
+    known = (await read_open_for_rules(session, business_id)).known
+    whole: list[InferredFact] = []
+    left: list[InferredFact] = []
+    for fact in facts:
+        fields: dict[str, Any] | None = dict(fact.fields)
+        if fact.kind == EntryKind.HOURS and not fact.fields.get("is_closed"):
+            fields = _whole_day(known, fact.fields)
+        if fields is None:
+            left.append(InferredFact(fact.kind, fact.fields))
+        else:
+            whole.append(InferredFact(fact.kind, fields))
+    made = await suggest_inferred(session, business_id, whole, owner_text)
+    return Suggested(made.added, len(left) + made.refused, (*left, *made.left))
+
+
+def _whole_day(known: KnownEntries, stated: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The stated times over the day the Brain holds; None when a time is missing and
+    no open day has it. A break that no longer fits the new hours is left out."""
+    if stated.get("opens_at") is not None and stated.get("closes_at") is not None:
+        return dict(stated)
+    row = _row(known, int(stated["weekday"]))
+    if row is None or row[1].get("is_closed"):
+        return None
+    whole = {**{name: row[1].get(name) for name in _DAY_HOURS}, **stated}
+    starts, ends = whole["break_starts_at"], whole["break_ends_at"]
+    if (
+        "break_starts_at" not in stated
+        and "break_ends_at" not in stated
+        and starts is not None
+        and ends is not None
+        and not whole["opens_at"] < starts < ends < whole["closes_at"]
+    ):
+        whole["break_starts_at"] = whole["break_ends_at"] = None
+    return whole
 
 
 # A day's hours, as one whole: what "like another day" copies (never its note).
@@ -105,6 +155,7 @@ class Copied:
     added: list[uuid.UUID]
     refused: int
     blocked: tuple[Blocked, ...] = ()
+    left: tuple[int, ...] = ()  # the days of the copies refused (T370)
 
 
 async def suggest_day_copies(
@@ -123,14 +174,14 @@ async def suggest_day_copies(
     await take_write_lock(session, business_id)
     now = await read_open_for_rules(session, business_id)
     if not now.complete:  # more waiting than can be read: nothing is certain
-        return Copied([], len(copies))
+        return Copied([], len(copies), left=tuple(c.day for c in copies))
     facts: list[InferredFact] = []
-    refused = 0
+    left: list[int] = []
     blocked: list[Blocked] = []
     for copy in copies:
         source = _row(now.known, copy.like)
         if source is None or _differing(copy.stated, source[1]):
-            refused += 1
+            left.append(copy.day)
             continue
         source_id, row = source
         others = [
@@ -141,14 +192,15 @@ async def suggest_day_copies(
             and _differing(w.suggested.fields, row) - copy.stated.keys()
         ]
         if others:
-            refused += 1
+            left.append(copy.day)
             only = others[0] if len(others) == 1 else None
             blocked.append(Blocked(copy.day, copy.like, only))
             continue
         hours = {name: row.get(name) for name in _DAY_HOURS}
         facts.append(InferredFact(copy.kind, {"weekday": copy.day, **hours}))
     made = await suggest_inferred(session, business_id, facts, owner_text)
-    return Copied(made.added, refused + made.refused, tuple(blocked))
+    left += [int(fact.fields["weekday"]) for fact in made.left]
+    return Copied(made.added, len(left), tuple(blocked), tuple(left))
 
 
 def _about(known: KnownEntries, suggested: About) -> uuid.UUID | None:

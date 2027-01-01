@@ -17,6 +17,7 @@ import {
 import { countWaiting, undoChange } from "../api/proposals";
 import { redirectToSignIn } from "../auth/session";
 import { openAction } from "../business/action-context";
+import { readLiveVersion, type LiveVersion } from "../api/brain";
 import { parseBusinessId } from "../business/id";
 import { COUNT_TIMEOUT_MS } from "../business/load";
 import type { UndoProblem } from "../business/undo-action";
@@ -44,6 +45,8 @@ export type SetupRead =
       moves: ChapterMoveView[];
       // How many suggestions wait for a decision. Null: not read, which is not "none".
       waiting: number | null;
+      // The live version (T370); null: none. Absent: not read, and the screen keeps what it knew.
+      live?: LiveVersion | null;
     }
   | { status: "not_found" | "unavailable" | "error" };
 
@@ -61,12 +64,13 @@ export async function readSetupAction(formData: FormData): Promise<SetupRead> {
   const context = await openAction(formData, setupPath);
   if (context.status !== "ok") return context;
   const { accessToken, businessId } = context;
-  const [session, readiness, interview, count] = await Promise.all([
+  const [session, readiness, interview, count, live] = await Promise.all([
     readSession(accessToken, businessId),
     readStatus(accessToken, businessId),
     readInterview(accessToken, businessId),
     // Only a number on the screen: whatever goes wrong with it, the setup is read without it.
     countWaiting(accessToken, businessId, { timeoutMs: COUNT_TIMEOUT_MS }),
+    readLiveVersion(accessToken, businessId, { timeoutMs: COUNT_TIMEOUT_MS }),
   ]);
   const all = [session, readiness, interview];
   if (all.some((one) => one.status === "unauthenticated")) {
@@ -85,6 +89,7 @@ export async function readSetupAction(formData: FormData): Promise<SetupRead> {
     question: interview.interview.open_question,
     moves: interview.interview.moves,
     waiting: count.status === "ok" ? count.waiting : null,
+    ...(live.status === "ok" ? { live: live.live } : {}),
   };
 }
 

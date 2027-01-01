@@ -50,6 +50,8 @@ from aibos_api.modules.onboarding.context import (
     clip,
     fit,
 )
+from aibos_api.modules.onboarding.later import says_later
+from aibos_api.modules.onboarding.left_out import LeftOut
 from aibos_api.modules.onboarding.prompts import PanelOut
 from aibos_api.modules.onboarding.question import (
     LastReply,
@@ -121,12 +123,14 @@ class InterviewTurn(_View):
     refused or did not come, and the screen shows the catalog's own hint for `asked`
     (none: nothing is left to ask in this step). What it recorded is in `changes` and
     `nones` (read from their rows), and `suggestions` (waiting in "מוח עסקי") and
-    `refused` are counts. `at` is when the turn ended (a running turn: when it began),
-    so a screen can put what else happened meanwhile, a document read, in order with
-    it (T207); None for a turn made up in memory after a failure. `panel`: the answer
-    panel the reply's question carries, as code accepted it (T225); None when it asked
-    for none, or it was dropped (the drop's code stays on the row, never on a
-    screen)."""
+    `refused` are counts. `suggestions_later`: something waits, and the message says a
+    later start (T370). `left_out`: which details were not recorded, and why (T370);
+    empty with a `refused` above 0 for a turn from before it was kept. `at` is when
+    the turn ended (a running turn: when it began), so a screen can put what else
+    happened meanwhile, a document read, in order with it (T207); None for a turn made
+    up in memory after a failure. `panel`: the answer panel the reply's question
+    carries, as code accepted it (T225); None when it asked for none, or it was
+    dropped (the drop's code stays on the row, never on a screen)."""
 
     turn: int
     owner_text: str
@@ -138,7 +142,9 @@ class InterviewTurn(_View):
     changes: list[RecordedChange] = []
     nones: list[RecordedNone] = []
     suggestions: int = 0
+    suggestions_later: bool = False
     refused: int = 0
+    left_out: list[LeftOut] = []
     at: datetime.datetime | None = None
     panel: PanelOut | None = None
 
@@ -180,6 +186,7 @@ class Row:
     fallback: str | None
     panel: dict[str, Any] | None
     panel_dropped: str | None
+    left_out: list[dict[str, Any]] | None
     age_seconds: float
     created_at: datetime.datetime
 
@@ -201,7 +208,8 @@ async def read_rows(session: AsyncSession, business_id: uuid.UUID) -> list[Row]:
         text(
             "select seq, turn, kind, message_key, body, asked, change_ids, none_ids, "
             "suggestion_ids, refused, failure_code, fallback, panel, panel_dropped, "
-            "extract(epoch from (now() - created_at))::float8 as age, created_at "
+            "left_out, extract(epoch from (now() - created_at))::float8 as age, "
+            "created_at "
             "from public.onboarding_messages where business_id = :b order by seq"
         ),
         {"b": business_id},
@@ -222,6 +230,7 @@ async def read_rows(session: AsyncSession, business_id: uuid.UUID) -> list[Row]:
             r.fallback,
             r.panel,
             r.panel_dropped,
+            r.left_out,
             r.age,
             r.created_at,
         )
@@ -345,7 +354,17 @@ def _turn(
             else None
         ),
         suggestions=len(ending.suggestion_ids) if ending is not None else 0,
+        suggestions_later=(
+            ending is not None
+            and bool(ending.suggestion_ids)
+            and message is not None
+            and says_later(message.body or "")
+        ),
         refused=ending.refused if ending is not None else 0,
+        left_out=[
+            LeftOut.model_validate(one)
+            for one in (ending.left_out if ending is not None else None) or ()
+        ],
         at=(
             ending.created_at
             if ending is not None
@@ -529,15 +548,17 @@ async def _write(
     fallback: str | None = None,
     panel: PanelOut | None = None,
     panel_dropped: str | None = None,
+    left_out: Sequence[LeftOut] = (),
 ) -> None:
     await session.execute(
         text(
             "insert into public.onboarding_messages (business_id, seq, turn, kind, "
             "message_key, body, asked, change_ids, none_ids, suggestion_ids, refused, "
-            "failure_code, fallback, panel, panel_dropped) values (:b, :seq, :turn, "
+            "failure_code, fallback, panel, panel_dropped, left_out) "
+            "values (:b, :seq, :turn, "
             ":kind, :key, :body, :asked, :change_ids, :none_ids, :suggestion_ids, "
             ":refused, :failure_code, :fallback, cast(:panel as jsonb), "
-            ":panel_dropped)"
+            ":panel_dropped, cast(:left_out as jsonb))"
         ),
         {
             "b": business_id,
@@ -555,6 +576,11 @@ async def _write(
             "fallback": fallback,
             "panel": None if panel is None else json.dumps(panel.model_dump()),
             "panel_dropped": panel_dropped,
+            "left_out": (
+                json.dumps([one.model_dump(mode="json") for one in left_out])
+                if left_out
+                else None
+            ),
         },
     )
 
@@ -640,6 +666,7 @@ class Ending:
     refused: int = 0
     panel: PanelOut | None = None
     panel_dropped: str | None = None
+    left_out: tuple[LeftOut, ...] = ()
 
 
 async def append_ending(
@@ -676,5 +703,6 @@ async def append_ending(
                 fallback=ending.fallback,
                 panel=ending.panel,
                 panel_dropped=ending.panel_dropped,
+                left_out=ending.left_out,
             )
         return await read_turn(session, begun.business_id, begun.turn)

@@ -1273,6 +1273,7 @@
       "undoing": "Undoing…",
       "suggestions": "{count, plural, one {One detail is} other {# details are}} waiting for your approval in the Business Brain.",
       "suggestionsLink": "Review",
+      "suggestionsLater": "Approve what starts later only when the time comes.",
       "refused": "{count, plural, one {One detail wasn't} other {# details weren't}} recorded. You can write it again, or fill it in the Business Brain."
     },
     "announce": {
@@ -1416,6 +1417,30 @@
       "nothingMissing": "Nothing is missing.",
       "toSettings": "In Receptionist settings: “{describe}”",
       "completeItem": "Complete with the setup agent: {item}"
+    },
+    "after": {
+      "introLive": "The business is live. Say here what changed, then publish.",
+      "introLiveManager": "The business is live. Say here what changed. Customers will see it after the owner publishes.",
+      "introReader": "The business is live.",
+      "invite": "You can tell me here what is missing or needs fixing, and I'll update the Business Brain.",
+      "inviteLive": "Has something changed in the business? Tell me here and I'll update the Business Brain. Customers will see the change after you next publish.",
+      "placeholder": "Write freely, for example: from now on we close at 18:00",
+      "line": {
+        "recorded": "Recorded in the Business Brain. Customers will see it only after you <publish>publish</publish>.",
+        "ownerPublishes": "Recorded in the Business Brain. Customers will see it only after the owner publishes.",
+        "published": "Recorded in the Business Brain.",
+        "waiting": "I passed this on for <review>your approval</review>. Customers will see it only after it is approved and published.",
+        "waitingLater": "This starts only later, so I changed nothing now and passed it on for <review>your approval</review>. Approve and publish it only when the time comes.",
+        "nothing": "Nothing new was recorded from this message."
+      },
+      "leftOut": "{count, plural, one {# detail was not recorded} other {# details were not recorded}}",
+      "reasons": {
+        "unsure": "this wasn't certain",
+        "unclear": "I couldn't record this",
+        "later": "true only from a later date"
+      },
+      "fill": "Fill in on the Business Brain",
+      "fillOf": "Fill in on the Business Brain: {name}"
     }
   },
   "Catalog": {

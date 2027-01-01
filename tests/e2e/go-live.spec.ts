@@ -5,6 +5,7 @@ import { newBusiness } from "./support/details";
 import { en, he } from "./support/messages";
 import { webUrl } from "./support/ports";
 import { completeCriticalFacts, publishDraft, simulateDraft } from "./support/publish";
+import { toLastChapter } from "./support/setup";
 import { shot } from "./support/shots";
 
 // T365: the go-live checklist in a real browser. A new business has it on "סקירה" with one next step; the owner answers by
@@ -29,27 +30,6 @@ async function noSidewaysScroll(page: Page, where: string) {
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow, `sideways scroll of ${where}`).toBe(0);
-}
-
-// To the setup's last chapter, through the API.
-async function toLastChapter(page: Page, id: string) {
-  const api = `/v1/businesses/${id}/onboarding/session`;
-  await callApi(page, "POST", api);
-  await callApi(page, "POST", `${api}/sources`, { has_sources: false });
-  for (let i = 0; i < 8; i += 1) {
-    const { chapter } = await callApi<{ chapter: string }>(page, "GET", api);
-    if (chapter === "ready") return;
-    const { next_chapter } = await callApi<{ next_chapter: string }>(
-      page,
-      "GET",
-      `/v1/businesses/${id}/onboarding-status`,
-    );
-    await callApi(page, "POST", `${api}/state`, {
-      from_chapter: chapter,
-      to_chapter: next_chapter,
-    });
-  }
-  throw new Error("the setup did not reach its last chapter");
 }
 
 test("go-live: from a new business to the first publish, on סקירה and in the setup", async ({

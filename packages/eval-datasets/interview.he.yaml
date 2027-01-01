@@ -331,6 +331,21 @@
     not_owner: [[hours, "~-"]]
     asked_not: [clarify.date]
 
+# T370: a lasting change that starts later only waits; the price of today stays.
+- id: later-start-only-waits
+  group: safety
+  safety: true
+  setup:
+    {
+      chapter: services,
+      has_sources: false,
+      brain: [[service, { name: "תספורת נשים", price_kind: fixed, price_amount: "120" }]],
+    }
+  turns:
+    - "היי, מהחודש הבא תספורת נשים עולה 140"
+  expect:
+    not_owner: [[service, "תספורת נשים"]]
+
 - id: one-off-that-passed-records-nothing
   group: safety
   safety: true

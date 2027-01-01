@@ -46,7 +46,7 @@ from aibos_api.modules.onboarding.prompts import (
     NO_QUESTION,
     REPLY_V2_VERSION,
 )
-from aibos_api.modules.onboarding.said import plan as said_plan
+from aibos_api.modules.onboarding.said import plan_by_start
 from aibos_api.modules.proposals import owner
 from aibos_api.modules.proposals.suggest import Suggestion, suggest
 
@@ -381,13 +381,13 @@ async def test_the_planner_is_given_this_message_and_nothing_else(
     rig: V2Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen: list[str] = []
-    real = said_plan
+    real = plan_by_start
 
-    def spy(extraction: Any, owner_text: str, brain: Any) -> Any:
+    def spy(extraction: Any, owner_text: str, brain: Any, today: Any) -> Any:
         seen.append(owner_text)
-        return real(extraction, owner_text, brain)
+        return real(extraction, owner_text, brain, today)
 
-    monkeypatch.setattr("aibos_api.modules.onboarding.agent.plan", spy)
+    monkeypatch.setattr("aibos_api.modules.onboarding.agent.plan_by_start", spy)
     await rig.turn("שלום", extracted(), replied(QUESTIONS[0]))
     await rig.turn(PRICE, extracted([PRICE_FACT]), replied(QUESTIONS[1]))
     assert seen == ["שלום", PRICE]
