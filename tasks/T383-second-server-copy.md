@@ -130,6 +130,10 @@ For step 2: counts now outlive an app object, so fixtures that reuse a user must
 Existing tests: only the count's place moved (unit: `MemoryLimits`, allowed is 0, not None; integration: rows age instead of a clock). An autouse fixture empties the counts.
 **Needs the owner:** the migration is Red for `land` ("deletes rows": expired rows of its own new table); listed in `RED_MIGRATIONS` of `test_flow.py` (outside the touched list).
 Results: `make test` 10,080 passed, 1 failed (that list, since green), web 6,590; affected integration 1,014 passed, 2 skipped; lint, typecheck, imports, contract-check clean.
+**Step 3 (places per salon).** `hold_place`/`Place` (`core/rate_limit.py`, 120 s lease) and `TurnRunner.reserve` (copy's 20, then the salon's); both sends claim in a dependency; `SuggestGate` is gone.
+Take and give-back run in tasks of their own, so a cancel leaks neither; a turn waits 1 s at most for its give-back (`LEAVE_SECONDS`, in the stop-time test). S1 is criterion 1's 409 publishes.
+Known: a suggestion cut by a restart keeps its button busy until the lease ends (120 s). Step 5 still owes S2 (ADR-050 and `docs/security/README.md`: the numbers bind the app, not a login that bypasses it).
+Results: unit 123 passed; integration 445 passed (files that use the two chats or preferences); isolation matrix, chat and preference cases 218 passed; lint, typecheck, imports, contract-check clean.
 
 ---
 
