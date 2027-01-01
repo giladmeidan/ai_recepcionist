@@ -227,6 +227,26 @@ def test_a_manager_asks_for_any_run_of_digits_in_the_forms_she_types(
 
 
 @pytest.mark.parametrize(
+    ("typed", "full", "local"),
+    [
+        # The two other common ways to write a number, as `normalize_phone` reads them.
+        ("+972 (0)52-987-6543", "972529876543", None),
+        ("00972529876543", "972529876543", None),
+        ("00972 (0) 52 987 6543", "972529876543", None),
+        # A run of digits that only begins with zeros is a run, not a prefix.
+        ("0042", "0042", "972042"),
+        ("(0)", "0", "972"),
+    ],
+)
+def test_a_manager_may_write_the_trunk_zero_or_00_for_the_plus(
+    typed: str, full: str, local: str | None
+) -> None:
+    assert number_terms(typed, manager=True) == NumberTerms(
+        full=full, local=local, tail=None
+    )
+
+
+@pytest.mark.parametrize(
     ("typed", "tail"),
     [
         ("6543", "6543"),

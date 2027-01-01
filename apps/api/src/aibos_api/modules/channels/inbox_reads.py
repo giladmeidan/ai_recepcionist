@@ -357,13 +357,16 @@ _NO_NUMBER: Final = NumberTerms(None, None, None)
 # ASCII digits only, on purpose: any other digit is a word, never a number.
 _NUMBER: Final = re.compile(r"[0-9+()\-]*")
 _LAST: Final = 4
+# From how many digits a leading 00 is the international prefix, not part of a run.
+_WHOLE: Final = 10
 
 
 def number_terms(query: str, *, manager: bool) -> NumberTerms:
     """Which numbers `query` asks for. Only a query of digits, spaces and `+ - ( )`
     asks for any (spaces of any kind, and the invisible direction marks a copied number
-    carries, are dropped first). A manager asks for the digits anywhere; anyone else
-    for at most four, against the last four only: five or more ask for none."""
+    carries, are dropped first). A manager asks for the digits anywhere, and may write
+    a whole number as `+972 (0)...` or `00972...`; anyone else asks for at most four,
+    against the last four only: five or more ask for none."""
     kept = "".join(
         c for c in query if not c.isspace() and unicodedata.category(c) != "Cf"
     )
@@ -373,6 +376,10 @@ def number_terms(query: str, *, manager: bool) -> NumberTerms:
     if not digits:
         return _NO_NUMBER
     if manager:
+        bare = "".join(c for c in kept.replace("(0)", "") if c not in "+()-")
+        digits = bare or digits  # "(0)" typed alone is the digit
+        if digits.startswith("00") and len(digits) >= _WHOLE:
+            digits = digits[2:]
         local = "972" + digits[1:] if digits.startswith("0") else None
         return NumberTerms(full=digits, local=local, tail=None)
     if len(digits) > _LAST:
