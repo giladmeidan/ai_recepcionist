@@ -918,12 +918,40 @@ def cluster_lock() -> Iterator[None]:
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
+# T384: the one form in which a migration may say `concurrently`, over one statement
+# with comments stripped, whitespace collapsed and in lower case. An index to create has
+# a name of its own and a table with its schema, and no `if not exists`, which would
+# skip over the broken index an interrupted build leaves.
+_NAME = r"[a-z_][a-z0-9_]*"
+_CONCURRENT_INDEX = re.compile(
+    rf"create (?:unique )?index concurrently {_NAME} on {_NAME}\.{_NAME}\b.*"
+    rf"|drop index concurrently (?:{_NAME}\.)?{_NAME} ?;?"
+)
+
+
+def is_lone_concurrent_index(sql: str) -> bool:
+    """The file is one concurrent index statement and nothing else. PostgreSQL refuses
+    such a statement in a transaction, and the CLI (3.4.0) applies a file that holds one
+    without a transaction, so anything beside it would stay half applied."""
+    if normalize_sql(sql).count("concurrently") != 1:
+        return False
+    try:
+        statements = split_statements(sql)
+    except ValueError:  # a psql command, COPY, `begin atomic`
+        return False
+    return len(statements) == 1 and bool(
+        _CONCURRENT_INDEX.fullmatch(normalize_sql(statements[0]))
+    )
+
+
 def apply_migration(database: str, sql: str) -> None:
-    """One file in one transaction. A migration is re-runnable, so a clash with another
-    process that changes the same role row (another worktree's tests make and drop
-    roles) is retried instead of failing the run."""
+    """One file in one transaction, except a lone concurrent index (T384), which runs
+    outside one. A migration is re-runnable, so a clash with another process that
+    changes the same role row (another worktree's tests make and drop roles) is retried
+    instead of failing the run."""
+    alone = is_lone_concurrent_index(sql)
     for attempt in range(5):
-        result = run_psql(database, sql, single_transaction=True)
+        result = run_psql(database, sql, single_transaction=not alone)
         if result.returncode == 0:
             return
         if "tuple concurrently updated" not in result.stderr or attempt == 4:
