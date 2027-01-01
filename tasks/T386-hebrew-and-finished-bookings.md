@@ -127,6 +127,24 @@ Needed: yes, a change in what the AI does, with paid tests · Given on: 2027-01-
 
 ---
 
+## Review — one round at a125564, written by the orchestrator from the panel's reports
+
+| Finding | Severity | Result |
+|---|---|---|
+| E1: v12's words could lead her to propose what the salon cannot keep | blocker | fixed in 70205ef |
+| E2, E3: two orders that contradict; corrections that name a hidden tool | major | fixed in 70205ef |
+| E4: criterion 1 could pass on apologies | major | fixed in 1cdc06a |
+| M1: news of a done action lost above the summary | major | fixed in d9ca43d |
+| M2: on WhatsApp a yes written before the summary was sent booked | major | fixed in d9ca43d |
+| M3, M4: right Hebrew replies stopped (brands in a list; "ok" or a name turned the chat to English) | major | fixed in f53dd62 |
+| M5: a new proposal after a refused booking failed the turn | major | fixed in d9ca43d |
+| Q1, Q2, Q3: three tests missing | major | fixed in df72df0 |
+| E6: a fifth model call | minor | not fixed: it widens ADR-047's spend bound |
+| E9: a reply check shared with the diary | minor | not fixed: the diary is out of scope |
+| The other minors | minor | fixed in f53dd62, d9ca43d, 70205ef, df72df0, 1cdc06a |
+
+---
+
 ## Verification — at cf17f3c, written by `verifier`
 
 The app in a browser and the WhatsApp simulator's window, scripted model, the in-process fake Google (practice chat) and the demo calendar (WhatsApp), throwaway database. No real model call. Screenshots: `/mnt/project-files/T386/`.
