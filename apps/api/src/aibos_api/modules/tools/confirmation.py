@@ -58,7 +58,7 @@ import html
 import re
 import unicodedata
 import uuid
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TYPE_CHECKING, NamedTuple
@@ -934,10 +934,14 @@ def _message(text: str) -> str:
     return _STRETCHED.sub(r"\1", normalised(text))
 
 
-def _changes_nothing(norm: str, b: _Booking) -> bool:
+def _changes_nothing(
+    norm: str, b: _Booking, words_ok: Callable[[str], bool] | None = None
+) -> bool:
     """Whether the (normalised) message holds nothing but harmless words and this
     booking's own details: the one place that rule is written. `_said_yes` (the current
-    message) and the unanswered ones both read through it."""
+    message) and the unanswered ones both read through it. `words_ok` judges the words
+    left in place of the harmless ones: a change's reading has its own list and uses
+    this for the details only (`diary_change_words`)."""
     start = b.start
     if _QUESTION.search(norm) or _SAD.search(norm):
         return False
@@ -975,7 +979,7 @@ def _changes_nothing(norm: str, b: _Booking) -> bool:
         return False
     if not all(_fits(p, start.hour) for p in _parts_of_day(norm)):
         return False
-    return _is_harmless(_without_days(rest))
+    return (words_ok or _is_harmless)(_without_days(rest))
 
 
 def _said_yes(norm: str, b: _Booking) -> bool:
@@ -1113,7 +1117,8 @@ def _mentions(
     found = list(_TOKEN.finditer(text))
     words = [m[0] for m in found]
     ends = [*(m.start() for m in found[1:]), len(text)]
-    seps = [text[m.end() : end] for m, end in zip(found, ends, strict=True)]
+    # No strict zip: a message with no word at all ("👍") has one end and no word.
+    seps = [text[m.end() : end] for m, end in zip(found, ends, strict=False)]
     inside = {
         i + k
         for run in apart

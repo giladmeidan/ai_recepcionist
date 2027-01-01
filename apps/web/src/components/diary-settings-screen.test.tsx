@@ -57,7 +57,6 @@ describe.each(["he", "en"] as const)("the booking settings in %s", (locale) => {
     expect(cards).toEqual(["hair_salon", "barbershop", "nail_studio", "cosmetics"]);
     expect(out.split(esc(m.cards.fits))).toHaveLength(2);
     expect(out).toContain(esc(m.cards.without));
-    expect(out).toContain(esc(m.notYet));
     // Each card says the template's own question, and the example chat a treatment of the business.
     expect(out).toContain("מה אורך השיער?");
     expect(out).not.toContain("<form");
@@ -105,6 +104,39 @@ describe.each(["he", "en"] as const)("the booking settings in %s", (locale) => {
         esc(m.preview.offer.replace("{when}", when)),
       );
     }
+  });
+
+  it("promises no held time where the salon approves: the receptionist takes a message", () => {
+    const example = (approval: Rules["approval"]) =>
+      html(
+        locale,
+        <BookingPreview draft={draftOfRules({ ...DEFAULTS, approval })} service={null} />,
+      );
+    const offer = esc(m.preview.offer.split("{when}")[1]!);
+    for (const [approval, said] of [
+      ["always", m.preview.messageAlways],
+      ["first_visit", m.preview.messageFirst],
+    ] as const) {
+      const out = example(approval);
+      expect(out).toContain(esc(said));
+      expect(out).toContain(esc(m.preview.noted));
+      // No time is offered or booked in it.
+      expect(out).not.toContain(offer);
+      expect(out).not.toContain(esc(m.preview.booked));
+    }
+    // Where every booking is approved there is nothing of hers to cancel; a returning customer of "first visit" has,
+    // so the example and its limit stay.
+    const until = esc(m.preview.cancelUntil.split("{span}")[0]!);
+    expect(example("always")).not.toContain(esc(m.preview.cancelAsk));
+    expect(example("first_visit")).toContain(esc(m.preview.cancelAsk));
+    expect(example("first_visit")).toContain(until);
+    // What holds for nobody is not said; a returning customer of "first visit" still books.
+    expect(example("always")).not.toContain("data-preview-limits");
+    expect(example("first_visit")).toContain("data-preview-limits");
+    const never = example("never");
+    expect(never).toContain(esc(m.preview.booked));
+    expect(never).toContain(esc(m.preview.cancelAsk));
+    expect(never).not.toContain(esc(m.preview.noted));
   });
 
   const review = (settings: Rules) =>

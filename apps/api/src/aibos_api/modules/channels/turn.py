@@ -195,6 +195,7 @@ from aibos_api.modules.receptionist.contacts import ContactRecord
 from aibos_api.modules.receptionist.conversations import (
     EventRow,
     append_ending,
+    asks_a_change,
     ending_of,
     greeting_to_send,
     message_of,
@@ -1145,9 +1146,10 @@ async def _claim(
                 texts.NON_TEXT_MARKER, "reply", reply.model_dump(mode="json")
             )
 
-        # T344, what v2's booking card needs and only the channel knows (v1's rows
-        # stay as they were).
-        v2 = deps.simple is not None
+        # T344 and T353, what only the channel knows: was she sent the last reply, and
+        # was all of this read? Kept for v2 and for a chat whose last reply asks about
+        # a change; every other row of v1's stays as it was.
+        keeps = deps.simple is not None or asks_a_change(rows)
         inbound = Inbound(
             conversation_id=conversation,
             channel=CHANNEL,
@@ -1156,11 +1158,11 @@ async def _claim(
             contact=contact,
             sources=sources,
             tapped_turns=folded.tapped_turns,
-            reply_seen=v2
+            reply_seen=keeps
             and await _reply_seen(
                 deps, session, business_id, conversation, rows, batch
             ),
-            unread=v2 and (folded.non_text or folded.cut),
+            unread=keeps and (folded.non_text or folded.cut),
             greeting=await _greeting_due(session, business_id, conversation),
         )
         try:

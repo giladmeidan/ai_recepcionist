@@ -149,14 +149,17 @@ JOB_HOLDS: dict[str, set[str]] = {
     # block is the owner's act, so the job role writes none.
     "public.contact_blocks": {"SELECT"},
     # T352 (the owner's "yes" of 2026-12-30; ADR-046): the worker reads the diary and
-    # adds appointments (named columns); it changes and removes none.
+    # adds appointments (named columns). T353: it moves or cancels one the receptionist
+    # booked (named columns, one narrowed policy); it removes none.
     "public.diary_settings": {"SELECT"},
     "public.diary_staff": {"SELECT"},
     "public.diary_staff_services": {"SELECT"},
     "public.diary_staff_hours": {"SELECT"},
     "public.diary_time_off": {"SELECT"},
-    "public.diary_appointments": {"SELECT", "INSERT"},
+    "public.diary_appointments": {"SELECT", "INSERT", "UPDATE"},
 }
+# What T353's migration added, by table.
+T353_ADDS: dict[str, set[str]] = {"public.diary_appointments": {"UPDATE"}}
 # What T352's migration added, by table: a database without it holds JOB_HOLDS minus
 # these.
 T352_ADDS: dict[str, set[str]] = {
@@ -239,8 +242,9 @@ GRANTED_CASES: dict[str, set[str]] = {
     # T457: `test_the_job_roles_payment_writes_stay_inside_its_business`.
     "public.billing_payment_methods": {"INSERT", "UPDATE"},
     "public.billing_charges": {"INSERT", "UPDATE"},
-    # T352: `test_the_job_roles_diary_writes_stay_inside_its_business`.
-    "public.diary_appointments": {"INSERT"},
+    # T352: `test_the_job_roles_diary_writes_stay_inside_its_business`. T353's
+    # UPDATE: `test_the_job_changes_only_its_receptionist_s_future_appointments`.
+    "public.diary_appointments": {"INSERT", "UPDATE"},
 }
 # What T306's migration added: a database without it (`real`, until the merge window)
 # holds JOB_HOLDS minus these.
@@ -562,6 +566,15 @@ def diary_job_applied(target: Target) -> bool:
     ) == ["1"]
 
 
+def diary_changes_applied(target: Target) -> bool:
+    """T353's columns, policy and grants are on this database (not yet on `real` before
+    the merge window)."""
+    return target.sql(
+        "select count(*) from pg_attribute where attrelid = "
+        "to_regclass('public.diary_appointments') and attname = 'by_receptionist'"
+    ) == ["1"]
+
+
 def test_the_catalog_read_behind_the_job_guard_sees_real_grants(
     target: Target, entry: Entry, job_principal: JobPrincipal
 ) -> None:
@@ -583,6 +596,8 @@ def test_the_catalog_read_behind_the_job_guard_sees_real_grants(
         expected = expected - T331_ADDS.get(entry.table, set())
     if not diary_job_applied(target):
         expected = expected - T352_ADDS.get(entry.table, set())
+    if not diary_changes_applied(target):
+        expected = expected - T353_ADDS.get(entry.table, set())
     if not sources_applied(target):
         expected = expected if entry.table == "public.businesses" else set()
     elif entry.table == "public.documents" and not t207_applied(target.database):
@@ -2503,7 +2518,7 @@ def test_the_job_roles_diary_writes_stay_inside_its_business(
     target: Target, auth_users: AuthUsers, job_principal: JobPrincipal
 ) -> None:
     """The job for A reads A's diary and nothing of B's, adds A's appointments through
-    named columns, and changes and removes nothing."""
+    named columns, and removes nothing. What it may change is the next test's."""
     if not diary_job_applied(target):
         pytest.skip(f"T352's grants are not on the {target.name} ({DECLARED_ABSENT})")
     user_a, user_b = auth_users
@@ -2555,4 +2570,99 @@ def test_the_job_roles_diary_writes_stay_inside_its_business(
         ):
             assert job(sql, business=a) == ([], "42501"), sql
     # Every probe was rolled back: nothing of A's or B's changed.
+    assert stored() == before
+
+
+def test_the_job_changes_only_its_receptionist_s_future_appointments(
+    target: Target, auth_users: AuthUsers, job_principal: JobPrincipal
+) -> None:
+    """T353, criterion 12. As the worker's role: the UPDATE works for its own business's
+    future row the receptionist booked; it touches none that is the desk's, past,
+    cancelled or another business's; another column, an unmarked change and DELETE are
+    refused. A row's id is the business's own here, so each probe names one row."""
+    if not diary_changes_applied(target):
+        pytest.skip(f"T353's grants are not on the {target.name} ({DECLARED_ABSENT})")
+    user_a, user_b = auth_users
+    a, b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
+    rows: dict[str, uuid.UUID] = {}
+
+    def add(business: Any, name: str, starts: str, ours: bool, status: str) -> None:
+        rows[name] = uuid.uuid4()
+        target.sql(
+            "insert into public.diary_appointments (id, business_id, staff_id, "
+            "service_id, service_name, starts_at, ends_at, customer_name, phone, "
+            f"request_key, by_receptionist, status) values ('{rows[name]}', "
+            f"'{business}', '{business}', '{business}', 'S', {starts}, "
+            f"{starts} + interval '30 minutes', 'N', '+972509999999', "
+            f"gen_random_uuid(), {str(ours).lower()}, '{status}')"
+        )
+
+    for business in (a, b):
+        target.sql(SEED_DIARY.format(b=business))
+    add(a, "mine", "now() + interval '400 days'", True, "booked")
+    add(a, "desk", "now() + interval '401 days'", False, "booked")
+    add(a, "past", "now() - interval '1 day'", True, "booked")
+    add(a, "cancelled", "now() + interval '402 days'", True, "cancelled")
+    add(b, "theirs", "now() + interval '400 days'", True, "booked")
+
+    def stored() -> list[str]:
+        return target.sql(
+            "select md5(t::text) from public.diary_appointments t order by 1"
+        )
+
+    before = stored()
+    move = (
+        "update public.diary_appointments set staff_id = staff_id, "
+        "starts_at = starts_at + interval '1 hour', "
+        "ends_at = ends_at + interval '1 hour', "
+        "customer_change = 'moved', updated_at = now() where id = %(id)s returning id"
+    )
+    cancel = (
+        "update public.diary_appointments set status = 'cancelled', "
+        "customer_change = 'cancelled', updated_at = now() "
+        "where id = %(id)s returning id"
+    )
+    # Each of these leaves its own future row in a state the policy refuses.
+    refused = {
+        "unmarked": "starts_at = starts_at + interval '1 hour'",
+        "cancelled unmarked": "status = 'cancelled'",
+        "cancelled as moved": "status = 'cancelled', customer_change = 'moved'",
+        "booked as cancelled": "customer_change = 'cancelled'",
+        "not come": "status = 'no_show', customer_change = 'cancelled'",
+        "into the past": "starts_at = now() - interval '2 hours', "
+        "ends_at = now() - interval '1 hour', customer_change = 'moved'",
+    }
+    ungranted = (
+        "business_id = business_id",
+        "id = id",
+        "by_receptionist = true",
+        "customer_name = 'x'",
+        "phone = '+972500000000'",
+        "service_id = service_id",
+        "service_name = 'x'",
+        "answers = null",
+        "request_key = request_key",
+        "created_at = now()",
+    )
+    with login_connection(target.database, job_principal) as connection:
+
+        def job(sql: str, name: str) -> tuple[list[tuple[Any, ...]], str | None]:
+            return run_as_job(connection, job_principal, a, sql, {"id": rows[name]})
+
+        for sql in (move, cancel):
+            assert job(sql, "mine") == ([(rows["mine"],)], None), sql
+            for name in ("desk", "past", "cancelled", "theirs"):
+                assert job(sql, name) == ([], None), (name, sql)
+        for why, assignments in refused.items():
+            sql = (
+                f"update public.diary_appointments set {assignments} "
+                "where id = %(id)s returning id"
+            )
+            assert job(sql, "mine") == ([], "42501"), why
+        for assignment in ungranted:
+            sql = f"update public.diary_appointments set {assignment} where id = %(id)s"
+            assert job(sql, "mine") == ([], "42501"), assignment
+        assert job(
+            "delete from public.diary_appointments where id = %(id)s", "mine"
+        ) == ([], "42501")
     assert stored() == before

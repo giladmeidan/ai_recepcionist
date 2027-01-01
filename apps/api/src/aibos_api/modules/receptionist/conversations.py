@@ -24,7 +24,7 @@ scopes of their own. Nothing here holds a connection while a model works.
 
 import json
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from typing import Any
@@ -65,6 +65,7 @@ from aibos_api.modules.snapshots.service import (
     list_snapshots,
     store_draft,
 )
+from aibos_api.modules.tools import ATTEMPT, CHANGE
 
 READERS = frozenset(Role)
 # A chat is busy while its last turn has no ending and is younger than this; an older
@@ -312,12 +313,24 @@ def is_open(rows: list[EventRow], turn: int) -> bool:
 # chat, not an action: `read` is what `check_availability` found (T301), `bookings_read`
 # what the calendar said of the contact's earlier bookings (T324, `earlier.py`),
 # `failed` a booking the calendar did not let through (T330), `proposal` what v2's
-# `propose_booking` accepted (T344), which `confirm_booking` alone may book. None backs
-# a claim; the second and the last are never shown to the model or a page.
+# `propose_booking` accepted (T344), which `confirm_booking` alone may book, `change`
+# what `propose_change` accepted (T353), which only the customer's yes makes. None backs
+# a claim; `bookings_read`, `proposal` and `change` are never shown to the model or a
+# page.
 BOOKINGS_READ = "bookings_read"
 FAILED = "failed"
 PROPOSAL = "proposal"
-_RECORD_KEYS = ("read", BOOKINGS_READ, FAILED, PROPOSAL)
+
+
+def asks_a_change(rows: Sequence[EventRow]) -> bool:
+    """Does the chat's last reply hold a move or a cancellation to say yes to (T353)?"""
+    answered = max((r.turn for r in rows if r.kind == "reply"), default=None)
+    return any(
+        r.turn == answered and r.kind == "action" and CHANGE in r.payload for r in rows
+    )
+
+
+_RECORD_KEYS = ("read", BOOKINGS_READ, FAILED, PROPOSAL, CHANGE, ATTEMPT)
 
 
 def _is_record(payload: Mapping[str, Any]) -> bool:

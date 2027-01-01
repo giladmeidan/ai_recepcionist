@@ -201,9 +201,9 @@ COLUMN_GRANT_TABLES: dict[str, ColumnGrant] = {
         ("id", "blocked_at", "blocked_by", "source"),
         ("unblocked_at", "unblocked_by"),
     ),
-    # T347 (ADR-046): INSERT is table-level (the keys start with `business_id`); an
-    # update never moves a row to another business, and an appointment's customer,
-    # treatment and request key never change.
+    # T347 (ADR-046): INSERT is table-level (the keys start with `business_id`; but see
+    # the appointments, T353); an update never moves a row to another business, and an
+    # appointment's customer, treatment and request key never change.
     "public.diary_settings": ColumnGrant(
         None,
         (),
@@ -224,8 +224,34 @@ COLUMN_GRANT_TABLES: dict[str, ColumnGrant] = {
     "public.diary_staff": ColumnGrant(
         None, (), ("employee_id", "is_active", "name", "updated_at")
     ),
+    # T353: INSERT names its columns, so that no member says `by_receptionist` or
+    # `customer_change` of a new row; a change at the desk clears `customer_change`.
     "public.diary_appointments": ColumnGrant(
-        None, (), ("ends_at", "staff_id", "starts_at", "status", "updated_at")
+        (
+            "answers",
+            "business_id",
+            "created_at",
+            "customer_name",
+            "ends_at",
+            "id",
+            "phone",
+            "request_key",
+            "service_id",
+            "service_name",
+            "staff_id",
+            "starts_at",
+            "status",
+            "updated_at",
+        ),
+        ("by_receptionist", "customer_change"),
+        (
+            "customer_change",
+            "ends_at",
+            "staff_id",
+            "starts_at",
+            "status",
+            "updated_at",
+        ),
     ),
     # T351: the draft's row never moves to another business.
     "public.diary_drafts": ColumnGrant(
@@ -1154,6 +1180,16 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
             "staff_id",
             "starts_at",
         ),
+        # T353 (the owner's "yes" of 2026-12-31): the customer's move or cancel, only
+        # by the narrowed policy of `JOB_NARROWED`.
+        "UPDATE": (
+            "customer_change",
+            "ends_at",
+            "staff_id",
+            "starts_at",
+            "status",
+            "updated_at",
+        ),
     },
 }
 # Required only where `job["channels"]` (T315's migration is applied), allowed on
@@ -1199,6 +1235,8 @@ T457_COLUMN_KEYS = frozenset(
 )
 # The same for T352's (required only where `job["diary"]`).
 T352_COLUMN_KEYS = frozenset({("public.diary_appointments", "INSERT")})
+# The same for T353's (required only where `job["diary_changes"]`).
+T353_COLUMN_KEYS = frozenset({("public.diary_appointments", "UPDATE")})
 # What T455's migration added to a list above: required only where `job["statements"]`,
 # allowed on every database.
 T455_JOB_COLUMNS: dict[tuple[str, str], tuple[str, ...]] = {
@@ -1311,6 +1349,22 @@ JOB_NARROWED: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
         "w",
         f"({_JOB} AND (status = ANY (ARRAY['pending'::text, 'unknown'::text])))",
         _JOB,
+    ),
+    # T353: the worker changes only an appointment the receptionist booked that is
+    # still booked and ahead by the database's clock, and only to a marked move or a
+    # marked cancellation.
+    ("public.diary_appointments", "diary_appointments_update_job"): (
+        "w",
+        (
+            f"({_JOB} AND by_receptionist AND (status = 'booked'::text) AND "
+            "(starts_at > now()))"
+        ),
+        (
+            f"({_JOB} AND by_receptionist AND (starts_at > now()) AND "
+            "(((status = 'booked'::text) AND (customer_change = 'moved'::text)) OR "
+            "((status = 'cancelled'::text) AND "
+            "(customer_change = 'cancelled'::text))))"
+        ),
     ),
 }
 # What the same policy is on a database before T043's migrations (`real` until the
@@ -1433,6 +1487,9 @@ select jsonb_build_object(
     'diary', exists (
       select from pg_attribute where attrelid = to_regclass('public.diary_appointments')
         and attname = 'answers' and not attisdropped),
+    'diary_changes', exists (
+      select from pg_attribute where attrelid = to_regclass('public.diary_appointments')
+        and attname = 'by_receptionist' and not attisdropped),
     'websites', exists (
       select from pg_attribute where attrelid = to_regclass('public.knowledge_sources')
         and attname = 'address' and not attisdropped),
@@ -1670,6 +1727,7 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "claims_sweep": False,
         "lanes": False,
         "diary": False,
+        "diary_changes": False,
         "worker": False,
     }
 
@@ -1933,6 +1991,7 @@ def job_column_findings(rel: Mapping[str, Any], job: Mapping[str, Any]) -> list[
                 | T455_COLUMN_KEYS
                 | T457_COLUMN_KEYS
                 | T352_COLUMN_KEYS
+                | T353_COLUMN_KEYS
             ):
                 continue
             later = (
@@ -1960,6 +2019,7 @@ def job_column_findings(rel: Mapping[str, Any], job: Mapping[str, Any]) -> list[
         ("statements", T455_COLUMN_KEYS),
         ("payments", T457_COLUMN_KEYS),
         ("diary", T352_COLUMN_KEYS),
+        ("diary_changes", T353_COLUMN_KEYS),
     ):
         if not (job["applied"] and job.get(flag)):
             continue
