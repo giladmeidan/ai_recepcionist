@@ -9,6 +9,8 @@ migration, `store_draft`, the readers' filters, a simulation chat started on a s
 
 T043, 18 December 2026 (ADR-044), the "T043 residual (Q4, accepted again)" of the Consequences and the Revisit line are answered. The job role keeps SELECT on `simulation_runs` and INSERT on `simulation_results`, unchanged; they are reached by the worker login only, because the API login can no longer become the job role (ADR-020's note of the same date). The residual that stays is the worker login's (ADR-044 D6).
 
+T379, 1 January 2027 (ADR-047): decision 4's order is answered. A scenario waits in the background lane with the lowest priority, so no customer's turn waits behind one and every other background job goes first; still one scenario of a business at a time.
+
 T368, 1 January 2027, approved by the owner: decision 1's "drafts never appear in ... the playground" no longer holds. "שיחת ניסיון" may pin a stored draft, for an owner or administrator only: `receptionist.start_conversation(draft=True)` stores it with `store_draft` (a draft equal to a numbered version reuses that row), and every read of a chat's snapshot goes through one door, `chat_snapshot`, which gives a version-less row only to a playground chat read by one of `DRAFT_WRITERS`, or to the job's simulation chat. The role rule is code, not RLS (any member can select a snapshot row, as before). The rest of decision 1 stands: a draft is never live, numbered, listed by `list_snapshots` or in the history. The rows are kept (BEFORE_PILOT).
 
 T369, 1 January 2027 (the owner chose option B, T369-1): **a small change may be published after a short run.** It amends decisions 3 and 7 for
