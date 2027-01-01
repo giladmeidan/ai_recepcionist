@@ -208,7 +208,7 @@ finding (any role can set them). **F2, F3, S4, Q, S9:** the enqueue function's A
 `private` holds exactly `is_business_member` and `job_business_id` (the helper: invoker, `stable`,
 `search_path=""`, owner `postgres`, EXECUTE for `postgres` and the job role only), and `private`'s ACL adds the
 job role's USAGE; the job role may hold only USAGE on `procrastinate` and EXECUTE on `aibos_enqueue_v1` there
-(and, from T315, on `aibos_enqueue_v2`, which only it may call)
+(and on `aibos_enqueue_v2`, T315, and `_v3` and `_v4`, T379; only it may call v2 and v4)
 (`acl_violation` takes `job_role`); S9 allows `aibos_job` and `aibos_queue` only to `aibos_worker` (since T043, below; before it `aibos_api` held both) and
 `authenticated` to `aibos_api`, and nothing else; the job role has no table read of the sealed WhatsApp token (the
 function `private.job_channel_token` is its one path, T043).
@@ -408,8 +408,8 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   own users (a name passed to `emailOf` is used by one spec only), its own businesses, SQL only on its own business
   (`runBusinessSql`, which also follows a throwaway database), mail by one address. The state of the scripted
   servers is kept by business (T341): the text that fails once, the booking slot and the calendar of `chat_api.py`, the
-  parking answer of `e2e_worker.py`. New state there is kept the same way. The worker takes one job at a time, so a
-  file's reading can wait behind another's (the waits of 60 to 150 s allow for it).
+  parking answer of `e2e_worker.py`. New state there is kept the same way. The worker is one process for
+  both lanes (ADR-047): several jobs at once, one reading at a time for a business (the waits of 60 to 150 s allow for it).
 - **A test again and again (T341).** `make e2e E2E_ARGS='--repeat-each 5 -g journey'` shows a flake: each round has its own
   users, and the cleanup removes every round's.
 - **One run per worktree.** Run one `make e2e` at a time in a worktree, and not at the same time as

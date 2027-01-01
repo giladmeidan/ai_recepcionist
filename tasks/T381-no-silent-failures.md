@@ -6,12 +6,12 @@ track: full
 tags: ai, schema, security, ui
 depends: T353, T379, T380
 touches: `apps/api` (`channels`, a little of `receptionist` and `core`), `apps/workers`, a migration, the words of one handoff reason in `apps/web`, runbook, an ADR
-status: planned
+status: building
 lane: project thread
 branch: task/T381-no-silent-failures
 pr:
 done:
-waits: T353 (#228), T379 and T380 (#240) to be merged
+waits: T353 (#228) merges first
 spend:
 ---
 # T381: Somebody is told when the receptionist stops working

@@ -2,9 +2,11 @@
 
 import { useActionState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Alert, Card } from "@aibos/ui";
+import { Alert, buttonVariants, Card } from "@aibos/ui";
 import type { ShortTest } from "../api/simulation";
 import { orUnavailable } from "../business/or-unavailable";
+import { staffPath } from "../business/sections";
+import { getPathname } from "../i18n/navigation";
 import { startRunAction, type StartState } from "../simulation/actions";
 import { WHY_NOT_SHORT } from "../simulation/short";
 import { useScenarioTitle } from "./simulation-words";
@@ -21,18 +23,20 @@ const START: StartState = { status: "idle" };
 const start = orUnavailable<StartState>(startRunAction, () => ({ status: "unavailable" }));
 
 // Why only the full test will do, in words; a code this screen does not know is said without its name.
-export function useWhyNotShort() {
-  const t = useTranslations("Simulation.short.why");
+// `nobodyAtAll` (T387): nobody of the team works at any open time, so the full test finds no time either.
+export function useWhyNotShort(nobodyAtAll = false) {
+  const t = useTranslations("Simulation.short");
   return (code: string): string => {
+    if (code === "nobody_works_then" && nobodyAtAll) return t("nobodyAtAll");
     const known = WHY_NOT_SHORT.find((item) => item === code);
-    return known ? t(known) : t("unknown");
+    return known ? t(`why.${known}`) : t("why.unknown");
   };
 }
 
 // What a start that was refused says.
-function Refused({ state }: { state: StartState }) {
+function Refused({ state, nobodyAtAll }: { state: StartState; nobodyAtAll: boolean }) {
   const t = useTranslations("Simulation");
-  const why = useWhyNotShort();
+  const why = useWhyNotShort(nobodyAtAll);
   if (state.status === "idle" || state.status === "started") return null;
   const text =
     state.status !== "refused"
@@ -52,18 +56,28 @@ export function ShortTestCard({
   short,
   canRun,
   going,
+  onStarted,
+  nobodyAtAll = false,
 }: {
   businessId: string;
   short: ShortTest;
   canRun: boolean;
   // A run is going on: another one waits.
   going: boolean;
+  // The card is gone once its test runs, so the screen around it says that it started.
+  onStarted?: () => void;
+  // The overview's `nobody_works`.
+  nobodyAtAll?: boolean;
 }) {
   const t = useTranslations("Simulation.short");
   const locale = useLocale();
   const title = useScenarioTitle();
-  const why = useWhyNotShort();
-  const [state, formAction] = useActionState(start, START);
+  const why = useWhyNotShort(nobodyAtAll);
+  const [state, formAction] = useActionState(async (was: StartState, form: FormData) => {
+    const now = await start(was, form);
+    if (now.status === "started") onStarted?.();
+    return now;
+  }, START);
   const allowed = short.why_not == null;
   return (
     <section aria-labelledby="short-test" data-short={allowed ? "offered" : "refused"}>
@@ -72,7 +86,17 @@ export function ShortTestCard({
           {t(allowed ? "title" : "refusedTitle")}
         </h2>
         {!allowed ? (
-          <p className="text-sm text-muted-foreground">{why(short.why_not ?? "")}</p>
+          <>
+            <p className="text-sm text-muted-foreground">{why(short.why_not ?? "")}</p>
+            {short.why_not === "nobody_works_then" && (
+              <a
+                href={getPathname({ href: staffPath(businessId), locale })}
+                className={buttonVariants({ variant: "secondary", className: "self-start" })}
+              >
+                {t("toStaff")}
+              </a>
+            )}
+          </>
         ) : (
           <>
             <p className="text-sm text-foreground">
@@ -88,6 +112,11 @@ export function ShortTestCard({
                 ))}
               </ul>
             </div>
+            {short.team_note != null && (
+              <p data-team-note className="text-sm text-muted-foreground">
+                {t(`teamNote.${short.team_note}`)}
+              </p>
+            )}
             <NotTested />
             {canRun && (
               <form action={formAction}>
@@ -100,7 +129,7 @@ export function ShortTestCard({
             )}
           </>
         )}
-        <Refused state={state} />
+        <Refused state={state} nobodyAtAll={nobodyAtAll} />
       </Card>
     </section>
   );

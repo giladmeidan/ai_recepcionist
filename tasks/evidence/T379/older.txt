@@ -1,0 +1,18 @@
+$ python -m tests.load.worker_lanes older    # at f1b3187, 2027-01-01T10:19Z
+cluster snapshot: 0 row(s) left out (roles matching ^t[0-9]{3})
+throwaway fixture: 20261128164213_queue_role.sql left out (the worker login's file supersedes it; its roles exist, mode A)
+throwaway fixture: 20261201144440_job_role.sql left out (the worker login's file supersedes it; its roles exist, mode A)
+Criterion 6: jobs queued before the change run after it, and an older worker
+beside both lanes does no harm. The older code: 370944b4e773.
+  held   22 jobs queued before: 0 not run
+  jobs run by each process: {'old': 87, 'customers': 41, 'background': 40}
+  held   each of the three ran some
+  then both lanes stopped; the older worker alone ran 20
+  held   220 messages: 0 lost, 0 taken twice
+  held   124 replies to 20 contacts, out of order, repeated or short of the last message: 0
+  jobs: {'succeeded': 168}
+  held   every job succeeded
+  held   files read: {'done': 4}
+  turn jobs of one contact that overlapped: 1
+  took 39 s
+exit 0

@@ -7,10 +7,12 @@ and the scenario's place in it (1 to the run's count): the queue's library logs 
 arguments, and everything else is read from the run.
 
 A RUN IS A CHAIN. Scenario 1 is queued by the request; each job plays ITS scenario,
-writes its result and, in the SAME transaction, queues the next. `WORKER_CONCURRENCY` is
-1 and serves every business's WhatsApp turns, so a run must never hold the worker for
-minutes: a customer's turn waits behind at most one scenario (seconds), never behind the
-whole run. Because the result and the next job are one transaction, a retry that finds
+writes its result and, in the SAME transaction, queues the next. Its lane is
+`background` and its priority the lowest there (T379, ADR-047): no customer waits behind
+a scenario, and every other background job goes first. A business has one background job
+at a time, and a run never holds that place for minutes: a file its owner uploads
+meanwhile waits behind at most one scenario (seconds), never behind the whole run.
+Because the result and the next job are one transaction, a retry that finds
 the result there has nothing to queue, and a retry that does not find it plays again in
 its own chat (`runner.chat_id`: a retried job never starts a second one) and its turns'
 keys are the same, so nothing is asked of the model twice for a line that has an ending.
@@ -81,6 +83,7 @@ SIMULATION_SCENARIO = JobDefinition(
     payload_model=ScenarioPayload,
     max_attempts=MAX_ATTEMPTS,
     retry_wait_seconds=RETRY_WAIT_SECONDS,
+    priority=0,  # after everything else in the background lane
 )
 # What a process that only ENQUEUES simulation jobs must know (a queue refuses a job it
 # does not know): the API's own queue adds this to the other jobs.

@@ -258,6 +258,20 @@ describe.each(LOCALES)("the simulation screen in %s", (locale) => {
     expect(out).toContain(esc(t.checks.safetyNote));
   });
 
+  it("a Hebrew-only salon's English chat is not said to be a Hebrew one (T385)", () => {
+    const checks = [
+      {
+        code: "reply_script",
+        passed: false,
+        safety: false,
+        params: { expected: "hebrew", hebrew_letters: 0 },
+      },
+    ];
+    const out = draw(locale, finishedWithFailure({ scenario: scenario({ checks }) }));
+    expect(out).toContain(esc(m(locale).Simulation.reason.reply_script_hebrew));
+    expect(out).not.toContain(esc(m(locale).Simulation.reason.reply_script_latin));
+  });
+
   it("words every check's reason from its code and params, and never shows a code it does not know", () => {
     const failed = (code: string, params: Record<string, unknown> = {}) => ({
       code,
@@ -488,6 +502,10 @@ describe.each(LOCALES)("the simulation screen in %s", (locale) => {
       ]),
     });
     expect(draw(locale, going, { status: "started" })).toContain(esc(t.started));
+    // One line on the screen, not two (T385): the other stays for the button it describes.
+    const line = (html: string) => /<p id="simulation-going" class="([^"]*)"/.exec(html)?.[1];
+    expect(line(draw(locale, going, { status: "started" }))).toBe("sr-only");
+    expect(line(draw(locale, going))).not.toContain("sr-only");
     expect(draw(locale, finishedWithFailure(), { status: "started" })).not.toContain(
       esc(t.started),
     );
@@ -562,6 +580,8 @@ describe.each(["he", "en"] as const)("the short test of a small change in %s (T3
     "change_cannot_be_tried",
     "last_full_run_failed",
     "closed_now",
+    "full_run_going",
+    "nobody_works_then",
   ] as const)("says why only the full test will do: %s", (why) => {
     const out = draw(
       locale,
@@ -573,6 +593,24 @@ describe.each(["he", "en"] as const)("the short test of a small change in %s (T3
     expect(card).toContain(esc(m.short.why[why]));
     expect(card).not.toContain("<button");
     expect(card).not.toContain(why);
+  });
+
+  it("says when nobody typed who works at the new hours, and only then (T385)", () => {
+    const withTeam = (team_note: string | null) =>
+      cardOf(draw(locale, props({ overview: overview({ short: offer({ team_note }) }) })))!;
+    expect(withTeam("opening_hours")).toContain(esc(m.short.teamNote.opening_hours));
+    expect(withTeam("diary")).toContain(esc(m.short.teamNote.diary));
+    expect(withTeam("diary")).toContain(esc(m.short.run));
+    expect(withTeam(null)).not.toContain("data-team-note");
+  });
+
+  it("leads to the team's screen when nobody works then", () => {
+    const why = (why_not: string) =>
+      cardOf(
+        draw(locale, finishedWithFailure({ overview: overview({ short: offer({ why_not }) }) })),
+      )!;
+    expect(why("nobody_works_then")).toContain("/diary/staff");
+    expect(why("too_many_changes")).not.toContain("/diary/staff");
   });
 
   it("says nothing where there is nothing to say, and never a raw code", () => {
@@ -596,6 +634,8 @@ describe.each(["he", "en"] as const)("the short test of a small change in %s (T3
   it("the results of a short run say so, with its own mark and its own run again", () => {
     const out = draw(locale, afterShort());
     expect(out).toContain(esc(m.short.wasTitle));
+    expect(out).not.toContain("data-team-note");
+    expect(draw(locale, afterShort({ team_note: "diary" }))).toContain(esc(m.short.teamNote.after));
     expect(out).toContain(esc(m.short.wasNotTested));
     expect(out).toContain(esc(m.short.notTestedText));
     expect(out).toMatch(new RegExp(`${esc(m.counters.mark)}</dt><dd[^>]*><bdi>100%`));
@@ -623,6 +663,110 @@ describe.each(["he", "en"] as const)("the short test of a small change in %s (T3
     });
     expect(out).toContain(esc(m.short.why.closed_now));
     expect(out).not.toContain(esc(m.refusal.simulation_not_ready));
+  });
+
+  it("says why the booking scenario may fail when nobody works, with the team's screen (T387)", () => {
+    const out = draw(locale, props({ overview: overview({ nobody_works: true }) }));
+    expect(out).toContain(esc(m.nobodyWorks.title));
+    expect(out).toContain(esc(m.nobodyWorks.text));
+    expect(out).toContain(`href="${prefix(locale)}/businesses/${ID}/diary/staff"`);
+    expect(out).toContain(esc(m.short.toStaff));
+    // Beside a failed run too, and gone when somebody works then.
+    const ran = (nobody_works: boolean) =>
+      draw(
+        locale,
+        finishedWithFailure({
+          overview: overview({ nobody_works, latest_on_draft: run(), latest: run() }),
+        }),
+      );
+    expect(ran(true)).toContain(esc(m.nobodyWorks.text));
+    expect(ran(false)).not.toContain(esc(m.nobodyWorks.text));
+    expect(ran(false)).not.toContain("/diary/staff");
+  });
+
+  const toStaff = (out: string) => out.split("/diary/staff").length - 1;
+
+  it("says it once, and promises no time, when nobody works at any time (review U1)", () => {
+    const card = offer({ why_not: "nobody_works_then", scenarios: [] });
+    const shown = (nobody_works: boolean) =>
+      draw(locale, props({ overview: overview({ nobody_works, short: card, latest: run() }) }));
+    const all = shown(true);
+    expect(cardOf(all)).toContain(esc(m.short.nobodyAtAll));
+    expect(all).not.toContain(esc(m.short.why.nobody_works_then));
+    expect(all).not.toContain(esc(m.nobodyWorks.text));
+    expect(toStaff(all)).toBe(1);
+    // Nobody at the new hours only: the full test does find a time, and the card says so.
+    const newHours = shown(false);
+    expect(cardOf(newHours)).toContain(esc(m.short.why.nobody_works_then));
+    expect(newHours).not.toContain(esc(m.short.nobodyAtAll));
+    // Another reason on the card: its own sentence, and the notice beside it.
+    const other = draw(
+      locale,
+      props({
+        overview: overview({
+          nobody_works: true,
+          short: offer({ why_not: "too_many_changes", scenarios: [] }),
+          latest: run(),
+        }),
+      }),
+    );
+    expect(other).toContain(esc(m.nobodyWorks.text));
+    expect(toStaff(other)).toBe(1);
+    // A start that was refused says the same as the card.
+    const refused = draw(
+      locale,
+      props({ overview: overview({ nobody_works: true, short: card, latest: run() }) }),
+      { status: "refused", code: "simulation_not_ready", blockers: ["nobody_works_then"] },
+    );
+    expect(refused).not.toContain(esc(m.short.why.nobody_works_then));
+  });
+
+  it("puts the team's button where an alert's actions go (review U2)", () => {
+    const out = draw(locale, props({ overview: overview({ nobody_works: true }) }));
+    const after = out.split(esc(m.nobodyWorks.text))[1]!;
+    expect(after).toMatch(/^<\/div><\/div><div[^>]*><a [^>]*diary\/staff/);
+  });
+
+  it("after a failed short test advises by where the time came from (review E1)", () => {
+    const google = draw(locale, afterShort({ team_note: "opening_hours" }));
+    expect(google).toContain(esc(m.short.teamNote.afterOpeningHours));
+    expect(google).not.toContain(esc(m.short.teamNote.after));
+    const diary = draw(locale, afterShort({ team_note: "diary" }));
+    expect(diary).not.toContain(esc(m.short.teamNote.afterOpeningHours));
+  });
+
+  it("says the notes and the diary may disagree after a failed booking of a full run (review E2)", () => {
+    const TEAM = { generator_version: "scenarios-v2-team-30a000" };
+    const booked = (
+      runOver: Record<string, unknown> = {},
+      state = "failed",
+      over: Record<string, unknown> = {},
+    ) => {
+      const full = { ...TEAM, ...runOver };
+      const booking = { ...status(0, state), key: "booking_free", title: "booking_free" };
+      return draw(
+        locale,
+        props({
+          overview: overview({
+            team_notes: true,
+            latest_on_draft: run(full),
+            latest: run(full),
+            ...over,
+          }),
+          run: { run: run(full), scenarios: [booking] } as unknown as RunDetail,
+        }),
+      ).includes(esc(m.notesDisagree));
+    };
+    expect(booked()).toBe(true);
+    expect(booked({}, "passed")).toBe(false);
+    expect(booked({}, "failed", { team_notes: false })).toBe(false);
+    expect(booked({}, "failed", { nobody_works: true })).toBe(false); // that notice says why
+    expect(booked({ generator_version: "scenarios-v2" })).toBe(false); // not by the diary
+    expect(booked({ generator_version: "scenarios-v2-short-v4-30a000", scope: "short" })).toBe(
+      false,
+    );
+    expect(booked({ state: "running" })).toBe(false);
+    expect(booked({ matches_draft: false })).toBe(false);
   });
 
   it("a result links to the detail it is about", () => {

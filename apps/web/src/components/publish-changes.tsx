@@ -91,6 +91,9 @@ function useWords() {
     if (last === "topic" && facts.has(`topics.${raw}` as never))
       return facts(`topics.${raw}` as never);
     if (name === "category" && categories.has(raw as never)) return categories(raw as never);
+    // A price as it is said: 100 and not 100.00, and 99.90 as it is.
+    if (sectionName === "services" && name.startsWith("price.") && /^\d+\.00$/.test(raw))
+      return raw.slice(0, -3);
     if (name === "languages") return languageNames(raw.split(", "));
     return raw;
   };

@@ -1,0 +1,22 @@
+$ python -m tests.load.worker_lanes connections    # at f1b3187, 2027-01-01T10:19Z
+cluster snapshot: 0 row(s) left out (roles matching ^t[0-9]{3})
+throwaway fixture: 20261128164213_queue_role.sql left out (the worker login's file supersedes it; its roles exist, mode A)
+throwaway fixture: 20261201144440_job_role.sql left out (the worker login's file supersedes it; its roles exist, mode A)
+What both lanes open at full work: 8 turns and 2 readings of 3 parts at once,
+and how long a job waits for a connection, with a spend gate of 2 and of 4.
+  a gate of 2:
+  connections at most: customers, gate 2 23, background, gate 2 15; together at one moment 38 (1090 looks at pg_stat_activity)
+  customers, gate 2: jobs pool taken 3090 times, waited 1 ms or more 0 times, longest 0.0 ms
+  customers, gate 2: gate pool taken 192 times, waited 1 ms or more 8 times, longest 23.6 ms
+  background, gate 2: jobs pool taken 174 times, waited 1 ms or more 0 times, longest 0.0 ms
+  background, gate 2: gate pool taken 96 times, waited 1 ms or more 36 times, longest 25.9 ms
+  jobs: {'succeeded': 224}
+  a gate of 4:
+  connections at most: customers, gate 4 25, background, gate 4 17; together at one moment 42 (1143 looks at pg_stat_activity)
+  customers, gate 4: jobs pool taken 3090 times, waited 1 ms or more 0 times, longest 0.0 ms
+  customers, gate 4: gate pool taken 192 times, waited 1 ms or more 2 times, longest 12.8 ms
+  background, gate 4: jobs pool taken 174 times, waited 1 ms or more 0 times, longest 0.0 ms
+  background, gate 4: gate pool taken 96 times, waited 1 ms or more 2 times, longest 2.6 ms
+  jobs: {'succeeded': 448}
+  took 49 s
+exit 0

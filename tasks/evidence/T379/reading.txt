@@ -1,0 +1,15 @@
+$ python -m tests.load.worker_lanes reading    # at f1b3187, 2027-01-01T10:10Z
+cluster snapshot: 0 row(s) left out (roles matching ^t[0-9]{3})
+throwaway fixture: 20261128164213_queue_role.sql left out (the worker login's file supersedes it; its roles exist, mode A)
+throwaway fixture: 20261201144440_job_role.sql left out (the worker login's file supersedes it; its roles exist, mode A)
+Criterion 1: while a reading of 300 s runs, a customer of another salon gets
+the reply as fast as with no reading (within 1 s of it). A turn's model: 1 s.
+  the reading's first attempt ran 300.0 s, 3 parts at once
+  held   30 turns ended while it ran
+  with no reading: fastest 1.07 s, median 1.09 s, slowest 1.19 s (30 customers)
+  with the reading: fastest 1.07 s, median 1.09 s, slowest 1.13 s (30 customers)
+  held   slowest with it less fastest without it: 0.05 s (1 s)
+  the source afterwards: ['done']
+  connections at most: background 11, customers 7; together at one moment 18 (15785 looks at pg_stat_activity)
+  took 349 s
+exit 0

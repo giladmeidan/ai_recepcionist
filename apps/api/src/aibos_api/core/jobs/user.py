@@ -1,12 +1,10 @@
 """Enqueue from a user's transaction (ADR-018 decision 8, decided by T206; ADR-026).
 
-A user route runs as `authenticated`, which has nothing in the queue's schema. The one
-function the queue gives the API's login, `aibos_enqueue_v1`, is executable by that
-login
-only. So for the ONE enqueue the transaction-local role goes back to the session user
-(the
-login, `aibos_api`) and, as soon as the enqueue is done, to `authenticated` again.
-Nothing
+A user route runs as `authenticated`, which has nothing in the queue's schema. The plain
+enqueue the queue gives the API's login (`aibos_enqueue_v3`) is executable by that login
+and the job role only. So for the ONE enqueue the transaction-local role goes back to
+the session user (the login, `aibos_api`) and, as soon as the enqueue is done, to
+`authenticated` again. Nothing
 else runs in between: no user statement, no policy-bound read. The role is
 transaction-local (never a session-level setting), so the next transaction on a pooled
 connection starts as the login's own default either way.

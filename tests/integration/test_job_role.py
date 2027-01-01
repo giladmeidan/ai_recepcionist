@@ -64,6 +64,7 @@ from tests.support.migration_window import (
     t206_applied,
     t207_applied,
     t315_applied,
+    t379_applied,
 )
 from tests.support.throwaway_db import (
     CLUSTER_WIDE_PINS,
@@ -151,14 +152,17 @@ def planted_principal_sql(role: str) -> str:
 
 class Planted:
     """A migrations directory: every real migration that does not belong to the T047
-    role or name `aibos_job`, then a planted pinned role file and a planted file that
-    uses its role. The real role file is never copied, so a planted build cannot create
-    the real role, whatever state the checkout is in."""
+    role, name `aibos_job` or need the tables of one that does, then a planted pinned
+    role file and a planted file that uses its role. The real role file is
+    never copied, so a planted build cannot create the real role, whatever state the
+    checkout is in."""
 
     def __init__(self, directory: Path, role: str, *, grant_to_login: bool) -> None:
         for path in MIGRATIONS.glob("*.sql"):
             text = path.read_text(encoding="utf-8")
             if path.name in PINNED_ROLES or re.search(r"\baibos_job\b", text):
+                continue
+            if path.name.endswith(T206_SUFFIXES):
                 continue
             shutil.copy(path, directory / path.name)
         self.role = role
@@ -1450,6 +1454,12 @@ def expected_job_acl(database: str) -> list[str]:
     sweep_relations = (
         ["relation public.booking_claims DELETE"] if t331_applied(database) else []
     )
+    # T379: the lane-aware enqueues, the plain one and the delayed one.
+    lanes = (
+        [f"function procrastinate.aibos_enqueue_v{n} EXECUTE" for n in (3, 4)]
+        if t379_applied(database)
+        else []
+    )
     diary = T352_COLUMNS if t352_applied(database) else {}
     diary_relations = (
         [f"relation public.{table} SELECT" for table in T352_SELECT] if diary else []
@@ -1473,6 +1483,7 @@ def expected_job_acl(database: str) -> list[str]:
         + token_relations
         + block_relations
         + sweep_relations
+        + lanes
         + chat_relations
         + calendar_relations
         + simulation_relations
@@ -1650,6 +1661,8 @@ T206_SUFFIXES = (
     "_contact_blocks.sql",  # T321's: it needs T315's contacts; the job role's read
     "_booking_claims_sweep.sql",  # T331's: DELETE on the claims, and the due lookup
     "_diary_receptionist.sql",  # T352's: the job role's diary reads and its insert
+    "_enqueue_lanes_job_grants.sql",  # T379's: the job role's two EXECUTE
+    "_inbox_indexes.sql",  # T380's: it needs T315's channel_messages
 )
 
 

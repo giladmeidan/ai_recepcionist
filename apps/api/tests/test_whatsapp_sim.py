@@ -607,9 +607,26 @@ def test_start_sh_gives_the_api_and_the_worker_the_windows_secrets() -> None:
         "WHATSAPP_APP_SECRET": sim.LOCAL_APP_SECRET,
         "WHATSAPP_VERIFY_TOKEN": sim.LOCAL_VERIFY_TOKEN,
     }
-    # The API's and the worker's start lines both carry it, with APP_ENV=local.
+    # The API's start line and both workers' carry it, with APP_ENV=local.
     starts = re.findall(r"^env (APP_ENV=local .*)$", script, re.MULTILINE)
-    assert len(starts) == 2 and all("$WHATSAPP_ENV" in s for s in starts)
+    assert len(starts) == 3 and all("$WHATSAPP_ENV" in s for s in starts)
+
+
+def test_start_sh_runs_a_worker_for_each_lane_and_ends_when_either_does() -> None:
+    """T379: with one of the two missing, its lane's jobs would only wait."""
+    script = (REPO / "scripts" / "start.sh").read_text()
+    workers = re.findall(
+        r"^env (APP_ENV=local [^&]*-m aibos_workers) --lane (\w+) &\n(\w+)=\$!$",
+        script,
+        re.MULTILINE,
+    )
+    assert [lane for _, lane, _ in workers] == ["background", "customers"]
+    assert len({line for line, _, _ in workers}) == 1  # they differ by the lane alone
+    stop = re.search(r"^  pids=.*$", script, re.MULTILINE)
+    watch = re.search(r"^while kill -0 .*?; do$", script, re.MULTILINE | re.DOTALL)
+    assert stop is not None and watch is not None
+    for _, _, pid in workers:
+        assert f"${pid} " in stop.group(0) and f'kill -0 "${pid}"' in watch.group(0)
 
 
 # --- /flood and /fast (T320): the rules that need no database ---

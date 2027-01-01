@@ -36,10 +36,21 @@ export function followRun({
   });
 }
 
+// The business's newest run, as the page was drawn. null: there is none; undefined: it was not read.
+export type NewestRun = Pick<RunDetail["run"], "id" | "state" | "matches_draft"> | null | undefined;
+
+// How a run of this draft ended that nobody followed: it started and ended between two drawings of the page (a short
+// test may take seconds), so it was never seen running. `before` is the newest run of the last drawing that read it.
+export const endedUnseen = (before: NewestRun, now: NewestRun): Ended | null =>
+  before === undefined || now == null || now.id === before?.id || !now.matches_draft
+    ? null
+    : endedAs(now.state);
+
 export function SimulationWatch({
   businessId,
   running,
   runId,
+  newest,
   quiet,
 }: {
   businessId: string;
@@ -47,6 +58,7 @@ export function SimulationWatch({
   running: boolean;
   // The run to follow; null: none is running, or it could not be read, which is said.
   runId: string | null;
+  newest: NewestRun;
   // The page has nothing to publish: how a run ended is no news.
   quiet: boolean;
 }) {
@@ -61,6 +73,13 @@ export function SimulationWatch({
     setWatched(runId);
     setEnded(null);
     setFailing(false);
+  }
+
+  const [drawn, setDrawn] = useState(newest);
+  if (newest !== undefined && (drawn === undefined || newest?.id !== drawn?.id)) {
+    setDrawn(newest);
+    const unseen = newest?.id === watched ? null : endedUnseen(drawn, newest);
+    if (unseen !== null) setEnded(unseen);
   }
 
   // Published meanwhile: it is not said again when something waits once more.
