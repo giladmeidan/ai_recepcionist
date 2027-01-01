@@ -3,8 +3,9 @@ routes
 that queue the channel's job live here, in `channels`, because `receptionist` imports no
 channel code.
 
-Any member reads the list and a chat and searches them (`inbox_reads`) and reads the
-dashboard's numbers (`overview_reads`, T366); an owner or an administrator opens a
+Any member reads the list, a chat and how many wait (T380), searches them
+(`inbox_reads`) and reads the dashboard's numbers (`overview_reads`, T366); an owner or
+an administrator opens a
 customer's full number (`phone_reveal`, T367), writes to a customer, gives a chat back
 and takes one over (`staff`), blocks a contact and lifts the block (`block_actions`,
 T321). The business is a path value the database's membership checks, never trusted:
@@ -34,6 +35,7 @@ from aibos_api.modules.channels.inbox_reads import (
     InboxPage,
     SearchRequest,
     StaffReplyView,
+    WaitingCount,
 )
 from aibos_api.modules.channels.overview_reads import OverviewView
 from aibos_api.modules.channels.phone_reveal import PhoneView
@@ -100,6 +102,15 @@ async def list_conversations(
         filter_=filter,
         cursor=cursor,
     )
+
+
+@router.get("/conversations/waiting/count", responses=BUSINESS_RESPONSES)
+async def count_waiting_conversations(
+    business_id: uuid.UUID, session: UserSessionDep
+) -> WaitingCount:
+    """How many customers wait for a person: the list's `totals.waiting`, and nothing
+    else. Any member."""
+    return await inbox_reads.count_waiting(session, business_id)
 
 
 @router.post("/conversations/search", responses=BUSINESS_RESPONSES)
