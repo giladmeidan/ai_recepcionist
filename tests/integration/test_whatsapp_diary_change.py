@@ -733,6 +733,22 @@ async def test_a_message_about_a_late_change_waits_until_it_is_asked_for(
     assert "עדיין קבוע" in last(salon)
 
 
+@pytest.mark.parametrize(("answer", "saved"), [("סבבה", 1), ("לא תודה", 0)])
+async def test_a_message_is_held_in_one_turn_only(
+    salon: Salon, answer: str, saved: int
+) -> None:
+    """Her offer in words no list knows: any answer is enough, a no is not."""
+    await books(salon)
+    salon.now = datetime(2037, 1, 12, 7, 0, tzinfo=UTC)
+    await salon.turn(
+        "אפשר לבטל את התור שלי היום?",
+        leaves_a_message(),
+        said("כאן כבר אי אפשר לבטל. מתאים שיטפלו בזה?", outcome="answered"),
+    )
+    await salon.turn(answer, leaves_a_message(), said("בסדר.", outcome="answered"))
+    assert kept(salon, "messages_taken") == saved
+
+
 async def test_held_until_no_step_is_left_code_answers(salon: Salon) -> None:
     await books(salon)
     salon.now = datetime(2037, 1, 12, 7, 0, tzinfo=UTC)

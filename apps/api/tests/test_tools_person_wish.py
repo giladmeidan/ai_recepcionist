@@ -29,6 +29,9 @@ from aibos_api.modules.tools import person_wished
         "הקרקפת שלי שורפת",
         "יש לי תגובה אלרגית",
         "זה דחוף",
+        "חייבתם אותי על ביטול",
+        "אני כבר שעה מנסה לבטל ולא עובד",
+        "אתם לא עונים",
         "יורד לי דם",
         "can I speak to a human",
         "please call me",
@@ -50,6 +53,7 @@ def test_a_wish_for_a_person_or_any_doubt(text: str) -> None:
         "היי, אפשר להעביר את התור שלי ביום שלישי לדנה, באותה שעה?",
         "אני צריכה לבטל את התור",
         "כן תבטלי",
+        "אני חולה, תבטלו בבקשה",  # a message for the team, no pause of the chat
         "אני לא אגיע, תודה",
         "אז תשאירי הודעה",
         "Can I cancel my appointment tomorrow?",

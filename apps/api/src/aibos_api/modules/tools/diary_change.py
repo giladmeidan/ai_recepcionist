@@ -97,7 +97,7 @@ from aibos_api.modules.tools.diary_change_words import (
     shown_language,
     standing_text,
 )
-from aibos_api.modules.tools.message_wish import message_wished_of_change
+from aibos_api.modules.tools.message_wish import message_wished_of_change, plain_no
 from aibos_api.modules.tools.person_wish import person_wished
 from aibos_api.modules.tools.pinned import pinned_service
 from aibos_api.modules.tools.policy import outside_hours_refusal, zone_of
@@ -585,13 +585,15 @@ async def hold_message(
 ) -> ToolOutcome | None:
     """A message about a change that cannot be made here is saved only once this chat
     spoke of one (T353, paid run 2e: she left one unasked, and a second when asked).
-    None: it may run. Every doubt of `person_wished` is a yes here too."""
+    None: it may run. Every doubt of `person_wished` is a yes here too. Held in one turn
+    only: once the customer has written again, whatever the words of her offer and of
+    the answer, it runs, unless that answer is a plain no."""
+    texts = context.customer_texts
     if (
-        not asks_for_change(context.customer_texts[-2:])
-        or person_wished(context.customer_texts)
-        or message_wished_of_change(
-            context.customer_texts, (text for _, text in context.replies_after)
-        )
+        not asks_for_change(texts[-2:])
+        or person_wished(texts)
+        or message_wished_of_change(texts, (r for _, r in context.replies_after))
+        or (not plain_no(texts[-1]) and await _held_before(session, context))
     ):
         return None
     # Words she is told already: the prompt of a change turn is as it was.
@@ -599,6 +601,23 @@ async def hold_message(
     return await refuse(
         session, context, EXECUTABLE[tool], "message_not_asked", hints=hints
     )
+
+
+async def _held_before(session: AsyncSession, context: ToolContext) -> bool:
+    """Was a message held in an earlier turn of this chat?"""
+    found = await session.execute(
+        text(
+            "select exists (select 1 from public.tool_invocations where "
+            "business_id = :business and conversation_id = :conversation "
+            "and turn < :turn and error_code = 'message_not_asked')"
+        ),
+        {
+            "business": context.business_id,
+            "conversation": context.conversation_id,
+            "turn": context.turn,
+        },
+    )
+    return bool(found.scalar_one())
 
 
 async def execute_change_proposal(
