@@ -6,12 +6,12 @@ track: full
 tags:
 depends: T379
 touches: tools booking
-status: review
+status: done
 lane:
 branch: task/T388-same-instant-bookings
 pr: 247
-done:
-waits: #228 merges first (coordinator, 2027-01-01)
+done: 2027-01-01
+waits:
 spend:
 ---
 # T388 — Two customers who ask for one hour at the same instant both get a clear answer
@@ -66,7 +66,8 @@ Built by the orchestrator, not a `builder`: about 20 lines of code, after findin
   loaded machine, which passed alone. The whole gate is left to CI.
 - Added after the verification: settling a claim as kept takes the same lock (the verifier forced a deadlock there on a copy of the table), with a test
   that fails without it: `test_google_booking.py` then 53 passed, the other runs above repeated and passed.
-- Trial merge with #228 (5d76b460), on this version: no conflict.
+- After #228 (T353) was merged in: moving and cancelling write no claim (they work on our own diary only), and every claim insert or kept settle in the
+  app takes the lock; none is held during a calendar or model call.
 ---
 
 ## Review — one round
