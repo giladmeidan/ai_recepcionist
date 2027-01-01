@@ -228,13 +228,50 @@ describe("customerSearch", () => {
     expect(s.asked).toHaveLength(1);
   });
 
-  it("stops, aborting the call, when sign-out is pressed", async () => {
+  it("stops, aborting the call, when sign-out is pressed, and no longer says it is searching", async () => {
     const s = start(hang);
     s.search.type("א", "all");
     await tick(SEARCH_PAUSE_MS);
     announceSignOut(s.doc, undefined);
     expect(s.signals[0]!.aborted).toBe(true);
+    expect(s.state).toMatchObject({ status: "signedOut", rows: [], next: null });
     await s.search.again();
     expect(s.asked).toHaveLength(1);
+  });
+
+  it("shows no rows of the words before to who types after sign-out", async () => {
+    const s = start(async () => page(["a"], "c2"));
+    s.search.type("dana", "all");
+    await tick(SEARCH_PAUSE_MS);
+    announceSignOut(s.doc, undefined);
+    expect(s.state).toMatchObject({ status: "signedOut", rows: [], next: null });
+    s.search.type("noa", "all");
+    await tick(SEARCH_PAUSE_MS);
+    expect(s.state).toMatchObject({ status: "signedOut", query: "noa", rows: [] });
+    s.search.type("", "all");
+    expect(s.state).toEqual({ status: "off" });
+    expect(s.asked).toHaveLength(1);
+  });
+
+  it("keeps a found answer when its redraw meets a 401, and drops the words before's", async () => {
+    let status = 200;
+    const s = start(async () =>
+      status === 200 ? page(["a"], "c2") : new Response("", { status }),
+    );
+    s.search.type("א", "all");
+    await tick(SEARCH_PAUSE_MS);
+    status = 401;
+    await s.search.again();
+    expect(s.state).toMatchObject({ status: "signedOut", next: null });
+    expect(s.ids()).toEqual(["a"]);
+
+    status = 200;
+    const later = start(async () => (status === 200 ? page(["a"]) : new Response("", { status })));
+    later.search.type("א", "all");
+    await tick(SEARCH_PAUSE_MS);
+    status = 401;
+    later.search.type("אב", "all");
+    await tick(SEARCH_PAUSE_MS);
+    expect(later.state).toMatchObject({ status: "signedOut", rows: [] });
   });
 });

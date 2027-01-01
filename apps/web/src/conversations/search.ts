@@ -112,17 +112,20 @@ export function customerSearch(
     return { rows: once(rows), next, got };
   }
 
-  function end() {
+  // Signed out: nothing more is asked, and what is shown says so. `rows`: what may stay under the words typed, never
+  // those of the words before.
+  function end(rows: InboxRow[] = []) {
     signedOut = true;
     stop();
-    put("signedOut", state.status === "off" ? { rows: [], next: null } : state);
+    if (query !== "") put("signedOut", { rows, next: null });
   }
+  const signedOutByAnswer = () => end(state.status === "found" ? state.rows : []);
 
   // The first page of new words or a new tab, and a redraw's pages.
   async function ask() {
     const answer = await read(null, pages);
     if (answer === undefined) return;
-    if (answer === "signedOut") return end();
+    if (answer === "signedOut") return signedOutByAnswer();
     if (answer !== null) {
       pages = answer.got;
       return put("found", { rows: answer.rows, next: answer.next });
@@ -137,7 +140,7 @@ export function customerSearch(
     cancel();
     forgetSignOut();
   }
-  const forgetSignOut = onSignOut(stop, deps);
+  const forgetSignOut = onSignOut(() => end(), deps);
 
   return {
     type(typed, tab) {
@@ -148,7 +151,7 @@ export function customerSearch(
       filter = tab;
       cancel();
       if (words === "") return set({ status: "off" });
-      if (signedOut) return put("signedOut", { rows: [], next: null });
+      if (signedOut) return end();
       if (stopped) return;
       const before = sameTab && state.status !== "off" ? state.rows : [];
       put("searching", { rows: before, next: null });
@@ -170,7 +173,7 @@ export function customerSearch(
       put("found", shown, "asking");
       const answer = await read(shown.next, 1);
       if (answer === undefined) return;
-      if (answer === "signedOut") return end();
+      if (answer === "signedOut") return signedOutByAnswer();
       if (answer === null) return put("found", shown, "failed");
       pages += 1;
       put("found", { rows: once([...shown.rows, ...answer.rows]), next: answer.next });
