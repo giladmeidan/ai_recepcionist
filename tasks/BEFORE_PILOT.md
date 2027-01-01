@@ -50,6 +50,12 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   the customer's gender in 100 of 387 chats (v1: 19), takes a customer called like a stylist for a request for that stylist, and gives up after code's
   one correction. (5) The owner reads the Hebrew of the card and its lines (`receptionist/simple_texts.py`).
 
+- **T383** `ui` · *the first real salon, or the next task that changes sending in the two chats*
+
+  After a send that failed unclearly (`api_unreachable`, `database_unavailable`), pressing "try again" while the first answer still
+  runs gets 409 and drops the key (`chat/state.ts`). The answer then appears, but the page still says the message was not sent and keeps its
+  text, so one more press stores it a second time. Keep the key until the chat was read, and clear the text when the message is in it
+
 - **T343** `ai` · *the first real salon*
 
   On Google the FULL test's `booking_free` books the first service on the first open day and does not look at the team, which is only in

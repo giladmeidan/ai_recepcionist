@@ -6,13 +6,13 @@ track: full
 tags: schema, security
 depends: T378, T379
 touches: `apps/api/src/aibos_api/core` (`rate_limit.py`, `turns.py`, `db.py`), `modules/identity/limits.py`, `modules/llm/platform_cap.py`, `modules/channels/door.py`, `modules/onboarding`, `app.py`, settings, a migration, `tests/load`
-status: review
+status: done
 lane: project thread
 branch: task/T383-second-server-copy
 pr: 249
-done:
-waits:
-spend:
+done: 2027-01-01
+waits: the owner's answer T383-1, then the Mac (guarded read, migration before the code, merge)
+spend: 0
 ---
 # T383: The server can run as two copies with the same limits
 
@@ -198,12 +198,31 @@ Verdict: changes needed.
 
 ## Verification — written by `verifier` (full track only)
 
-Per acceptance criterion: the command or steps, and the output lines that prove it.
+At ee531ddc, 2027-01-01, local stack, scripted model. Commands and outputs: `tasks/evidence/T383/verify.txt` (the other files there are the builder's, from before the fix pass). `two_copies X` is `uv run --all-packages python -m tests.load.two_copies X`.
+
+AC 1: pass - `two_copies limits` (exit 0), requests split evenly over two copies: Brain 120 then 10x429, diary 120 then 10, publish 20 then 10, practice starts 30 then 10; waits 59-60 s and 600 s. A Brain change was still 429 5 s before its time and 200 after it (waited); publish and practice-start waits by ageing rows.
+AC 2: pass - same run: copy 1, copy 2, then both restarted; each time all four kinds answered 429 twice.
+AC 3: pass - `two_copies places` (exit 0): six at once gave 5 `done`, 1 `429 receptionist_busy`; after `kill -9` of a copy its three places stayed taken, none was held 120.0 s after the kill, then five ran.
+AC 4: pass - `pytest tests/tenant-isolation/test_shared_limits.py test_schema_self_check.py`: 223 passed (another user, a stranger, every role against the table).
+AC 5: pass - `two_copies writes`, 300 saves each: median 17.1 ms counted in the database, 13.2 ms in memory, added 3.9 ms.
+AC 6: pass - `two_copies full`, 30 s: no failed request or turn, 20 answers at once on each copy, no wait of 3 s or more; peak 78 of 97 (19 free), by the pools 87 (10 free).
+AC 7: pass - `two_copies places`: with a copy killed mid-answer, its chat was read through the balancer 16 ms later (200) and 20 more requests were all 200.
+AC 8: pass - `pytest tests/integration/test_spend_caps.py -k two_ports`: 2 passed (two gates on one database pass the cap by no more than the other's calls in flight).
+AC 9: pass - the two-copies, limit-function and both request-limit files: 93 passed; limit, place and connection cases of six more files: 71 passed; CI's ten legs green on this head. Existing tests changed where the count is kept, for the async call and pool argument, and the stop-time sum.
+
+Review C1, tried: a send whose own session answers 503, same key 6 s later, on the same and on the other copy: one message, one reply, one model call. The same in Chrome ("try again"): one of each.
+Review C2, tried: SIGTERM and Ctrl-C (SIGINT) during a suggestion left no place held and the next press was accepted; after `kill -9` the place stayed and the press was 429.
+Also seen (the build log's "C1 limit"): in Chrome, "try again" while the first answer still ran got 409; the page then said the message was not sent, with the text in the field and the answer on screen; one more press stored it a second time (2 messages, 2 replies).
+
+What this does not show: one machine, a TCP forwarder as the balancer, scripted model, 30 s of full work; C1's 503 was forced by a dependency override; C2 stopped one copy's process, not `make start` itself; AC 8 is two gates in one process, not two copies; no earlier-code run to see that the fix tests failed there.
+
+Definition of done, lines not ticked: "no limit hard-coded" - the 120 s lease (the brief asks for one constant), the 1 s give-back wait and the 50 rows per prune are constants, not settings; bookkeeping - the status block's `done` and `spend` and the Outcome section are still empty; "a bug fix has a test that failed before" - the C1 and C2 tests exist and pass, the failing-before half I did not check. CI: all ten legs passed; the `verify` check was still queued when I looked.
 
 ---
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #249
+- Works now: two copies of the API keep one count of every limit, a restart forgets none, and a place held by a copy that died is free after 120 s. One copy uses at most 18 database connections instead of 45.
+- Added to `BEFORE_PILOT.md`: T383, a second "try again" after an unclear send.
+- Docs, rules or skills changed because of what we learned: ADR-050 (new), `gotchas.md` (limits are counted in the database), the connections table in `docs/runbooks/job-queue.md`.
