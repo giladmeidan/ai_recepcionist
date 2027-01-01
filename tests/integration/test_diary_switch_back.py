@@ -649,6 +649,110 @@ async def test_an_event_deleted_in_google_is_made_again(connected: Back) -> None
     assert (shown.already_here, shown.appointments, shown.events) == (1, [], [])
 
 
+@pytest.mark.parametrize("keep", list(Keep))
+async def test_a_title_the_owner_wrote_is_never_removed_without_a_word(
+    connected: Back, keep: Keep
+) -> None:
+    """Review S1: cancelled here, and in Google only the title changed."""
+    salon = connected
+    _, event_id = await salon.booked(9)
+    await salon.move(salon.noa)
+    await salon.cancelled(salon.id_of(event_id))
+    event = salon.fake.events[event_id]
+    event.edit(summary="לשאול אותה על הצבע")
+    await salon.start()
+    await salon.copy_all()
+    seen = await salon.finish()
+    assert isinstance(seen, BackView) and not event.cancelled
+    assert [c.event_id for c in seen.conflicts] == [event_id] and not seen.removals
+    said = [BackChoice(event_id=event_id, version=event.etag, keep=keep)]
+    assert isinstance(await salon.finish(choices=said), DiarySettings)
+    assert event.cancelled is (keep is Keep.OURS)
+
+
+async def test_a_series_the_owner_made_is_never_removed(connected: Back) -> None:
+    """Review S2: the booking's event was made weekly, in Google."""
+    salon = connected
+    _, event_id = await salon.booked(9)
+    event = salon.fake.events[event_id]
+    event.edit(recurrence=("RRULE:FREQ=WEEKLY;COUNT=4",))
+    await salon.move(salon.noa)
+    assert salon.target.sql("select version from public.diary_copies") == ["kept"]
+    await salon.start()
+    await salon.copy_all()  # it is there, at its hour: nothing is written
+    assert salon.fake.patches == [] and len(salon.fake.events) == 1
+    await salon.stay()
+    await salon.cancelled(salon.id_of(event_id))
+    await salon.start()
+    await salon.copy_all()
+    seen = await salon.finish()
+    assert isinstance(seen, BackView) and not event.cancelled
+    assert [(c.event_id, c.google_series) for c in seen.conflicts] == [(event_id, True)]
+    # Not even on the owner's word here: the other weeks are not this appointment's.
+    said = [BackChoice(event_id=event_id, version=event.etag, keep=Keep.OURS)]
+    assert isinstance(await salon.finish(choices=said), DiarySettings)
+    assert not event.cancelled and salon.fake.deletes == []
+
+
+async def test_an_appointment_moved_here_gets_its_own_event_beside_a_series(
+    connected: Back,
+) -> None:
+    salon = connected
+    _, event_id = await salon.booked(9)
+    await salon.move(salon.noa)
+    await salon.moved(salon.id_of(event_id), 15)
+    event = salon.fake.events[event_id]
+    event.edit(recurrence=("RRULE:FREQ=WEEKLY;COUNT=4",))
+    await salon.start()
+    (conflict,) = (await salon.copy()).conflicts
+    assert conflict.google_series
+    said = [BackChoice(event_id=event_id, version=event.etag, keep=Keep.OURS)]
+    await salon.copy_all(choices=said)
+    assert isinstance(await salon.finish(choices=said), DiarySettings)
+    assert salon.fake.patches == salon.fake.deletes == []
+    (made,) = [e for key, e in salon.standing().items() if key != event_id]
+    assert made.start == at(TUESDAY, 15) and event.start == at(TUESDAY, 9)
+
+
+async def test_to_another_google_account_everything_is_copied_anew(
+    connected: Back,
+) -> None:
+    """Review S6: a link of one account is no copy in the other, either way."""
+    salon = connected
+    await salon.booked(9)
+    await salon.move(salon.noa)
+    await salon.desk(10, salon.dana)
+    await salon.chatted(11, "נועה")
+    await salon.go_back()
+    first = salon.fake.events
+    await salon.move()
+    await salon.other_account()
+    seen = await salon.view()
+    assert (seen.total, seen.copied, seen.to_add) == (3, 0, 3)
+    await salon.go_back()
+    assert salon.hours() == salon.diary() and len(salon.fake.events) == 3
+    assert not any(e.cancelled for e in first.values())
+    # And the first one again: its own copies are known.
+    await salon.move()
+    salon.fake.email, salon.fake.events = "salon.owner@example.com", first
+    await salon.google.connect()
+    assert (await salon.view()).copied == 3
+
+
+async def test_stay_from_another_account_says_what_is_left(salon: Back) -> None:
+    """Its 404 says nothing of the copies in the first."""
+    await salon.desk(9, salon.noa)
+    await salon.start()
+    await salon.copy_all()
+    first = salon.fake.events
+    await salon.other_account()
+    done = await salon.stay()
+    assert [e.starts_at for e in done.left] == [at(TUESDAY, 9)]
+    salon.fake.email, salon.fake.events = "salon.owner@example.com", first
+    await salon.google.connect()
+    assert (await salon.stay()).left == [] and salon.standing() == {}
+
+
 async def test_more_than_one_list_holds(
     salon: Back, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -757,6 +861,71 @@ async def test_a_removal_that_lands_late_takes_no_later_copy_with_it(
     assert salon.hours() == salon.diary()
 
 
+@pytest.mark.parametrize("edited", [False, True])
+async def test_stay_removes_a_copy_never_read_back_only_if_nobody_wrote_on_it(
+    salon: Back, edited: bool
+) -> None:
+    """Review S1: the event was made, and reading it back failed."""
+    await salon.desk(9, salon.noa)
+    await salon.start()
+
+    async def fail_after(operation: str) -> None:
+        if salon.fake.events:
+            salon.fake.fail("get", "server_error")
+
+    salon.fake.before = fail_after
+    assert len((await salon.copy()).failed) == 1
+    salon.fake.before = None
+    salon.fake._failures.clear()
+    (event,) = salon.fake.events.values()
+    if edited:
+        event.edit(summary="מעדיפה שקט")
+    done = await salon.stay()
+    assert (len(done.edited), done.left, done.unknown) == (int(edited), [], [])
+    assert event.cancelled is not edited
+
+
+async def test_stay_names_a_copy_google_never_answered_for(salon: Back) -> None:
+    """Review S7: it is not there now, and may still come. After some minutes it does
+    not."""
+    await salon.desk(9, salon.noa)
+    await salon.start()
+    salon.fake.fail("insert", "timeout", times=5)
+    assert len((await salon.copy()).failed) == 1
+    done = await salon.stay()
+    assert [u.starts_at for u in done.unknown] == [at(TUESDAY, 9)]
+    assert (done.left, done.edited) == ([], [])
+    salon.target.sql(
+        "update public.diary_copies set created_at = created_at - interval '6 minutes',"
+        " updated_at = updated_at - interval '6 minutes'"
+    )
+    assert (await salon.stay()).unknown == []
+
+
+async def test_an_edit_while_the_copy_is_read_back_is_not_taken_back(
+    salon: Back,
+) -> None:
+    """The owner stays and writes on the event before the other page reads it."""
+    await salon.desk(9, salon.noa)
+    await salon.start()
+    reading, go_on = asyncio.Event(), asyncio.Event()
+
+    async def hold(operation: str) -> None:
+        if operation == "get" and salon.fake.events and not reading.is_set():
+            reading.set()
+            await go_on.wait()
+
+    salon.fake.before = hold
+    copy = asyncio.create_task(salon.copy())
+    await reading.wait()
+    (event,) = salon.fake.events.values()
+    event.edit(summary="מעדיפה שקט")
+    assert len((await salon.stay()).edited) == 1
+    go_on.set()
+    assert (await refused(copy)).reason is SwitchReason.NOT_PAUSED
+    assert not event.cancelled
+
+
 async def test_stay_while_a_copy_is_on_its_way(salon: Back) -> None:
     """Another page is still copying: what it makes after the stay is taken back."""
     await salon.desk(9, salon.noa)
@@ -771,7 +940,8 @@ async def test_stay_while_a_copy_is_on_its_way(salon: Back) -> None:
     salon.fake.before = hold
     copy = asyncio.create_task(salon.copy())
     await writing.wait()
-    assert (await salon.stay()).left == []  # nothing of it is there yet
+    done = await salon.stay()  # nothing of it is there yet
+    assert (done.left, len(done.unknown)) == ([], 1)
     go_on.set()
     assert (await refused(copy)).reason is SwitchReason.NOT_PAUSED
     assert salon.standing() == {} and salon.mode() == "own"

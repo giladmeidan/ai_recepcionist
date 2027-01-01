@@ -6,10 +6,14 @@ an appointment is copied to Google (before Google is called, so a lost answer is
 up by its id). An appointment may have had more than one event over time: Google does
 not take a deleted event's id again. The last one made is the one that counts.
 
+`account` is the Google account that holds the event (`connections.google_account`). In
+another account nothing is known of it: "not there" is no "deleted". Of an appointment's
+links, only the connected account's are its.
+
 `version` is Google's, as the event was when we last found it to agree with the
 appointment; None: never read back. So an event that is still at it was touched by
-nobody since. `KEPT` is no version of Google's: the owner let an event stand that does
-not agree, so at the next switch it is listed.
+nobody since. `KEPT` is no version of Google's: the event is there and is not ours to
+change, because the owner let it stand though it does not agree, or made it a series.
 
 GIVEN UP. An owner who stays on our diary has this attempt's copies removed from Google,
 and a removal whose answer was lost may still land later. Such an event must never be
@@ -31,6 +35,8 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from aibos_api.modules.integrations.calendar_list import ListedEvent
+
 __all__ = [
     "KEPT",
     "Link",
@@ -44,11 +50,18 @@ __all__ = [
     "link_moved",
     "linked",
     "see",
+    "seen_version",
     "unsee",
 ]
 
 
 KEPT = "kept"
+
+
+def seen_version(event: ListedEvent) -> str:
+    """What to store as the version of an event that was just read. Never one of a
+    series or of an all-day event: with its version we could change or remove it."""
+    return KEPT if event.all_day or event.series_id is not None else event.version
 
 
 @dataclass(frozen=True)
@@ -57,7 +70,10 @@ class Link:
     version: str | None
     seen_at: datetime
     given_up: bool
-    # The last one made for its appointment.
+    account: str
+    # Made so long ago that a create with no answer lands no more.
+    settled: bool
+    # The last one made for its appointment in that account.
     last: bool = True
 
 
@@ -78,6 +94,8 @@ class Linked:
     # The receptionist booked it moments ago: her own row may not be written yet.
     just_booked: bool
     link: Link | None
+    # It has a link in an account that is not the one asked for (`ahead` alone says it).
+    elsewhere: bool
     customer_name: str = field(repr=False)
     phone: str = field(repr=False)
 
@@ -88,46 +106,53 @@ _COLUMNS = (
     "a.by_receptionist and a.created_at > now() - interval '90 seconds' "
     "as just_booked, "
     "a.customer_name, a.phone, c.event_id, c.version, c.updated_at as seen_at, "
-    "c.updated_at < c.created_at as given_up"
+    "c.updated_at < c.created_at as given_up, c.account, "
+    "c.created_at < now() - interval '5 minutes' as settled"
 )
 _PERSON = (
     "join public.diary_staff s on s.business_id = a.business_id and s.id = a.staff_id "
 )
 _LATER = (
     "(select from public.diary_copies n where n.business_id = c.business_id "
-    "and n.appointment_id = c.appointment_id and n.created_at > c.created_at)"
+    "and n.appointment_id = c.appointment_id and n.account = c.account "
+    "and n.created_at > c.created_at)"
 )
 
 
 def _linked(row: Any) -> Linked:
     values = dict(row)
-    event_id, version, seen_at, given = (
-        values.pop(name) for name in ("event_id", "version", "seen_at", "given_up")
+    of_link = (
+        "event_id",
+        "version",
+        "seen_at",
+        "given_up",
+        "account",
+        "settled",
+        "last",
     )
-    last = values.pop("last")
-    return Linked(
-        **values,
-        link=None
-        if event_id is None
-        else Link(event_id, version, seen_at, given, last),
-    )
+    link = Link(*(values.pop(name) for name in of_link))
+    return Linked(**values, link=None if link.event_id is None else link)
 
 
 async def ahead(
-    session: AsyncSession, business_id: uuid.UUID, since: datetime
+    session: AsyncSession, business_id: uuid.UUID, since: datetime, account: str | None
 ) -> list[Linked]:
     """The booked appointments that end after `since`, earliest first, each with its
-    last link."""
+    last link in this account."""
     rows = await session.execute(
         text(
-            f"select {_COLUMNS}, true as last "
+            f"select {_COLUMNS}, true as last, exists (select "
+            "from public.diary_copies o where o.business_id = a.business_id "
+            "and o.appointment_id = a.id "
+            "and o.account is distinct from cast(:account as text)) as elsewhere "
             f"from public.diary_appointments a {_PERSON}"
             "left join public.diary_copies c on c.business_id = a.business_id "
-            f"and c.appointment_id = a.id and not exists {_LATER} "
+            "and c.appointment_id = a.id and c.account = cast(:account as text) "
+            f"and not exists {_LATER} "
             "where a.business_id = :b and a.status = 'booked' and a.ends_at > :since "
             "order by a.starts_at, a.id"
         ),
-        {"b": business_id, "since": since},
+        {"b": business_id, "since": since, "account": account},
     )
     return [_linked(row) for row in rows.mappings()]
 
@@ -136,7 +161,7 @@ async def linked(
     session: AsyncSession, business_id: uuid.UUID, event_ids: Collection[str]
 ) -> list[Linked]:
     """The appointments, whatever their status and time, that these events were made
-    for or came from; each with THAT link, which may not be its last."""
+    for or came from; each with THAT link, in whatever account it is."""
     return await _by_link(
         session, business_id, "c.event_id = any(:ids)", {"ids": list(event_ids)}
     )
@@ -151,7 +176,7 @@ async def _by_link(
 ) -> list[Linked]:
     rows = await session.execute(
         text(
-            f"select {_COLUMNS}, not exists {_LATER} as last "
+            f"select {_COLUMNS}, not exists {_LATER} as last, false as elsewhere "
             "from public.diary_copies c join public.diary_appointments a "
             "on a.business_id = c.business_id and a.id = c.appointment_id "
             f"{_PERSON}where c.business_id = :b and {which} "
@@ -163,16 +188,21 @@ async def _by_link(
 
 
 async def last_link(
-    session: AsyncSession, business_id: uuid.UUID, appointment_id: uuid.UUID
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    appointment_id: uuid.UUID,
+    account: str,
 ) -> Link | None:
     row = (
         await session.execute(
             text(
-                "select event_id, version, updated_at, updated_at < created_at "
+                "select event_id, version, updated_at, updated_at < created_at, "
+                "account, created_at < now() - interval '5 minutes' "
                 "from public.diary_copies where business_id = :b "
-                "and appointment_id = :a order by created_at desc limit 1"
+                "and appointment_id = :a and account = :account "
+                "order by created_at desc limit 1"
             ),
-            {"b": business_id, "a": appointment_id},
+            {"b": business_id, "a": appointment_id, "account": account},
         )
     ).one_or_none()
     return None if row is None else Link(*row)
@@ -183,15 +213,17 @@ async def link(
     business_id: uuid.UUID,
     appointment_id: uuid.UUID,
     event_id: str,
+    account: str,
 ) -> None:
     """Write down the id a copy is about to be made under."""
     await session.execute(
         text(
             "insert into public.diary_copies (business_id, event_id, appointment_id, "
-            "created_at, updated_at) select :b, :e, :a, t.now, t.now "
+            "account, created_at, updated_at) "
+            "select :b, :e, :a, :account, t.now, t.now "
             "from (select clock_timestamp() as now) t"
         ),
-        {"b": business_id, "e": event_id, "a": appointment_id},
+        {"b": business_id, "e": event_id, "a": appointment_id, "account": account},
     )
 
 
@@ -199,19 +231,20 @@ async def link_moved(
     session: AsyncSession,
     business_id: uuid.UUID,
     moved: Iterable[tuple[str, uuid.UUID, str]],
+    account: str | None,
 ) -> None:
     """The events that appointments came here from: event id, the appointment's request
     key and the version read."""
     rows = [
-        {"b": business_id, "e": event_id, "k": key, "v": version or None}
+        {"b": business_id, "e": event_id, "k": key, "v": version or None, "c": account}
         for event_id, key, version in moved
     ]
     if rows:
         await session.execute(
             text(
                 "insert into public.diary_copies (business_id, event_id, "
-                "appointment_id, version, created_at, updated_at) "
-                "select :b, :e, a.id, :v, t.now, t.now "
+                "appointment_id, account, version, created_at, updated_at) "
+                "select :b, :e, a.id, :c, :v, t.now, t.now "
                 "from public.diary_appointments a, "
                 "(select clock_timestamp() as now) t "
                 "where a.business_id = :b and a.request_key = :k"

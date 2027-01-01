@@ -150,14 +150,23 @@ own services write); no transaction is held during the call; it has its own spen
 - **`diary_copies` is the one answer to "whose event is this?"**, in both directions: a row for the event an appointment came
   from, and one for each event made for it, written before Google is asked. The last one made counts. `version` is Google's
   when the event last agreed with the appointment, so an event still at it was touched by nobody.
-- **The owner's own change in Google is never written over or removed** without their word on that very version. A title
-  alone is no conflict. We touch only events that have a row here.
+- **A row names its Google account** (a digest of the address and the business, never the address). In another account, or
+  with none connected, "not there" is not "deleted": nothing is cancelled, the appointments are named as not known, and the
+  way back copies them anew.
+- **The owner's own change in Google is never written over or removed** without their word on that very version. We touch only
+  events that have a row here. To move one, its time is enough (the title stays as they wrote it). To remove one, nobody may
+  have written on it: its version is the one we stored, or, never read back, it did not change since it was made (the
+  reconciler's rule, ADR-030). An event the owner made a series or an all-day one is never ours: its version is not stored,
+  and a series is not moved or removed on any word.
 - **Google's etag decides, every time:** a move and a removal name the version just read. Removals come last, after Google was
   read and has every appointment.
 - **An answer that was lost is looked up by the id, never sent again blindly.** A removal whose answer was lost may still land
   later, so a copy given up at "stay" is never counted as a copy again: the next attempt makes another. The mark is
   `updated_at` before `created_at` (no column, no migration).
-- **At the next move to our diary** an event that nobody touched leaves our diary's word as it is, a cancellation here too; a
-  changed one is listed as Google has it, and one the owner deleted there is listed and cancelled by the press.
+- **At the next move to our diary** an event that nobody touched leaves our diary's word as it is. One cancelled here whose
+  event still stands is named, and stays cancelled unless the owner brings it back. A changed one is listed as Google has it,
+  and one the owner deleted there is listed and cancelled by the press. Without Google read, the earlier blocks stay.
+- **A repeated yes reads the calendar** before it says "booked" (`tools/booking.py`), on Google as on our diary: a switch, or
+  the owner, may have removed or moved the event since. Gone or moved is `booking_changed`, no answer `booking_unconfirmed`.
 - **Known limit:** where Google refuses an id that was deleted, the appointment gets a new one, and a booking row of hers still
   names the old. Only `diary_copies` knows both, and the worker's role cannot read it.

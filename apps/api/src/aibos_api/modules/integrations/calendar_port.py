@@ -50,7 +50,7 @@ import re
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from enum import StrEnum
 from typing import Protocol, TypeGuard
 
@@ -77,6 +77,7 @@ __all__ = [
     "TreatmentAsk",
     "event_id_from_key",
     "knows_people",
+    "untouched_since_made",
     "valid_event_id",
 ]
 
@@ -148,6 +149,16 @@ class EventState:
     created: datetime | None = None
     updated: datetime | None = None
     recurring: bool = False
+
+
+def untouched_since_made(
+    created: datetime | None, updated: datetime | None, tolerance: timedelta
+) -> bool:
+    """Was an event's last change no later than `tolerance` after it was made? A time
+    the calendar did not give counts as touched (`tools/claims.py`, rule 3)."""
+    if created is None or updated is None:
+        return False
+    return timedelta(0) <= updated - created <= tolerance
 
 
 @dataclass(frozen=True)

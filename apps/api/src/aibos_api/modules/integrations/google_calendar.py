@@ -454,6 +454,8 @@ class GoogleCalendar:
             series_id=series,
             version=etag if isinstance(etag, str) else "",
             title=summary if isinstance(summary, str) else "",
+            created=_moment(_get(item, "created")),
+            updated=_moment(_get(item, "updated")),
         )
 
     def _midnight(self, edge: Any) -> datetime | None:

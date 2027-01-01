@@ -86,12 +86,20 @@ class SwitchList(_Model):
     # Booked in our diary and deleted in Google since: the press cancels them, at their
     # time in our diary.
     removed: list[SwitchAppointment]
+    # Cancelled in our diary (or nobody came), and their events still stand in Google as
+    # they were. They stay cancelled, and their hour is free, unless the press brings
+    # one back.
+    cancelled_here: list[SwitchAppointment]
     # In our diary already, as Google has them (the salon was here before).
     already_here: int
     # Her bookings ahead whose event is no longer in Google: not moved.
-    gone: int
-    # Her bookings ahead that no calendar read here holds: not moved.
-    not_read: int
+    gone: list[SwitchAppointment]
+    # Not known, at the times we have: her bookings ahead that no calendar read here
+    # holds (not moved), and appointments that are in our diary already whose event is
+    # in another Google account, or with none connected (they stay as they are).
+    not_read: list[SwitchAppointment]
+    # Blocks of an earlier move that stay, because Google was not read.
+    blocks_kept: int
 
 
 class PersonChoice(_Model):
@@ -121,18 +129,20 @@ class EventChoice(_Model):
 
 class SwitchPress(_Model):
     """The owner's press. An event with no choice blocks everyone; an appointment with
-    no person is refused."""
+    no person is refused. `come_back`: those of `cancelled_here` to book again, each
+    with its person; the others stay cancelled."""
 
     seen_at: Instant
     fingerprint: Annotated[StrictStr, Field(pattern=r"^[0-9a-f]{64}$")]
     appointments: Annotated[list[PersonChoice], Field(max_length=MAX_LIST_EVENTS)] = []
+    come_back: Annotated[list[PersonChoice], Field(max_length=MAX_LIST_EVENTS)] = []
     events: Annotated[list[EventChoice], Field(max_length=MAX_LIST_EVENTS)] = []
 
     @model_validator(mode="after")
     def _once(self) -> Self:
-        if len({a.id for a in self.appointments}) != len(self.appointments) or len(
-            {e.key for e in self.events}
-        ) != len(self.events):
+        people = [a.id for a in (*self.appointments, *self.come_back)]
+        keys = [e.key for e in self.events]
+        if len(set(people)) != len(people) or len(set(keys)) != len(keys):
             raise ValueError("a choice is given twice")
         return self
 
@@ -165,6 +175,8 @@ class BackAppointment(_Model):
     google_starts_at: datetime | None = None
     google_ends_at: datetime | None = None
     google_all_day: bool = False
+    # The owner made it a whole series: it is never moved nor removed, whoever says so.
+    google_series: bool = False
     version: str | None = None
 
 
@@ -191,7 +203,9 @@ class BackView(_Model):
 
 class Keep(StrEnum):
     GOOGLE = "google"  # leave the event as it is there
-    OURS = "ours"  # the time here; for a cancelled one, remove the event
+    # The time here; for a cancelled one, remove the event. A series stays whatever is
+    # said: the appointment gets an event of its own beside it.
+    OURS = "ours"
 
 
 class BackChoice(_Model):
@@ -216,7 +230,10 @@ class BackStep(_Model):
 
 class BackStay(_Model):
     """The salon stays on our diary and books again. `left`: copies that Google could
-    not be asked to remove; `edited`: copies the owner changed, which stay there."""
+    not be asked to remove; `edited`: copies the owner changed, which stay there;
+    `unknown`: copies Google never answered for and does not have now, which may still
+    come. "Stay" again after a few minutes tells."""
 
     left: list[BackAppointment]
     edited: list[BackAppointment]
+    unknown: list[BackAppointment]

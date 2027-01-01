@@ -74,7 +74,8 @@ class ListTooLarge(Exception):
 @dataclass(frozen=True)
 class ListedEvent:
     """Two lists are equal when nothing changed between them: `version` is the
-    calendar's own (`""` when unknown)."""
+    calendar's own (`""` when unknown). `created` and `updated` are too (None when
+    unknown), and say nothing that the version does not."""
 
     event_id: str
     start: datetime
@@ -83,6 +84,8 @@ class ListedEvent:
     series_id: str | None = None
     version: str = ""
     title: str = field(default="", repr=False)
+    created: datetime | None = field(default=None, compare=False)
+    updated: datetime | None = field(default=None, compare=False)
 
 
 class EventLister(Protocol):

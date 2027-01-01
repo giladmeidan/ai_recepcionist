@@ -204,6 +204,11 @@ class Salon:
         async with self.google.scope()() as session:
             await set_mode(session, self.business, Mode.GOOGLE, settings=self.settings)
 
+    async def other_account(self) -> None:
+        """The owner connects another Google account, which has none of the events."""
+        self.fake.email, self.fake.events = "somebody.else@example.com", {}
+        await self.google.connect()
+
     # --- what is there ---
 
     def mode(self) -> str:
@@ -300,7 +305,7 @@ async def test_everything_ahead_moves_at_the_time_google_has_it(
         ("meeting", TITLE, 3),
     ]
     assert seen.until - seen.seen_at == timedelta(days=MAX_LIST_DAYS)
-    assert (seen.google_read, seen.gone, seen.not_read) == (True, 0, 0)
+    assert (seen.google_read, seen.gone, seen.not_read) == (True, [], [])
     assert (
         TITLE not in repr(seen) and NAME not in repr(seen) and PHONE not in repr(seen)
     )
@@ -371,7 +376,8 @@ async def test_everything_ahead_moves_at_the_time_google_has_it(
         "'diary_mode.changed'"
     ) == [
         (
-            '{"mode": "own", "blocks": 5, "removed": 0, "google_read": true, '
+            '{"mode": "own", "blocks": 5, "removed": 0, "come_back": 0, '
+            '"blocks_kept": 0, "google_read": true, '
             '"already_here": 0, '
             '"appointments": 3}'
         )
@@ -387,9 +393,9 @@ async def test_her_booking_is_found_wherever_the_owner_put_its_event(
 ) -> None:
     """Moved past the days read, marked free, made a series, deleted, moved to the
     past: only the deleted one is gone."""
-    far, free, series, deleted, past = [
-        (await salon.booked(hour))[1] for hour in (9, 10, 11, 14, 15)
-    ]
+    made = [await salon.booked(hour) for hour in (9, 10, 11, 14, 15)]
+    far, free, series, deleted, past = [event_id for _, event_id in made]
+    gone_id = made[3][0]
     events = salon.fake.events
     next_year = date(2028, 3, 1)
     events[far].edit(start=at(next_year, 9), end=at(next_year, 10))
@@ -407,7 +413,7 @@ async def test_her_booking_is_found_wherever_the_owner_put_its_event(
         at(next_year, 9),
     ]
     assert [(e.key, e.times) for e in seen.events] == [(series, 1)]  # the second time
-    assert (seen.gone, seen.not_read) == (1, 0)
+    assert ([g.id for g in seen.gone], seen.not_read) == ([gone_id], [])
     await salon.move(salon.noa)
     assert len(salon.appointments()) == 3 and len(salon.blocks()) == 1
 
@@ -445,10 +451,11 @@ async def test_one_active_person_is_filled_in(salon: Salon) -> None:
 async def test_without_a_connection_nothing_is_read_and_it_says_so(
     salon: Salon,
 ) -> None:
-    await salon.booked(9)
+    booking, _ = await salon.booked(9)
     salon.target.sql("delete from public.integrations")
     seen = await salon.look()
-    assert (seen.google_read, seen.not_read, seen.appointments) == (False, 1, [])
+    assert (seen.google_read, seen.appointments, seen.gone) == (False, [], [])
+    assert [(n.id, n.customer_name) for n in seen.not_read] == [(booking, NAME)]
     done = await salon.press(decided(seen), google=None)
     assert isinstance(done, DiarySettings) and salon.mode() == "own"
     assert salon.appointments() == salon.blocks() == []
@@ -838,6 +845,88 @@ async def test_moved_a_second_time_google_s_state_wins_and_nothing_is_doubled(
     ]
 
 
+async def test_a_switch_without_google_keeps_the_earlier_blocks(salon: Salon) -> None:
+    """Review S5: nothing was read, so nothing says that they ended."""
+    salon.writes("lunch", at(TUESDAY, 13))
+    salon.writes("doctor", at(TUESDAY, 15))
+    await salon.move()
+    before = salon.blocks()
+    await salon.back()
+    assert (await salon.look()).blocks_kept == 0  # read again, they are replaced
+    salon.target.sql("delete from public.integrations")
+    seen = await salon.look()
+    assert (seen.google_read, seen.blocks_kept) == (False, 2)
+    await salon.move()
+    assert salon.blocks() == before and len(before) == 2
+
+
+async def test_cancelled_here_and_still_in_google_is_asked_about(salon: Salon) -> None:
+    """Review S3: an appointment cancelled at the desk, whose event nobody touched. It
+    is named; it stays cancelled unless the owner brings it back, with a person."""
+    events = [(await salon.booked(hour))[1] for hour in (9, 10)]
+    await salon.move(salon.noa)
+    keys = ", ".join(f"'{request_key_of(e)}'" for e in events)
+    salon.target.sql(
+        "update public.diary_appointments set status = 'cancelled' "
+        f"where request_key in ({keys})"
+    )
+    await salon.back()
+    seen = await salon.look()
+    assert (seen.appointments, seen.events, seen.already_here) == ([], [], 0)
+    assert [
+        (a.starts_at, a.customer_name, a.staff_id) for a in seen.cancelled_here
+    ] == [
+        (at(TUESDAY, 9), NAME, salon.noa),
+        (at(TUESDAY, 10), NAME, salon.noa),
+    ]
+    _, second = seen.cancelled_here
+    nobody = decided(seen).model_copy(
+        update={"come_back": [PersonChoice(id=uuid.uuid4(), staff_id=salon.noa)]}
+    )
+    assert (await refused(salon.press(nobody))).reason is SwitchReason.UNKNOWN_CHOICE
+    press = decided(seen).model_copy(
+        update={"come_back": [PersonChoice(id=second.id, staff_id=salon.dana)]}
+    )
+    assert isinstance(await salon.press(press), DiarySettings)
+    assert salon.appointments() == [
+        f"{salon.noa} 06-01 09:00-10:00 cancelled",
+        f"{salon.dana} 06-01 10:00-11:00 booked",
+    ]
+
+
+async def test_another_google_account_says_nothing_of_what_is_here(
+    salon: Salon,
+) -> None:
+    """Review S6: its 404 is no deletion. A booking that never moved here is named as
+    gone; what is here is named as not known, and stays."""
+    _, event_id = await salon.booked(9)
+    salon.writes("lunch", at(TUESDAY, 13))
+    await salon.move(salon.noa)
+    await salon.back()
+    never_here, _ = await salon.booked(10)
+    mine = salon.fake.events
+    await salon.other_account()
+    seen = await salon.look()
+    assert seen.google_read and seen.appointments == seen.removed == []
+    assert [(g.id, g.customer_name) for g in seen.gone] == [(never_here, NAME)]
+    assert [(n.starts_at, n.customer_name) for n in seen.not_read] == [
+        (at(TUESDAY, 9), NAME)
+    ]
+    await salon.move()
+    assert salon.appointments() == [f"{salon.noa} 06-01 09:00-10:00 booked"]
+    await salon.back()
+    # The first account again, its address in other letters: known at once.
+    salon.fake.email, salon.fake.events = " Salon.Owner@Example.com", mine
+    await salon.google.connect()
+    seen = await salon.look()
+    assert (seen.already_here, seen.not_read, seen.removed) == (1, [], [])
+    mine[event_id].edit(cancelled=True)
+    assert len((await salon.look()).removed) == 1
+    # A digest, never the address.
+    (stored,) = salon.target.sql("select account from public.diary_copies")
+    assert len(stored) == 64 and "salon" not in stored
+
+
 # --- criterion 4: a customer's yes in the same instant ---
 
 
@@ -1082,7 +1171,7 @@ async def test_a_booking_made_while_the_press_works_is_never_lost(
     salon.fake.before = between
     seen = await salon.look()
     assert [a.starts_at for a in seen.appointments] == [at(TUESDAY, 9)]
-    assert (seen.events, seen.gone, seen.not_read) == ([], 1, 0)
+    assert (seen.events, len(seen.gone), seen.not_read) == ([], 1, [])
 
     move = switch_module._move
 

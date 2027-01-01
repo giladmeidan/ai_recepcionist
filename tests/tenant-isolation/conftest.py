@@ -678,8 +678,8 @@ DIARY_DRAFT_INSERT = (
 # T354: which appointment was copied to Google under which event id. The appointment's
 # id is the business's too.
 DIARY_COPY_INSERT = (
-    "insert into public.diary_copies (business_id, event_id, appointment_id) "
-    "values (:business, 'c0001', :business)"
+    "insert into public.diary_copies (business_id, event_id, appointment_id, account) "
+    "values (:business, 'c0001', :business, repeat('0', 64))"
 )
 DIARY_OWN_APPOINTMENT_INSERT = DIARY_APPOINTMENT_INSERT.replace(
     "(business_id, staff_id,", "(id, business_id, staff_id,"

@@ -17,6 +17,8 @@
 --    what a conditional delete names. One appointment may have more than one over time (Google does
 --    not take a deleted event's id again), so the key is the event id. The copies of one attempt are
 --    those made since `paused_at`, by this database's clock. No customer, time or title is here.
+--    `account` says WHICH GOOGLE ACCOUNT holds the event: a digest of its address with the
+--    business's id, never the address. An event that another account does not know is not deleted.
 --
 -- 4. ONLY OWNER AND ADMINISTRATOR read or write `diary_copies`, as only they switch (the owner's
 --    answer 5). A copy that "stay" removed from Google is deleted here too, so DELETE is granted.
@@ -40,6 +42,8 @@ create table public.diary_copies (
   event_id text not null
     constraint diary_copies_event_id_check check (event_id ~ '^[a-v0-9]{5,255}$'),
   appointment_id uuid not null,
+  account text not null
+    constraint diary_copies_account_check check (account ~ '^[0-9a-f]{64}$'),
   version text
     constraint diary_copies_version_check check (char_length(version) between 1 and 200),
   created_at timestamptz not null default now(),

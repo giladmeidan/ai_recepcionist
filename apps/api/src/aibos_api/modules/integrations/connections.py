@@ -36,6 +36,7 @@ except the access token, which `AccessTokens` keys by connection and credential.
 """
 
 import asyncio
+import hashlib
 import logging
 import uuid
 from collections.abc import Callable
@@ -97,6 +98,7 @@ __all__ = [
     "NotConnected",
     "Scope",
     "connection_status",
+    "google_account",
 ]
 
 _log = logging.getLogger(__name__)
@@ -805,6 +807,27 @@ class GoogleCalendars:
             backoff=self._backoff,
             chosen=chosen,
         )
+
+
+async def google_account(session: AsyncSession, business_id: uuid.UUID) -> str | None:
+    """Which Google account is connected, whether or not it can be read now: a digest of
+    its address and the business, the same after a reconnect of that account (T354).
+    Never the address itself. None without a connection. A connection whose address
+    Google did not give is known by its own id: no later one is taken for it."""
+    row = (
+        await session.execute(
+            text(
+                "select id, account_email from public.integrations "
+                "where business_id = :b and provider = :p"
+            ),
+            {"b": business_id, "p": PROVIDER},
+        )
+    ).one_or_none()
+    if row is None:
+        return None
+    who = str(row.id) if row.account_email is None else row.account_email
+    named = f"google_account|{business_id}|{who.strip().casefold()}"
+    return hashlib.sha256(named.encode()).hexdigest()
 
 
 async def connection_status(
