@@ -27,6 +27,13 @@ export function kindWord(kind: string | null): "audio" | "image" | "other" {
   return kind === "audio" || kind === "image" ? kind : "other";
 }
 
+// Whether what was typed is a number of five digits or more (T367): an operator or a viewer is searched by the last
+// four only, so it finds nobody by number for them. The API's own rule for what is a number (`number_terms`).
+export function longNumber(typed: string): boolean {
+  const kept = typed.replace(/[\s\p{Cf}]/gu, "");
+  return /^[0-9+()-]*$/.test(kept) && kept.replace(/[^0-9]/g, "").length > 4;
+}
+
 // The customer as the owner reads her: the last four digits of her number, or nothing when she has none.
 export const hasNumber = (phoneLast4: string | null): phoneLast4 is string =>
   phoneLast4 !== null && phoneLast4 !== "";
@@ -183,11 +190,13 @@ const unique = (words: readonly string[]) => [
   ...new Set(words.map((word) => word.trim()).filter((word) => word !== "")),
 ];
 
-// The names the customer gave when she booked, left a message or a lead: only what she wrote, never a guess.
+// The names the customer gave when she booked, left a message or a lead: only what she wrote, never a guess. First the
+// header's, the newest over all her chats (T367): the messages and leads here are this chat's only.
 export function namesGiven(
-  detail: Pick<InboxDetail, "bookings" | "messages_taken" | "leads">,
+  detail: Pick<InboxDetail, "customer_name" | "bookings" | "messages_taken" | "leads">,
 ): string[] {
   return unique([
+    detail.customer_name ?? "",
     ...detail.bookings.map((booking) => booking.customer_name),
     ...detail.messages_taken.map((taken) => taken.customer_name),
     ...detail.leads.map((lead) => lead.customer_name),

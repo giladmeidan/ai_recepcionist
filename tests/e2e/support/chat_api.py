@@ -45,6 +45,8 @@ quote, so the owner's path records them:
     בחולון               the city
     תספורת נשים <price>  a service with its price
     תקלה                 overloaded the first time the same text is sent
+    בערב פסח             a one-off day with no date: the agent asks which (T364)
+    14.2.2030 .. a עד b  that day's hours, a special day
     anything else        nothing
 
 The v2 reply (T233, `interview-reply-v7` since T237, same purpose `interview_ask`; the
@@ -126,6 +128,7 @@ from aibos_api.app import create_app
 from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
 from aibos_api.core.settings import load_settings
 from aibos_api.core.storage import FakeStorage
+from aibos_api.modules.billing.jobs import CARD_JOBS
 from aibos_api.modules.channels.jobs import CHANNEL_JOBS
 from aibos_api.modules.integrations.calendars import CalendarDirectory
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
@@ -264,6 +267,56 @@ def _fact(kind: str, quote: str, **fields: str) -> dict[str, object]:
     }
 
 
+def _one_offs(text: str) -> list[dict[str, object]]:
+    """T364: "בערב פסח" is a one-off day with no date; "14.2.2030 .. <a> עד <b>" has
+    its date and hours."""
+    day: dict[str, object] = {
+        "on_date": None,
+        "is_closed": False,
+        "opens_at": None,
+        "closes_at": None,
+        "break_starts_at": None,
+        "break_ends_at": None,
+        "quote": text,
+        "hedged": False,
+    }
+    if "בערב פסח" in text:
+        return [day]
+    dated = re.search(r"14\.2\.2030.* ([0-9:]+) עד ([0-9:]+)", text)
+    if dated is None:
+        return []
+    opens, closes = dated.groups()
+    return [{**day, "on_date": "02-14", "opens_at": opens, "closes_at": closes}]
+
+
+def _after_publishing(text: str) -> list[dict[str, object]]:
+    """T370: a day's new hours, the same from next month, and a price she is not sure
+    of."""
+    facts: list[dict[str, object]] = []
+    day = re.search(r"(?:מעכשיו|מהחודש הבא) בשישי 9-12", text)
+    if day is not None:
+        hours = _fact(
+            "hours",
+            day.group(0),
+            weekday="friday",
+            is_closed="false",
+            opens_at="09:00",
+            closes_at="12:00",
+        )
+        facts.append(hours)
+    unsure = re.search(r"פן נראה לי (\d+)", text)
+    if unsure is not None:
+        price = _fact(
+            "service",
+            unsure.group(0),
+            name="פן",
+            price_kind="fixed",
+            price_amount=unsure.group(1),
+        )
+        facts.append({**price, "hedged": True})
+    return facts
+
+
 def _extraction(text: str, *, v9: bool = False) -> Reply:
     facts: list[dict[str, object]] = []
     nones: list[dict[str, object]] = []
@@ -290,6 +343,7 @@ def _extraction(text: str, *, v9: bool = False) -> Reply:
                 price_amount=price.group(1),
             )
         )
+    facts += _after_publishing(text)
     body: dict[str, object] = {"facts": facts, "nones": nones}
     if v9:  # `interview-extract-v9` also returns what the owner sets aside (T234)
         body["like_days"] = []  # ... and the days said to be like another (T236)
@@ -304,6 +358,8 @@ def _extraction(text: str, *, v9: bool = False) -> Reply:
             if "לא רוצה לתת אימייל" in text
             else []
         )
+    else:  # `interview-extract-v10`: the one-off days and the extra charges (T364)
+        body["dates"], body["extras"] = _one_offs(text), []
     return scripted_reply(text=json.dumps(body, ensure_ascii=False))
 
 
@@ -716,7 +772,7 @@ def build_app() -> FastAPI:
         llm=_Model(),
         storage=FakeStorage(),
         jobs=ProcrastinateJobQueue(
-            settings, (*SOURCE_JOBS, *CHANNEL_JOBS, *SIMULATION_JOBS)
+            settings, (*SOURCE_JOBS, *CHANNEL_JOBS, *SIMULATION_JOBS, *CARD_JOBS)
         ),
     )
     # T303: a business with a Google connection (the fake Google, playwright.config.ts)

@@ -119,12 +119,98 @@ export interface paths {
         };
         /**
          * Get Billing Card
-         * @description The card on file (provider, last four, expiry, when it was added), or null. Never
-         *     the token. Owner, administrator.
+         * @description The card on file (provider, last four, expiry, when it was added), or null, and
+         *     whether a card can be added here. Never the token. Owner, administrator.
          */
         get: operations["get_billing_card"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/billing/card/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish Card Setup
+         * @description The browser is back: queue the job that asks the provider for the card, once
+         *     for each attempt. An attempt that is expired, altered, another user's or another
+         *     business's queues nothing. Owner and administrator only.
+         */
+        post: operations["finish_card_setup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/billing/card/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Card Setup
+         * @description Start adding or replacing the card: the consent is recorded and the provider's
+         *     page is asked for. Owner and administrator only.
+         */
+        post: operations["start_card_setup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/billing/card/setup/{attempt_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Card Setup
+         * @description Where an attempt stands: saved, superseded by a newer card, failed, or still
+         *     saving (an id nothing knows is `saving` too). Owner and administrator only.
+         */
+        get: operations["get_card_setup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/billing/card/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose Test Card
+         * @description The app's test page's choice of a demo card. 404 unless the gateway is the
+         *     demo's (a local stack). Saves nothing: the answer is a newly sealed attempt to come
+         *     back with, as from a provider's page. Owner and administrator only.
+         */
+        post: operations["choose_test_card"];
         delete?: never;
         options?: never;
         head?: never;
@@ -613,6 +699,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/conversations/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Search Conversations
+         * @description The customers of the list that `query` matches, in the list's order, pages and
+         *     filters; `totals` are the unfiltered ones. It matches a name she gave (part of a
+         *     word, any case), the words of her last message, and, when it is only digits,
+         *     spaces and `+ - ( )`, her WhatsApp number or a number she left: any run of digits
+         *     for an owner or an administrator (`050...`, `+972...` or `972...`), at most four
+         *     digits against the last four for anyone else. `%` and `_` mean themselves. A POST,
+         *     so that the words reach no address and no log. Any member.
+         */
+        post: operations["search_conversations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/businesses/{business_id}/conversations/{conversation_id}": {
         parameters: {
             query?: never;
@@ -696,6 +808,28 @@ export interface paths {
          * @description One customer message, answered as an event stream (see `events.py`).
          */
         post: operations["send_chat_message"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/conversations/{conversation_id}/phone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reveal Customer Phone
+         * @description The full WhatsApp number of this chat's customer. Each number answered is
+         *     recorded (`contact.phone_viewed`, ids only) in the same transaction. Owner or
+         *     administrator only.
+         */
+        post: operations["reveal_customer_phone"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2241,6 +2375,11 @@ export interface components {
          * @enum {string}
          */
         Approval: "never" | "first_visit" | "always";
+        /** AttemptRequest */
+        AttemptRequest: {
+            /** Attempt */
+            attempt: string;
+        };
         /**
          * AvailabilityRead
          * @description What one successful `check_availability` found, as kept in the chat's events (an
@@ -2515,10 +2654,64 @@ export interface components {
         };
         /**
          * CardResponse
-         * @description `card` is null until one is saved.
+         * @description `card` is null until one is saved. `adding`: `unavailable` (no payment provider
+         *     here, so no card can be added), `provider` (the card is typed at the provider) or
+         *     `test` (the app's own marked test page, a local stack only).
          */
         CardResponse: {
+            /**
+             * Adding
+             * @enum {string}
+             */
+            adding: "unavailable" | "provider" | "test";
             card: components["schemas"]["CardView"] | null;
+        };
+        /**
+         * CardSetupFinished
+         * @description `saving`: the card is being looked up at the provider; ask for `attempt_id`'s
+         *     state. `expired` or `invalid`: nothing was saved.
+         */
+        CardSetupFinished: {
+            /** Attempt Id */
+            attempt_id: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "saving" | "expired" | "invalid";
+        };
+        /**
+         * CardSetupRequest
+         * @description `consent_version`: the wording of the consent to be charged automatically that
+         *     the owner ticked.
+         */
+        CardSetupRequest: {
+            /**
+             * Consent Version
+             * @constant
+             */
+            consent_version: "2026-12-31";
+        };
+        /**
+         * CardSetupStarted
+         * @description `redirect_url`: the provider's card page, or, when `test_page`, the path of the
+         *     app's own test page. `attempt`: sealed; the web keeps it in an httpOnly cookie.
+         */
+        CardSetupStarted: {
+            /** Attempt */
+            attempt: string;
+            /** Redirect Url */
+            redirect_url: string;
+            /** Test Page */
+            test_page: boolean;
+        };
+        /** CardSetupState */
+        CardSetupState: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "saved" | "superseded" | "failed" | "saving";
         };
         /**
          * CardView
@@ -3233,7 +3426,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable" | "not_paused" | "window_closed" | "already_paused" | "chat_over" | "contact_blocked" | "request_too_large" | "rate_limited" | "business_limit_reached" | "diary_off" | "diary_mode_refused" | "time_taken" | "time_not_free" | "appointment_state" | "diary_draft_unchecked";
+        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable" | "not_paused" | "window_closed" | "already_paused" | "chat_over" | "contact_blocked" | "no_phone" | "request_too_large" | "rate_limited" | "business_limit_reached" | "diary_off" | "diary_mode_refused" | "time_taken" | "time_not_free" | "appointment_state" | "diary_draft_unchecked";
         /** ErrorDetail */
         ErrorDetail: {
             /** Loc */
@@ -3611,6 +3804,8 @@ export interface components {
             conversation_id: string;
             /** Cost Usd */
             cost_usd: number;
+            /** Customer Name */
+            customer_name: string | null;
             /** Handoffs */
             handoffs: components["schemas"]["HandoffView"][];
             /** Held Messages */
@@ -3680,6 +3875,8 @@ export interface components {
             /** Cost Usd */
             cost_usd: number;
             counts: components["schemas"]["InboxCounts"];
+            /** Customer Name */
+            customer_name: string | null;
             /**
              * Last Message At
              * Format: date-time
@@ -3842,12 +4039,14 @@ export interface components {
          *     refused or did not come, and the screen shows the catalog's own hint for `asked`
          *     (none: nothing is left to ask in this step). What it recorded is in `changes` and
          *     `nones` (read from their rows), and `suggestions` (waiting in "מוח עסקי") and
-         *     `refused` are counts. `at` is when the turn ended (a running turn: when it began),
-         *     so a screen can put what else happened meanwhile, a document read, in order with
-         *     it (T207); None for a turn made up in memory after a failure. `panel`: the answer
-         *     panel the reply's question carries, as code accepted it (T225); None when it asked
-         *     for none, or it was dropped (the drop's code stays on the row, never on a
-         *     screen).
+         *     `refused` are counts. `suggestions_later`: something waits, and the message says a
+         *     later start (T370). `left_out`: which details were not recorded, and why (T370);
+         *     empty with a `refused` above 0 for a turn from before it was kept. `at` is when
+         *     the turn ended (a running turn: when it began), so a screen can put what else
+         *     happened meanwhile, a document read, in order with it (T207); None for a turn made
+         *     up in memory after a failure. `panel`: the answer panel the reply's question
+         *     carries, as code accepted it (T225); None when it asked for none, or it was
+         *     dropped (the drop's code stays on the row, never on a screen).
          */
         InterviewTurn: {
             /** Asked */
@@ -3863,6 +4062,11 @@ export interface components {
             failure_code?: string | null;
             /** Fallback */
             fallback?: string | null;
+            /**
+             * Left Out
+             * @default []
+             */
+            left_out: components["schemas"]["LeftOut"][];
             /**
              * Nones
              * @default []
@@ -3888,6 +4092,11 @@ export interface components {
              * @default 0
              */
             suggestions: number;
+            /**
+             * Suggestions Later
+             * @default false
+             */
+            suggestions_later: boolean;
             /** Turn */
             turn: number;
         };
@@ -3966,9 +4175,27 @@ export interface components {
             /** Note */
             note: string;
             /** Phone */
-            phone: string;
+            phone: string | null;
+            /** Phone Last4 */
+            phone_last4: string;
             /** Service Name */
             service_name: string | null;
+        };
+        /**
+         * LeftOut
+         * @description `name`: a service's or a person's name, a policy's topic code, a question, a
+         *     weekday ("friday") or a date ("2027-02-01"); null when the kind has one row or
+         *     nothing names it. `reason`: `unsure` (the owner was not sure), `unclear` (it could
+         *     not be read, or the Brain could not take it), `later` (true only from a later
+         *     date, and it could not wait as a suggestion).
+         */
+        LeftOut: {
+            /** Fields */
+            fields: string[];
+            kind: components["schemas"]["ReviewKind"];
+            /** Name */
+            name: string | null;
+            reason: components["schemas"]["Reason"];
         };
         /**
          * LineView
@@ -4116,7 +4343,9 @@ export interface components {
             /** Message */
             message: string;
             /** Phone */
-            phone: string;
+            phone: string | null;
+            /** Phone Last4 */
+            phone_last4: string;
         };
         /** MissingRequirement */
         MissingRequirement: {
@@ -4531,15 +4760,20 @@ export interface components {
          *     `retrying` (failed; `next_try_at` when set, `reason` the last failure's code),
          *     `exhausted` (no try left), `refused` (for a person), `held` (an unusual bill,
          *     for a person to release), `waiting` (not tried yet) and `nothing_to_charge` (no
-         *     amount).
+         *     amount). `no_tries_left`: `exhausted` for good, a new card is not charged for it.
+         *     `new_card`: `retrying`, and the card saved since the failure is tried next.
          */
         PaymentView: {
             /** Attempts */
             attempts: number;
             /** Document Number */
             document_number: string | null;
+            /** New Card */
+            new_card: boolean;
             /** Next Try At */
             next_try_at: string | null;
+            /** No Tries Left */
+            no_tries_left: boolean;
             /** Paid At */
             paid_at: string | null;
             /** Reason */
@@ -4585,6 +4819,14 @@ export interface components {
              * Format: date-time
              */
             start: string;
+        };
+        /**
+         * PhoneView
+         * @description The customer's WhatsApp number, E.164.
+         */
+        PhoneView: {
+            /** Phone */
+            phone: string;
         };
         /**
          * Policies
@@ -4908,6 +5150,8 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** @enum {string} */
+        Reason: "unsure" | "unclear" | "later";
         /**
          * RecordedChange
          * @description One Brain row an owner's change of this turn wrote: the entry as the change left
@@ -5184,6 +5428,23 @@ export interface components {
             subject: string | null;
             /** Title */
             title: string;
+        };
+        /**
+         * SearchRequest
+         * @description `query` is trimmed, 1 to 100 characters, and read as plain text. `filter` and
+         *     `cursor` are the list's.
+         */
+        SearchRequest: {
+            /** Cursor */
+            cursor?: string | null;
+            /**
+             * Filter
+             * @default all
+             * @enum {string}
+             */
+            filter: "all" | "paused" | "unanswered" | "blocked";
+            /** Query */
+            query: string;
         };
         /**
          * SendMessageRequest
@@ -5737,6 +5998,29 @@ export interface components {
             minutes: number;
             /** Words */
             words: string[];
+        };
+        /**
+         * TestCardChosen
+         * @description `chosen`: `attempt` is the one to come back with.
+         */
+        TestCardChosen: {
+            /** Attempt */
+            attempt: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "chosen" | "expired" | "invalid";
+        };
+        /** TestCardRequest */
+        TestCardRequest: {
+            /** Attempt */
+            attempt: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "approve" | "decline" | "insufficient";
         };
         /** TextPart */
         TextPart: {
@@ -6865,6 +7149,323 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CardResponse"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    finish_card_setup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttemptRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardSetupFinished"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description unavailable: a card cannot be added here (no payment provider or credentials key), or the provider did not answer; also auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    start_card_setup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CardSetupRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardSetupStarted"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description unavailable: a card cannot be added here (no payment provider or credentials key), or the provider did not answer; also auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_card_setup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardSetupState"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    choose_test_card: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestCardRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestCardChosen"];
                 };
             };
             /** @description No valid access token. */
@@ -9354,6 +9955,77 @@ export interface operations {
             };
         };
     };
+    search_conversations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxPage"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     read_chat: {
         parameters: {
             query?: never;
@@ -9642,6 +10314,83 @@ export interface operations {
                 };
             };
             /** @description error.code is model_unavailable (no model is wired into this process), auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    reveal_customer_phone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhoneView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description not_found: no such WhatsApp chat of this business for the caller; no_phone: the customer has no phone number. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;

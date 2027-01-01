@@ -10,6 +10,7 @@ as one run of digits ("054-123 4567" is "0541234567"); a dated day by its day AN
 month (a number or a month's name).
 """
 
+import datetime
 import re
 from collections.abc import Mapping
 from decimal import Decimal, InvalidOperation
@@ -118,6 +119,109 @@ def month_shown(month: int, quote: str, numbers: set[int]) -> bool:
     """The month is in the quote as a number or as a name."""
     lowered = quote.lower()
     return month in numbers or any(name in lowered for name in MONTH_NAMES[month - 1])
+
+
+def next_date(month: int, day: int, today: datetime.date) -> datetime.date | None:
+    """The next time a day and month come, today included (29 February: the next leap
+    year). None for a day no month has. The one rule for a date said with no year."""
+    for year in range(today.year, today.year + 9):
+        try:
+            found = datetime.date(year, month, day)
+        except ValueError:
+            continue
+        if found >= today:
+            return found
+    return None
+
+
+# What may stand between a day's number and its month's name: other days of a list
+# ("24 וב-25 בדצמבר") and prefix letters.
+_TO_MONTH = r"[0-9\sובהל,–\-]*"
+
+
+def _month_words(month: int) -> str:
+    return "(?:" + "|".join(re.escape(name) for name in MONTH_NAMES[month - 1]) + ")"
+
+
+def date_shown(month: int, day: int, quote: str) -> bool:
+    """The day AND its month are in the quote as one date: "24.12", "24/12/2026", "24
+    בדצמבר", or a list before the month. Stricter than a day and a month anywhere: "ב-24
+    לחודש סוגרים ב-12" does not say December."""
+    first = rf"(?<![0-9])0?{day}(?![0-9])"
+    return bool(
+        re.search(rf"{first}{_TO_MONTH}{_month_words(month)}", quote.lower())
+        or re.search(
+            rf"{first}(?:\s*[-–,ו]\s*ב?-?[0-9]{{1,2}})*[./]0?{month}(?![0-9])", quote
+        )
+    )
+
+
+def without_date(month: int, quote: str) -> str:
+    """The quote with the dates of this month taken out, so that a date's numbers are
+    never read as a time."""
+    named = rf"[0-9]{{1,2}}[\sבהל\-]*{_month_words(month)}(?:\s*[0-9]{{4}})?"
+    numeric = rf"(?<![0-9])[0-9]{{1,2}}[./]0?{month}(?:[./][0-9]{{2,4}})?(?![0-9])"
+    return re.sub(numeric, " ", re.sub(named, " ", quote.lower()))
+
+
+def years(quote: str) -> set[int]:
+    """The years a quote states: "2027", or "24.12.27"."""
+    found = {int(y) for y in re.findall(r"(?<![0-9])(20[0-9]{2})(?![0-9])", quote)}
+    short = r"(?<![0-9])[0-9]{1,2}[./][0-9]{1,2}[./]([0-9]{2})(?![0-9])"
+    return found | {2000 + int(y) for y in re.findall(short, quote)}
+
+
+_ANY_MONTH = "(?:" + "|".join(re.escape(n) for m in MONTH_NAMES for n in m) + ")"
+_YEAR = r"[./](20[0-9]{2}|[0-9]{2})(?![0-9])"
+_YEAR_WORDS = r"\s*,?\s*(?:של\s+)?(20[0-9]{2})(?![0-9])"
+
+
+def years_of(month: int, day: int, quote: str) -> set[int]:
+    """The years a quote states for THIS day and month. A year written on another date
+    ("ב-31.12 וב-1.1.2027") is not this one's; a year on no date at all is."""
+    text = quote.lower()
+    first = rf"(?<![0-9])0?{day}(?![0-9])"
+    listed = r"(?:\s*[-–,ו]\s*ב?-?[0-9]{1,2})*"
+    own = re.findall(rf"{first}{listed}[./]0?{month}{_YEAR}", text)
+    own += re.findall(rf"{first}{_TO_MONTH}{_month_words(month)}{_YEAR_WORDS}", text)
+    if own:
+        return {int(y) + (2000 if len(y) == 2 else 0) for y in own}
+    rest = re.sub(rf"(?<![0-9])[0-9]{{1,2}}[./][0-9]{{1,2}}{_YEAR}", " ", text)
+    return years(re.sub(rf"{_ANY_MONTH}{_YEAR_WORDS}", " ", rest))
+
+
+_RANGE = re.compile(
+    rf"(?<![0-9])([0-9]{{1,2}})(?:[./]([0-9]{{1,2}})(?:[./][0-9]{{2,4}})?"
+    rf"|\s*[בל]?-?({_ANY_MONTH})(?:\s*20[0-9]{{2}})?)?"
+    r"\s*(?:ו?עד|[-–]|ל)\s*[הבל]?-?\s*([0-9]{1,2})\s*"
+    rf"(?:[./](0?[1-9]|1[0-2])(?![0-9])|[בל]?-?({_ANY_MONTH}))"
+)
+
+
+def _month_of(number: str, name: str) -> int | None:
+    if number:
+        return int(number)
+    return next((i for i, names in enumerate(MONTH_NAMES, 1) if name in names), None)
+
+
+def in_a_range(month: int, day: int, text: str) -> bool:
+    """The day is in a range of more than two days the text says ("מ-1.8 עד 10.8",
+    "24–26 בדצמבר")."""
+    for d1, m1, name1, d2, m2, name2 in _RANGE.findall(text.lower()):
+        last = _month_of(m2, name2)
+        first = _month_of(m1, name1) or last
+        if first is None or last is None:
+            continue
+        start, end, one = (first, int(d1)), (last, int(d2)), (month, day)
+        if first == last and int(d2) - int(d1) in (0, 1):
+            continue
+        if (
+            start <= one <= end
+            if start <= end
+            else first != last and (one >= start or one <= end)
+        ):
+            return True
+    return False
 
 
 def text_digits_shown(value: str, quote: str) -> bool:

@@ -2,8 +2,8 @@
 
 A turn makes two calls through `LLMPort`, none inside a transaction:
 
-1. `interview-extract` (structured, `Extraction`): the owner's message as facts and
-   nones, each with the owner's words.
+1. `interview-extract` (structured, `ExtractionV10`): the owner's message as facts,
+   nones, one-off days and extra charges (T364), each with the owner's words.
    The model proposes; code decides (`said.py`): only a fact whose words are found
    verbatim in the message takes the owner's path.
 2. `interview-ask` (streamed, `Asked`): one question, about one of the candidates code
@@ -50,7 +50,7 @@ from aibos_api.modules.brain.models import Brain, EntryKind, HoursEntry, PolicyT
 from aibos_api.modules.brain.nones import SaidNone
 from aibos_api.modules.llm import LLMRequest, Message, SystemBlock
 
-EXTRACT_VERSION = "interview-extract-v6"
+EXTRACT_VERSION = "interview-extract-v10"
 ASK_VERSION = "interview-ask-v8"
 EXTRACT_PURPOSE = "interview_extract"
 ASK_PURPOSE = "interview_ask"
@@ -156,6 +156,53 @@ class NoneOut(_Out):
 class Extraction(_Out):
     facts: list[FactOut]
     nones: list[NoneOut]
+
+
+class DateOut(_Out):
+    """One day that is not like its week (T364): closed, or with other hours, once. The
+    model proposes; `one_off.py` works out the year and decides."""
+
+    on_date: str | None = Field(
+        description=(
+            'The day and month as "MM-DD"; null when the message does not state both.'
+        )
+    )
+    is_closed: bool = Field(description="True only when the whole day is closed.")
+    opens_at: str | None
+    closes_at: str | None
+    break_starts_at: str | None
+    break_ends_at: str | None
+    quote: str = Field(
+        description=(
+            "The owner's words that state the day and what happens on it, copied "
+            "exactly from <owner_message>."
+        )
+    )
+    hedged: bool = Field(description="True when the owner is not sure.")
+
+
+class ExtraOut(_Out):
+    """One extra charge that depends on the customer or the case (T364). The words are
+    the owner's: code puts them in the treatment's description, or asks which one."""
+
+    service: str | None = Field(
+        description="The treatment it is charged on; null when the owner names none."
+    )
+    quote: str = Field(
+        description=(
+            "The owner's words that state the extra and its amount, copied exactly "
+            "from <owner_message>."
+        )
+    )
+    hedged: bool = Field(description="True when the owner is not sure.")
+
+
+class ExtractionV10(Extraction):
+    """What `interview-extract-v10` returns: v6's facts and nones, plus the one-off
+    days and the extra charges (T364). `Extraction` itself is untouched: v2 uses it."""
+
+    dates: list[DateOut]
+    extras: list[ExtraOut]
 
 
 class SetAsideOut(_Out):
@@ -285,7 +332,9 @@ the entry:
 saturday; א׳ is sunday, ו׳ friday, ש׳ or שבת saturday). One fact per day: "א׳–ה׳ 9–19" \
 is five facts, each with the same quote. is_closed is "true" or "false"; times are \
 "HH:MM" (9 is "09:00", 19 is "19:00", midnight is "23:59"); a closed day has no times; \
-break_starts_at and break_ends_at only for a stated break; note for a short remark.
+break_starts_at and break_ends_at only for a stated break; note for a short remark. \
+Only the regular week: a day that is closed or has other hours ONCE is never an hours \
+fact, also when the owner names its weekday; it goes in "dates" (rule 7).
 - service: name is the key, as the owner names it; when <brain> already has that \
 service under a slightly different wording ("תספורת לנשים" and "תספורת נשים"), use the \
 name exactly as <brain> writes it, so the same service is changed, never added twice. \
@@ -293,8 +342,11 @@ price_kind is "fixed" for a price, "from" for a starting price ("החל מ", "מ
 "starting at"), "on_consultation" when the price is set after a consultation; \
 price_amount is the number of shekels ("120"), given with "fixed" or "from" only. \
 duration_minutes is a whole number of minutes ("שעה" is "60"). description for what \
-the service includes. An add-on or extra ("תוספת") with its own price is a service of \
-its own, named as the owner names it.
+the service includes. An add-on a customer can choose, with or without a price ("תוספת \
+מסכה 40", "אפשר להוסיף טיפול קרטין, עוד 150") is a service of its own, \
+named as the owner names it. A charge \
+that depends on the customer or the case (long or thick hair, a late hour) is not a \
+service, not a price and not a description: it goes in "extras" (rule 8).
 - employee: name is the key; role, specialties, notes. Nothing private.
 - policy: topic is the key, one of {", ".join(t.value for t in PolicyTopic)}; \
 statement is the policy in a short sentence in the owner's words ("אין מקדמה" is \
@@ -315,7 +367,30 @@ a mobile number that they do have ("אין קו קבוע, הכל דרך הניי
 number), that is NOT a none on the phone: give no none for it, and copy no part of \
 such a sentence as a none's quote. Denying both ("אין לנו טלפון ואין לנו וואטסאפ") is \
 a none. Every other "no X, only Y" ("אין לי עובדים, רק אני") is still a none.
-7. A message with no fact (a greeting, a question, small talk, an instruction) gives \
+7. "dates": a day the owner says is closed or has other hours one time only: a date \
+("ב-24 בדצמבר סוגרים ב-14:00"), a holiday, "מחר", "שלישי הבא". One item for each day. \
+on_date is "MM-DD" ("24 בדצמבר" and "24.12" are "12-24"), only when the message states \
+BOTH the day and the month; otherwise null: never work it out from a holiday's name, a \
+weekday or "מחר". Never give a year. is_closed is true only when the whole day is \
+closed. Give only the times the message states, "HH:MM", the others null: "סוגרים \
+ב-14:00" is closes_at "14:00" and nothing else. "quote" holds the date and what \
+happens on it, the year too when it is written. Never fill a time from <brain> or \
+from the regular week in the same message. A weekday with no date and no word such as \
+"הבא", "הקרוב" or "השבוע" is the regular week ("ביום שישי", "בימי שישי"): an hours \
+fact, never a date. A range of days ("מ-1.8 עד 10.8") is ONE item with on_date null, \
+never its first and last day. A day that already passed ("סגרנו מוקדם אתמול") gives \
+no item.
+8. "extras": money ADDED on top of a treatment's price because of the customer or the \
+case, when the message says how much is added ("בצבע יש תוספת 50 ש״ח לשיער ארוך"). One \
+item for each. A starting price ("החל מ-90, תלוי באורך") is price_kind "from", and a \
+price that changes with no added amount ("המחירים משתנים לפי הלקוחה") is nothing: \
+neither is an extra. "service" is the treatment the owner names or is answering about, \
+written exactly as <brain> writes it when it is there; null when the message does not \
+say which: never choose one yourself. "quote" is the charge's words, with the word \
+that says it is extra, the amount and when it is charged ("תוספת 50 ש״ח לשיער ארוך"), \
+without the treatment's name when it stands before them, and nothing about anything \
+else.
+9. A message with no fact (a greeting, a question, small talk, an instruction) gives \
 empty lists."""
 
 ASK_RULES = f"""You are "סוכן ההקמה", the setup agent of a platform that gives a hair \
@@ -400,6 +475,18 @@ _POLICY_WORDS = {
     PolicyTopic.GIFT_VOUCHERS: "gift vouchers",
     PolicyTopic.PRODUCT_RETURNS: "returning products bought at the salon",
     PolicyTopic.PETS: "bringing pets",
+}
+# What the agent asks when a one-off day or an extra charge cannot be stored as it was
+# said (T364). Not requirements of the catalog: they are never missing and never put
+# off. The screen has the question's words (`Catalog.clarify.*`); the extraction is told
+# this topic of the answer.
+CLARIFY_DATE = "clarify.date"
+CLARIFY_EXTRA = "clarify.extra"
+FOLLOW_UPS: dict[str, str] = {
+    CLARIFY_DATE: (
+        "one day that is closed or has other hours: its day and month, and its hours"
+    ),
+    CLARIFY_EXTRA: "an extra charge: on which treatment, how much and in what case",
 }
 TOPICS: dict[str, str] = {
     **_FIELD_TOPICS,
@@ -587,7 +674,7 @@ def extract_request(
         max_tokens=EXTRACT_MAX_TOKENS,
         system=(SystemBlock(text=EXTRACT_RULES, cache=True),),
         messages=(Message(role="user", content=body),),
-        output_model=Extraction,
+        output_model=ExtractionV10,
         purpose=EXTRACT_PURPOSE,
         prompt_version=EXTRACT_VERSION,
         business_id=business_id,

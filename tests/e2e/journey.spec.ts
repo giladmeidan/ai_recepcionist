@@ -112,9 +112,9 @@ test("journey: sign up, create a business, see the dashboard in Hebrew RTL", asy
   await expect(main.getByText(he("Categories.hair_salon"), { exact: true })).toHaveCount(0);
   await expect(main.getByText(he("Businesses.roleOwner"), { exact: true })).toBeVisible();
 
-  // "Overview" must load the whole page again, so the layout checks again and the sidebar can never
-  // outlive its business (T073 R1). A value on `window` is gone after a full load and would survive a
-  // client-side navigation; the two look the same in every other way.
+  // Pressing the page one is on loads it whole (T371; the other pages open in the browser,
+  // `menu-navigation.spec.ts`). A value on `window` is gone after a full load and would survive a client-side
+  // navigation; the two look the same in every other way.
   const sidebar = page.getByRole("navigation", { name: he("Sidebar.navLabel") });
   await expect(sidebar).toBeVisible();
   await page.evaluate(() => Object.assign(window, { beforeOverview: true }));

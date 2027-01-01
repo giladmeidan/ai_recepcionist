@@ -1,3 +1,4 @@
+import { createTranslator } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
 import { catalogues, esc, html, ID } from "../test-support/businesses";
 import type { InterviewTurn } from "../setup/state";
@@ -98,7 +99,9 @@ const turn = (over: Partial<InterviewTurn> = {}): InterviewTurn => ({
     },
   ],
   suggestions: 2,
+  suggestions_later: false,
   refused: 1,
+  left_out: [],
   ...over,
 });
 // The server's open question when the last turn's question stands.
@@ -118,6 +121,7 @@ const draw = (locale: "he" | "en", over: Partial<SetupScreenProps> = {}) =>
       waiting={3}
       sources={[]}
       timeZone="Asia/Jerusalem"
+      live={null}
       website=""
       {...over}
     />,
@@ -354,7 +358,9 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
       changes: [],
       nones: [],
       suggestions: 0,
+      suggestions_later: false,
       refused: 0,
+      left_out: [],
     });
     const out = draw(locale, { turns: [turn(), failed], question: PHONE });
     expect(out).toContain(esc(s.failure.slow));
@@ -376,7 +382,9 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
       changes: [],
       nones: [],
       suggestions: 0,
+      suggestions_later: false,
       refused: 0,
+      left_out: [],
       reply: "יש עוד פרט שמחכה לאישור שלכם:\nתספורת גברים: מחיר 70 ₪ (מחושב ממה שאמרתם). לאשר?",
     });
     const out = draw(locale, { turns: [turn(), offer], question: PHONE });
@@ -688,7 +696,9 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
       changes: [],
       nones: [],
       suggestions: 0,
+      suggestions_later: false,
       refused: 0,
+      left_out: [],
       at: "2026-12-12T10:00:00Z",
     });
     const out = draw(locale, { turns: [turn(), answered], question: null });
@@ -771,16 +781,184 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
   it.each([
     ["review", "review"],
     ["ready", "ready"],
-  ] as const)("%s opens with its own line and has no composer", (state, chapter) => {
-    const out = draw(locale, { session: session({ state }), question: null });
-    const line = s.chapters.intro[chapter];
-    // U7: the line stands above the chapter's own card, not in the chat under it, and the chapter has no panel.
-    expect(out).toContain(`data-testid="chapter-line">${esc(line)}</p>`);
-    expect(out).not.toContain(`<p>${esc(line)}</p>`);
-    expect(out).not.toContain("<aside");
-    expect(allButtons(out).some((words) => /^\d+%$/.test(words))).toBe(false);
-    expect(buttons(out)).not.toContain(s.skip);
-    expect(out).not.toContain("<textarea");
+  ] as const)(
+    "%s opens with its own line, and the owner may write there (T370)",
+    (state, chapter) => {
+      const out = draw(locale, { session: session({ state }), question: null });
+      const line = s.chapters.intro[chapter];
+      // U7: the line stands above the chapter's own card, not in the chat under it, and the chapter has no panel.
+      expect(out).toContain(`data-testid="chapter-line">${esc(line)}</p>`);
+      expect(out).not.toContain(`<p>${esc(line)}</p>`);
+      expect(out).not.toContain("<aside");
+      expect(allButtons(out).some((words) => /^\d+%$/.test(words))).toBe(false);
+      expect(buttons(out)).not.toContain(s.skip);
+      expect(out).toContain("<textarea");
+      expect(out).toContain(`placeholder="${esc(s.after.placeholder)}"`);
+      expect(out).toContain(esc(s.after.invite));
+      const reader = draw(locale, { session: session({ state }), question: null, writes: false });
+      expect(reader).not.toContain("<textarea");
+      expect(reader).not.toContain(esc(s.after.invite));
+    },
+  );
+
+  it("once live, the last chapter opens with the chat and its own line, and the cards come after", () => {
+    const at = (live: SetupScreenProps["live"]) =>
+      draw(locale, { session: session({ state: "ready" }), question: null, live });
+    const first = (out: string) => out.indexOf("<textarea") < out.indexOf('id="setup-missing"');
+    const LIVE = { version: 1, created_at: "2026-12-07T10:00:00Z" };
+    expect(first(at(null))).toBe(false);
+    expect(first(at(LIVE))).toBe(true);
+    expect(at(LIVE)).toContain(`data-testid="chapter-line">${esc(s.after.introLive)}</p>`);
+  });
+
+  it("once a version is live, the box is in every chapter but the sources, also beside a card; a reader has none", () => {
+    const LIVE = { version: 1, created_at: "2026-12-07T10:00:00Z" };
+    const done = {
+      question: null,
+      turns: [turn({ reply: null, asked: null, fallback: "chapter_done" })],
+    };
+    expect(draw(locale, done)).not.toContain("<textarea");
+    for (const chapter of ["business", "hours", "services", "policies", "later"] as const) {
+      const at = { session: session({ chapter }), question: null, live: LIVE };
+      expect(draw(locale, at), chapter).toContain("<textarea");
+      expect(draw(locale, { ...at, writes: false }), chapter).not.toContain("<textarea");
+    }
+    expect(draw(locale, { session: session({ state: "sources" }), live: LIVE })).not.toContain(
+      "<textarea",
+    );
+    // The optional card keeps the question and its "not now" off the screen; the box is under it.
+    const panel = {
+      kind: "choice" as const,
+      options: [{ id: "yes" }, { id: "no" }],
+      extra_options: [],
+    };
+    const optional = draw(locale, {
+      live: LIVE,
+      question: { ...PHONE, panel },
+      turns: [],
+      readiness: readiness({
+        missing: [
+          {
+            id: "location.phone",
+            tier: "useful",
+            group: "business",
+            status: "missing",
+            blocked_by: [],
+          },
+        ],
+        missing_critical: [],
+        chapters: [{ chapter: "business", to_ask: 1, to_ask_critical: 0 }],
+      }),
+    });
+    expect(optional).toContain("<textarea");
+    expect(buttons(optional)).not.toContain(s.skip);
+    expect(optional).not.toContain('data-testid="answer-panel"');
+  });
+
+  it("names what was not recorded, with the reason and the link of its kind; the name is text", () => {
+    const out = draw(locale, {
+      turns: [
+        turn({
+          refused: 2,
+          left_out: [
+            {
+              kind: "service",
+              name: "<b>פן",
+              fields: ["price_kind", "price_amount"],
+              reason: "unsure",
+            },
+            { kind: "hours", name: "friday", fields: ["closes_at"], reason: "later" },
+            { kind: "policy", name: "deposit", fields: ["statement"], reason: "unclear" },
+            { kind: "location", name: null, fields: [], reason: "unclear" },
+          ],
+        }),
+      ],
+    });
+    const form = catalogues[locale].DetailsForm;
+    const sections = catalogues[locale].Details.sections;
+    const base = `${locale === "en" ? "/en" : ""}/businesses/${ID}/details`;
+    expect(out).not.toContain("<b>פן");
+    expect(out).toContain(`&lt;b&gt;פן</bdi> (${esc(form.services.priceKind)})`);
+    expect(out).toContain(`(${esc(form.day.closesAt)})`);
+    expect(out).toContain(`${esc(form.policies.deposit)}</bdi><span`);
+    expect(out).toContain(`${esc(sections.contact.title)}</bdi><span`);
+    for (const reason of ["unsure", "unclear", "later"] as const) {
+      expect(out).toContain(esc(s.after.reasons[reason]));
+    }
+    for (const section of ["services", "hours", "policies", "contact"]) {
+      expect(out).toContain(`href="${base}/${section}"`);
+    }
+  });
+
+  it("a waiting change that starts later says to approve it when the time comes (T370)", () => {
+    const out = (later: boolean) =>
+      draw(locale, { turns: [turn({ suggestions: 1, suggestions_later: later })] });
+    expect(out(true)).toContain(esc(s.echo.suggestionsLater));
+    expect(out(false)).not.toContain(esc(s.echo.suggestionsLater));
+  });
+
+  it("a turn from before the names were kept has its count (T370)", () => {
+    const out = draw(locale, { turns: [turn({ refused: 2, left_out: [] })] });
+    expect(out).not.toContain('data-testid="left-out"');
+    expect(out).toContain(
+      esc(createTranslator({ locale, messages: m })("Setup.echo.refused", { count: 2 })),
+    );
+  });
+
+  it("the line under an answer in the last chapter says what the rows say, and no model's words", () => {
+    const line = (over: Partial<InterviewTurn>, live: SetupScreenProps["live"] = null) => {
+      const out = draw(locale, {
+        session: session({ state: "ready" }),
+        question: null,
+        live,
+        moves: [{ chapter: "ready", at: "2026-12-06T10:00:00Z" }],
+        turns: [
+          turn({
+            reply: null,
+            asked: null,
+            fallback: "chapter_done",
+            at: "2026-12-07T10:00:00Z",
+            ...over,
+          }),
+        ],
+      });
+      return /data-testid="closing-line">(.*?)<\/p>/.exec(out)?.[1] ?? null;
+    };
+    const words = (key: keyof typeof s.after.line) => esc(s.after.line[key]).split("&lt;")[0]!;
+    expect(line({})).toContain(words("recorded"));
+    expect(line({})).toContain(`/businesses/${ID}/publish"`);
+    expect(line({}, { version: 2, created_at: "2026-12-07T11:00:00Z" })).toBe(
+      esc(s.after.line.published),
+    );
+    expect(line({}, { version: 1, created_at: "2026-12-07T09:00:00Z" })).toContain("/publish");
+    const empty = { changes: [], nones: [] };
+    expect(line({ ...empty, suggestions: 1 })).toContain("view=suggestions");
+    expect(line({ ...empty, suggestions: 1, suggestions_later: true })).toContain(
+      words("waitingLater"),
+    );
+    expect(line({ ...empty, suggestions: 0 })).toBe(esc(s.after.line.nothing));
+    expect(line({ state: "failed", fallback: null, failure_code: "model_error" })).toBeNull();
+  });
+
+  it("once live, the lines fit who reads: the owner publishes, a manager cannot, a reader only reads", () => {
+    const at = (writes: boolean, publishes: boolean) =>
+      draw(locale, {
+        writes,
+        publishes,
+        live: { version: 1, created_at: "2026-12-07T09:00:00Z" },
+        session: session({ state: "ready" }),
+        question: null,
+        moves: [{ chapter: "ready", at: "2026-12-06T10:00:00Z" }],
+        turns: [
+          turn({ reply: null, asked: null, fallback: "chapter_done", at: "2026-12-07T10:00:00Z" }),
+        ],
+      });
+    const closing = (out: string) => /data-testid="closing-line">(.*?)<\/p>/.exec(out)![1]!;
+    expect(at(true, true)).toContain(esc(s.after.introLive));
+    expect(closing(at(true, true))).toContain("/publish");
+    expect(at(true, false)).toContain(esc(s.after.introLiveManager));
+    expect(closing(at(true, false))).toBe(esc(s.after.line.ownerPublishes));
+    expect(at(false, false)).toContain(`>${esc(s.after.introReader)}</p>`);
   });
 
   it("the review chapter goes on to publishing with 'ממשיכים', for who writes", () => {
@@ -1346,7 +1524,9 @@ function turnAt(n: number, at: string): InterviewTurn {
     changes: [],
     nones: [],
     suggestions: 0,
+    suggestions_later: false,
     refused: 0,
+    left_out: [],
     at,
   };
 }
@@ -1360,7 +1540,9 @@ describe.each(["he", "en"] as const)("the thinking stages in %s", (locale) => {
     changes,
     nones,
     suggestions: 0,
+    suggestions_later: false,
     refused: 0,
+    left_out: [],
     confirmations: 0,
   });
 

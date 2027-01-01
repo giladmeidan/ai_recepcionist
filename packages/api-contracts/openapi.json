@@ -365,6 +365,22 @@
         "title": "Approval",
         "type": "string"
       },
+      "AttemptRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Attempt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt"
+        ],
+        "title": "AttemptRequest",
+        "type": "object"
+      },
       "AvailabilityRead": {
         "additionalProperties": false,
         "description": "What one successful `check_availability` found, as kept in the chat's events (an\n`action` event whose payload is `{\"read\": ...}`): the service and the days asked\nabout, and the free starts it returned (the salon's own times with their offset).\nCode wrote it from the tool's result, never the model. Shown to the model in later\nturns (`prompt.checks_block`), never to a page.",
@@ -1008,8 +1024,17 @@
       },
       "CardResponse": {
         "additionalProperties": false,
-        "description": "`card` is null until one is saved.",
+        "description": "`card` is null until one is saved. `adding`: `unavailable` (no payment provider\nhere, so no card can be added), `provider` (the card is typed at the provider) or\n`test` (the app's own marked test page, a local stack only).",
         "properties": {
+          "adding": {
+            "enum": [
+              "unavailable",
+              "provider",
+              "test"
+            ],
+            "title": "Adding",
+            "type": "string"
+          },
           "card": {
             "anyOf": [
               {
@@ -1022,9 +1047,104 @@
           }
         },
         "required": [
-          "card"
+          "card",
+          "adding"
         ],
         "title": "CardResponse",
+        "type": "object"
+      },
+      "CardSetupFinished": {
+        "additionalProperties": false,
+        "description": "`saving`: the card is being looked up at the provider; ask for `attempt_id`'s\nstate. `expired` or `invalid`: nothing was saved.",
+        "properties": {
+          "attempt_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Id"
+          },
+          "status": {
+            "enum": [
+              "saving",
+              "expired",
+              "invalid"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "attempt_id"
+        ],
+        "title": "CardSetupFinished",
+        "type": "object"
+      },
+      "CardSetupRequest": {
+        "additionalProperties": false,
+        "description": "`consent_version`: the wording of the consent to be charged automatically that\nthe owner ticked.",
+        "properties": {
+          "consent_version": {
+            "const": "2026-12-31",
+            "title": "Consent Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "consent_version"
+        ],
+        "title": "CardSetupRequest",
+        "type": "object"
+      },
+      "CardSetupStarted": {
+        "additionalProperties": false,
+        "description": "`redirect_url`: the provider's card page, or, when `test_page`, the path of the\napp's own test page. `attempt`: sealed; the web keeps it in an httpOnly cookie.",
+        "properties": {
+          "attempt": {
+            "title": "Attempt",
+            "type": "string"
+          },
+          "redirect_url": {
+            "title": "Redirect Url",
+            "type": "string"
+          },
+          "test_page": {
+            "title": "Test Page",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "redirect_url",
+          "attempt",
+          "test_page"
+        ],
+        "title": "CardSetupStarted",
+        "type": "object"
+      },
+      "CardSetupState": {
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "enum": [
+              "saved",
+              "superseded",
+              "failed",
+              "saving"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "CardSetupState",
         "type": "object"
       },
       "CardView": {
@@ -2850,6 +2970,7 @@
           "already_paused",
           "chat_over",
           "contact_blocked",
+          "no_phone",
           "request_too_large",
           "rate_limited",
           "business_limit_reached",
@@ -3844,6 +3965,17 @@
             "title": "Cost Usd",
             "type": "number"
           },
+          "customer_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Name"
+          },
           "handoffs": {
             "items": {
               "$ref": "#/components/schemas/HandoffView"
@@ -3971,6 +4103,7 @@
         "required": [
           "conversation_id",
           "contact_id",
+          "customer_name",
           "phone_last4",
           "started_at",
           "version",
@@ -4055,6 +4188,17 @@
           "counts": {
             "$ref": "#/components/schemas/InboxCounts"
           },
+          "customer_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Name"
+          },
           "last_message_at": {
             "format": "date-time",
             "title": "Last Message At",
@@ -4121,6 +4265,7 @@
         "required": [
           "contact_id",
           "conversation_id",
+          "customer_name",
           "phone_last4",
           "started_at",
           "last_message_at",
@@ -4456,7 +4601,7 @@
         "type": "object"
       },
       "InterviewTurn": {
-        "description": "One turn as stored. `reply` and `asked` when it replied; `failure_code` when it\nfailed. A reply with `fallback` (a code) has no text: the model's question was\nrefused or did not come, and the screen shows the catalog's own hint for `asked`\n(none: nothing is left to ask in this step). What it recorded is in `changes` and\n`nones` (read from their rows), and `suggestions` (waiting in \"מוח עסקי\") and\n`refused` are counts. `at` is when the turn ended (a running turn: when it began),\nso a screen can put what else happened meanwhile, a document read, in order with\nit (T207); None for a turn made up in memory after a failure. `panel`: the answer\npanel the reply's question carries, as code accepted it (T225); None when it asked\nfor none, or it was dropped (the drop's code stays on the row, never on a\nscreen).",
+        "description": "One turn as stored. `reply` and `asked` when it replied; `failure_code` when it\nfailed. A reply with `fallback` (a code) has no text: the model's question was\nrefused or did not come, and the screen shows the catalog's own hint for `asked`\n(none: nothing is left to ask in this step). What it recorded is in `changes` and\n`nones` (read from their rows), and `suggestions` (waiting in \"מוח עסקי\") and\n`refused` are counts. `suggestions_later`: something waits, and the message says a\nlater start (T370). `left_out`: which details were not recorded, and why (T370);\nempty with a `refused` above 0 for a turn from before it was kept. `at` is when\nthe turn ended (a running turn: when it began), so a screen can put what else\nhappened meanwhile, a document read, in order with it (T207); None for a turn made\nup in memory after a failure. `panel`: the answer panel the reply's question\ncarries, as code accepted it (T225); None when it asked for none, or it was\ndropped (the drop's code stays on the row, never on a screen).",
         "properties": {
           "asked": {
             "anyOf": [
@@ -4511,6 +4656,14 @@
             ],
             "title": "Fallback"
           },
+          "left_out": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LeftOut"
+            },
+            "title": "Left Out",
+            "type": "array"
+          },
           "nones": {
             "default": [],
             "items": {
@@ -4562,6 +4715,11 @@
             "default": 0,
             "title": "Suggestions",
             "type": "integer"
+          },
+          "suggestions_later": {
+            "default": false,
+            "title": "Suggestions Later",
+            "type": "boolean"
           },
           "turn": {
             "title": "Turn",
@@ -4768,7 +4926,18 @@
             "type": "string"
           },
           "phone": {
-            "title": "Phone",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "phone_last4": {
+            "title": "Phone Last4",
             "type": "string"
           },
           "service_name": {
@@ -4787,11 +4956,49 @@
           "id",
           "customer_name",
           "phone",
+          "phone_last4",
           "service_name",
           "note",
           "created_at"
         ],
         "title": "LeadView",
+        "type": "object"
+      },
+      "LeftOut": {
+        "description": "`name`: a service's or a person's name, a policy's topic code, a question, a\nweekday (\"friday\") or a date (\"2027-02-01\"); null when the kind has one row or\nnothing names it. `reason`: `unsure` (the owner was not sure), `unclear` (it could\nnot be read, or the Brain could not take it), `later` (true only from a later\ndate, and it could not wait as a suggestion).",
+        "properties": {
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ReviewKind"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "fields",
+          "reason"
+        ],
+        "title": "LeftOut",
         "type": "object"
       },
       "LineView": {
@@ -5223,7 +5430,18 @@
             "type": "string"
           },
           "phone": {
-            "title": "Phone",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "phone_last4": {
+            "title": "Phone Last4",
             "type": "string"
           }
         },
@@ -5231,6 +5449,7 @@
           "id",
           "customer_name",
           "phone",
+          "phone_last4",
           "message",
           "created_at"
         ],
@@ -6154,7 +6373,7 @@
       },
       "PaymentView": {
         "additionalProperties": false,
-        "description": "Where a statement's payment stands (T457), from its charges: `paid` (with its\ndate and tax document number), `checking` (the provider has not answered yet),\n`retrying` (failed; `next_try_at` when set, `reason` the last failure's code),\n`exhausted` (no try left), `refused` (for a person), `held` (an unusual bill,\nfor a person to release), `waiting` (not tried yet) and `nothing_to_charge` (no\namount).",
+        "description": "Where a statement's payment stands (T457), from its charges: `paid` (with its\ndate and tax document number), `checking` (the provider has not answered yet),\n`retrying` (failed; `next_try_at` when set, `reason` the last failure's code),\n`exhausted` (no try left), `refused` (for a person), `held` (an unusual bill,\nfor a person to release), `waiting` (not tried yet) and `nothing_to_charge` (no\namount). `no_tries_left`: `exhausted` for good, a new card is not charged for it.\n`new_card`: `retrying`, and the card saved since the failure is tried next.",
         "properties": {
           "attempts": {
             "title": "Attempts",
@@ -6171,6 +6390,10 @@
             ],
             "title": "Document Number"
           },
+          "new_card": {
+            "title": "New Card",
+            "type": "boolean"
+          },
           "next_try_at": {
             "anyOf": [
               {
@@ -6182,6 +6405,10 @@
               }
             ],
             "title": "Next Try At"
+          },
+          "no_tries_left": {
+            "title": "No Tries Left",
+            "type": "boolean"
           },
           "paid_at": {
             "anyOf": [
@@ -6228,7 +6455,9 @@
           "next_try_at",
           "paid_at",
           "document_number",
-          "attempts"
+          "attempts",
+          "no_tries_left",
+          "new_card"
         ],
         "title": "PaymentView",
         "type": "object"
@@ -6285,6 +6514,21 @@
           "end"
         ],
         "title": "PeriodView",
+        "type": "object"
+      },
+      "PhoneView": {
+        "additionalProperties": false,
+        "description": "The customer's WhatsApp number, E.164.",
+        "properties": {
+          "phone": {
+            "title": "Phone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phone"
+        ],
+        "title": "PhoneView",
         "type": "object"
       },
       "Policies": {
@@ -7136,6 +7380,14 @@
         "title": "ReadPerson",
         "type": "object"
       },
+      "Reason": {
+        "enum": [
+          "unsure",
+          "unclear",
+          "later"
+        ],
+        "type": "string"
+      },
       "RecordedChange": {
         "description": "One Brain row an owner's change of this turn wrote: the entry as the change left\nit (`after`), the owner's words, and whether the change was undone since.",
         "properties": {
@@ -7772,6 +8024,46 @@
           "cost_usd"
         ],
         "title": "ScenarioStatus",
+        "type": "object"
+      },
+      "SearchRequest": {
+        "additionalProperties": false,
+        "description": "`query` is trimmed, 1 to 100 characters, and read as plain text. `filter` and\n`cursor` are the list's.",
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor"
+          },
+          "filter": {
+            "default": "all",
+            "enum": [
+              "all",
+              "paused",
+              "unanswered",
+              "blocked"
+            ],
+            "title": "Filter",
+            "type": "string"
+          },
+          "query": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Query",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "SearchRequest",
         "type": "object"
       },
       "SendMessageRequest": {
@@ -9143,6 +9435,64 @@
           "minutes"
         ],
         "title": "TemplateTreatment",
+        "type": "object"
+      },
+      "TestCardChosen": {
+        "additionalProperties": false,
+        "description": "`chosen`: `attempt` is the one to come back with.",
+        "properties": {
+          "attempt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt"
+          },
+          "status": {
+            "enum": [
+              "chosen",
+              "expired",
+              "invalid"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "attempt"
+        ],
+        "title": "TestCardChosen",
+        "type": "object"
+      },
+      "TestCardRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Attempt",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "approve",
+              "decline",
+              "insufficient"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt",
+          "outcome"
+        ],
+        "title": "TestCardRequest",
         "type": "object"
       },
       "TextPart": {
@@ -11817,7 +12167,7 @@
     },
     "/v1/businesses/{business_id}/billing/card": {
       "get": {
-        "description": "The card on file (provider, last four, expiry, when it was added), or null. Never\nthe token. Owner, administrator.",
+        "description": "The card on file (provider, last four, expiry, when it was added), or null, and\nwhether a card can be added here. Never the token. Owner, administrator.",
         "operationId": "get_billing_card",
         "parameters": [
           {
@@ -11909,6 +12259,442 @@
           }
         ],
         "summary": "Get Billing Card",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/billing/card/finish": {
+      "post": {
+        "description": "The browser is back: queue the job that asks the provider for the card, once\nfor each attempt. An attempt that is expired, altered, another user's or another\nbusiness's queues nothing. Owner and administrator only.",
+        "operationId": "finish_card_setup",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttemptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardSetupFinished"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "unavailable: a card cannot be added here (no payment provider or credentials key), or the provider did not answer; also auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Finish Card Setup",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/billing/card/setup": {
+      "post": {
+        "description": "Start adding or replacing the card: the consent is recorded and the provider's\npage is asked for. Owner and administrator only.",
+        "operationId": "start_card_setup",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardSetupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardSetupStarted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "unavailable: a card cannot be added here (no payment provider or credentials key), or the provider did not answer; also auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Start Card Setup",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/billing/card/setup/{attempt_id}": {
+      "get": {
+        "description": "Where an attempt stands: saved, superseded by a newer card, failed, or still\nsaving (an id nothing knows is `saving` too). Owner and administrator only.",
+        "operationId": "get_card_setup",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardSetupState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Card Setup",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/billing/card/test": {
+      "post": {
+        "description": "The app's test page's choice of a demo card. 404 unless the gateway is the\ndemo's (a local stack). Saves nothing: the answer is a newly sealed attempt to come\nback with, as from a provider's page. Owner and administrator only.",
+        "operationId": "choose_test_card",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestCardRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestCardChosen"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Choose Test Card",
         "tags": [
           "billing"
         ]
@@ -15187,6 +15973,105 @@
         ]
       }
     },
+    "/v1/businesses/{business_id}/conversations/search": {
+      "post": {
+        "description": "The customers of the list that `query` matches, in the list's order, pages and\nfilters; `totals` are the unfiltered ones. It matches a name she gave (part of a\nword, any case), the words of her last message, and, when it is only digits,\nspaces and `+ - ( )`, her WhatsApp number or a number she left: any run of digits\nfor an owner or an administrator (`050...`, `+972...` or `972...`), at most four\ndigits against the last four for anyone else. `%` and `_` mean themselves. A POST,\nso that the words reach no address and no log. Any member.",
+        "operationId": "search_conversations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Search Conversations",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
     "/v1/businesses/{business_id}/conversations/{conversation_id}": {
       "get": {
         "description": "The chat: its turns with the reply, the facts and actions of each, or the failure\ncode, and whether a turn is running.",
@@ -15637,6 +16522,115 @@
         "summary": "Send Chat Message",
         "tags": [
           "receptionist"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/conversations/{conversation_id}/phone": {
+      "post": {
+        "description": "The full WhatsApp number of this chat's customer. Each number answered is\nrecorded (`contact.phone_viewed`, ids only) in the same transaction. Owner or\nadministrator only.",
+        "operationId": "reveal_customer_phone",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "not_found: no such WhatsApp chat of this business for the caller; no_phone: the customer has no phone number."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reveal Customer Phone",
+        "tags": [
+          "conversations"
         ]
       }
     },

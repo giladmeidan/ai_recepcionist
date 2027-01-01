@@ -2,7 +2,7 @@ import "server-only";
 import type { components } from "@aibos/api-contracts";
 import { UUID_PATTERN } from "../business/id";
 import type { BlockReason, InboxFilter } from "../conversations/constants";
-import { isRecord, read, type ReadFailure } from "./call";
+import { isRecord, logShape, read, type ReadFailure } from "./call";
 import { apiRequest, logFailure, type Options } from "./request";
 
 // "שיחות" (T309): the customers who wrote on WhatsApp, one chat read in full, and the three things an owner or an
@@ -93,6 +93,64 @@ export async function readChat(
     toDetail,
   );
   return result.status === "ok" ? { status: "ok", detail: result.value } : result;
+}
+
+// The customers `query` matches (T367), in the list's order, pages and filters. A POST, so that the words reach no
+// address and no access log; a log line here holds the route and the answer's code, never the body. Any member.
+export async function searchInbox(
+  accessToken: string,
+  businessId: string,
+  asked: { query: string; filter: InboxFilter; cursor: string | null },
+  options: Options = {},
+): Promise<{ status: "ok"; page: InboxPage } | ReadFailure | { status: "invalid" }> {
+  if (!UUID_PATTERN.test(businessId)) return { status: "error" };
+  const route = `${base(businessId)}/search`;
+  const answer = await apiRequest("POST", route, accessToken, options, asked);
+  if (answer.kind !== "answer") return { status: "error" };
+  if (answer.status === 401) return { status: "unauthenticated" };
+  if (answer.status === 404) return { status: "not_found" };
+  if (answer.status !== 200) {
+    logFailure("POST", route, answer);
+    return { status: answer.status === 422 ? "invalid" : "error" };
+  }
+  const page = toPage(answer.body);
+  if (page !== null) return { status: "ok", page };
+  logShape("POST", route, 200);
+  return { status: "error" };
+}
+
+// A customer's full WhatsApp number, one chat at a time (T367; owner and administrator). The API records each one it
+// answers. The number is never logged: a line holds the route and the answer's code.
+export type PhoneResult =
+  | { status: "ok"; phone: string }
+  // The customer has no number.
+  | { status: "no_phone" | "forbidden" | "not_found" | "unauthenticated" | "error" };
+
+export async function revealPhone(
+  accessToken: string,
+  businessId: string,
+  conversationId: string,
+  options: Options = {},
+): Promise<PhoneResult> {
+  if (!UUID_PATTERN.test(businessId) || !UUID_PATTERN.test(conversationId)) {
+    return { status: "error" };
+  }
+  const route = `${base(businessId)}/${conversationId}/phone`;
+  const answer = await apiRequest("POST", route, accessToken, options);
+  if (answer.kind !== "answer") return { status: "error" };
+  if (answer.status === 200) {
+    const phone = (answer.body as { phone?: unknown } | null)?.phone;
+    // Digits with an optional "+": it becomes a `tel:` address.
+    if (typeof phone === "string" && /^\+?[0-9]{3,20}$/.test(phone)) return { status: "ok", phone };
+    logShape("POST", route, 200);
+    return { status: "error" };
+  }
+  if (answer.status === 401) return { status: "unauthenticated" };
+  logFailure("POST", route, answer);
+  if (answer.status === 403) return { status: "forbidden" };
+  if (answer.status !== 404) return { status: "error" };
+  const code = (answer.body as { error?: { code?: unknown } } | null)?.error?.code;
+  return { status: code === "no_phone" ? "no_phone" : "not_found" };
 }
 
 // What a write to a chat ends as. `refused` is a 409 whose code the screen words: nothing was stored (the chat is not

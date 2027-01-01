@@ -34,18 +34,34 @@ who wait),
 A BLOCKED contact (an open `contact_blocks` row, ADR-043, the owner's Q2) is listed
 ONLY under `blocked`: she is out of `all`, `paused` and `unanswered` and of their
 totals, so a spammer never climbs the list; `totals.blocked` counts her. `totals`
-counts the unfiltered list of the others. The phone is never sent whole in the list: its
-last four digits only. Nothing here is logged."""
+counts the unfiltered list of the others.
+
+SEARCH (T367) is the same statement with one more condition, so its order, cursor,
+filters and blocked rule are the list's: a blocked contact is found only under
+`blocked`. It matches, over every contact: a name she gave (any of them), the words of
+her last message, and digits (`number_terms`) in her WhatsApp number or a number she
+left. The words arrive in a body, are bound as values and compared as plain text, and
+are never logged.
+
+NUMBERS. Her WhatsApp number is never sent whole in the list, a search or a chat, to
+any role: its last four digits only (`phone_reveal` opens it, and records that). A
+number she left in a message or a lead goes whole to an owner or an administrator only,
+and not even then when it is her WhatsApp number (which is what the tools store on
+WhatsApp). The name is the newest one she gave (`tools.customer_name_sql`). Nothing here
+is logged."""
 
 import base64
 import binascii
 import json
+import re
+import unicodedata
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Any, Final, Literal
+from typing import Annotated, Any, Final, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints
 from sqlalchemy import Row, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -64,6 +80,9 @@ from aibos_api.modules.receptionist import read_events, turn_views
 from aibos_api.modules.receptionist.models import ActionRecord, FailureCode, StoredReply
 from aibos_api.modules.tools import (
     chat_tool_counts_sql,
+    customer_name_sql,
+    given_matches_sql,
+    number_matches_sql,
     read_chat_handoffs,
     read_chat_leads,
     read_chat_messages_taken,
@@ -71,20 +90,27 @@ from aibos_api.modules.tools import (
 )
 
 __all__ = [
+    "MANAGERS",
     "Cursor",
     "CursorError",
     "InboxDetail",
     "InboxFilter",
     "InboxPage",
     "InboxRow",
+    "NumberTerms",
+    "SearchRequest",
     "decode_cursor",
     "encode_cursor",
+    "number_terms",
     "outcome_of",
     "read_detail",
     "read_page",
 ]
 
 READERS: Final = frozenset(Role)
+# Who reads a full number (T367-1); the list and the chat mask it from the others.
+MANAGERS: Final = frozenset({Role.OWNER, Role.ADMINISTRATOR})
+MAX_QUERY_CHARS: Final = 100
 Outcome = Literal[
     "paused",
     "staff_answered",
@@ -126,6 +152,7 @@ class InboxRow(_Model):
 
     contact_id: uuid.UUID
     conversation_id: uuid.UUID
+    customer_name: str | None  # the newest name she gave; None: none
     phone_last4: str | None  # None: no number; the screen says so
     started_at: datetime  # the newest chat's
     last_message_at: datetime
@@ -194,7 +221,8 @@ class HandoffView(_Model):
 class MessageTakenView(_Model):
     id: uuid.UUID
     customer_name: str
-    phone: str
+    phone: str | None  # a number she left, whole: see NUMBERS above
+    phone_last4: str
     message: str
     created_at: datetime
 
@@ -202,7 +230,8 @@ class MessageTakenView(_Model):
 class LeadView(_Model):
     id: uuid.UUID
     customer_name: str
-    phone: str
+    phone: str | None  # a number she left, whole: see NUMBERS above
+    phone_last4: str
     service_name: str | None
     note: str
     created_at: datetime
@@ -252,6 +281,7 @@ class ChatSummary(_Model):
 class InboxDetail(_Model):
     conversation_id: uuid.UUID
     contact_id: uuid.UUID
+    customer_name: str | None  # the newest name she gave; None: none
     phone_last4: str | None
     started_at: datetime
     version: int | None  # the version this chat is pinned to
@@ -278,6 +308,83 @@ class InboxDetail(_Model):
     bookings: list[BookingView]  # the contact's, in every chat, never a simulated one
     other_chats: list[ChatSummary]
     cost_usd: float  # this chat's
+
+
+# --- the search ---------------------------------------------------------------------
+
+
+def _words(value: str) -> str:
+    """Refuses what no database text holds: a NUL or a lone surrogate. The message
+    never holds the words."""
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError("the search is not valid text") from None
+    if "\x00" in value:
+        raise ValueError("the search is not valid text")
+    return value
+
+
+class SearchRequest(BaseModel):
+    """`query` is trimmed, 1 to 100 characters, and read as plain text. `filter` and
+    `cursor` are the list's."""
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    query: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=MAX_QUERY_CHARS
+        ),
+        AfterValidator(_words),
+    ]
+    filter: InboxFilter = "all"
+    cursor: Annotated[str, StringConstraints(max_length=300)] | None = None
+
+
+@dataclass(frozen=True)
+class NumberTerms:
+    """The digits a search asks numbers for; None asks for nothing. `full`: anywhere in
+    a number; `local`: at its start (`050...` as `97250...`); `tail`: in its last four
+    digits only."""
+
+    full: str | None
+    local: str | None
+    tail: str | None
+
+
+_NO_NUMBER: Final = NumberTerms(None, None, None)
+# ASCII digits only, on purpose: any other digit is a word, never a number.
+_NUMBER: Final = re.compile(r"[0-9+()\-]*")
+_LAST: Final = 4
+# From how many digits a leading 00 is the international prefix, not part of a run.
+_WHOLE: Final = 10
+
+
+def number_terms(query: str, *, manager: bool) -> NumberTerms:
+    """Which numbers `query` asks for. Only a query of digits, spaces and `+ - ( )`
+    asks for any (spaces of any kind, and the invisible direction marks a copied number
+    carries, are dropped first). A manager asks for the digits anywhere, and may write
+    a whole number as `+972 (0)...` or `00972...`; anyone else asks for at most four,
+    against the last four only: five or more ask for none."""
+    kept = "".join(
+        c for c in query if not c.isspace() and unicodedata.category(c) != "Cf"
+    )
+    if not _NUMBER.fullmatch(kept):
+        return _NO_NUMBER
+    digits = "".join(c for c in kept if c not in "+()-")
+    if not digits:
+        return _NO_NUMBER
+    if manager:
+        bare = "".join(c for c in kept.replace("(0)", "") if c not in "+()-")
+        digits = bare or digits  # "(0)" typed alone is the digit
+        if digits.startswith("00") and len(digits) >= _WHOLE:
+            digits = digits[2:]
+        local = "972" + digits[1:] if digits.startswith("0") else None
+        return NumberTerms(full=digits, local=local, tail=None)
+    if len(digits) > _LAST:
+        return _NO_NUMBER
+    return NumberTerms(full=None, local=None, tail=digits)
 
 
 # --- the outcome ---------------------------------------------------------------------
@@ -357,12 +464,12 @@ def decode_cursor(value: str) -> Cursor:
         raise CursorError("cursor") from None
 
 
-def _bad_cursor() -> AppError:
+def _bad_cursor(where: Literal["query", "body"]) -> AppError:
     return AppError(
         ErrorCode.VALIDATION_ERROR,
         422,
         "The cursor is not valid.",
-        details=[ErrorDetail(loc=["query", "cursor"], msg="invalid", type="cursor")],
+        details=[ErrorDetail(loc=[where, "cursor"], msg="invalid", type="cursor")],
     )
 
 
@@ -430,14 +537,28 @@ _CONTACT_ROWS = (
     "rows as (select r.*, case when r.paused and not r.answered and not r.blocked "
     "then 2 when r.paused then 1 else 0 end as rank from latest r) "
 )
+# The search's condition (T367): the words of her last message (its white space as the
+# row shows it), her WhatsApp number, and what she gave. A null `:q` is the plain list.
+_MATCHES = (
+    "(cast(:q as text) is null "
+    r"or strpos(lower(regexp_replace(w.last_body, '\s+', ' ', 'g')), "
+    "lower(cast(:q as text))) > 0 "
+    f"or {number_matches_sql('w.phone')} "
+    f"or {given_matches_sql(':b', 'w.contact_id')})"
+)
+# The name is read for the page's rows only.
 _PAGE = text(
-    _CONTACT_ROWS + "select * from rows "
+    _CONTACT_ROWS
+    + f"select p.*, {customer_name_sql(':b', 'p.contact_id')} as customer_name from ("
+    "select * from rows w "
     "where ((:filter = 'blocked' and blocked) or (not blocked and "
     "(:filter = 'all' or (:filter = 'paused' and rank = 2) "
     "or (:filter = 'unanswered' and unanswered > 0)))) "
+    f"and {_MATCHES} "
     "and (cast(:cr as integer) is null or (rank, last_at, contact_id) "
     "< (cast(:cr as integer), cast(:ct as timestamptz), cast(:cid as uuid))) "
     "order by rank desc, last_at desc, contact_id desc limit :n"
+    ") p order by p.rank desc, p.last_at desc, p.contact_id desc"
 )
 _TOTALS = text(
     _CONTACT_ROWS + "select (count(*) filter (where not blocked))::int as contacts, "
@@ -463,16 +584,22 @@ async def read_page(
     page_size: int,
     filter_: InboxFilter = "all",
     cursor: str | None = None,
+    query: str | None = None,
 ) -> InboxPage:
-    """One page of customers (see the module docstring). Any member; a stranger or
-    another business's id is 404."""
-    await require_role(session, business_id, READERS)
+    """One page of customers, or of those a search's `query` matches (see the module
+    docstring). Any member; a stranger or another business's id is 404."""
+    member = await require_role(session, business_id, READERS)
+    terms = (
+        _NO_NUMBER
+        if query is None
+        else number_terms(query, manager=member.role in MANAGERS)
+    )
     after: Cursor | None = None
     if cursor is not None:
         try:
             after = decode_cursor(cursor)
         except CursorError:
-            raise _bad_cursor() from None
+            raise _bad_cursor("query" if query is None else "body") from None
     base = {"b": business_id, "idle": IDLE_SECONDS, "quiet": list(_QUIET_CODES)}
     found = list(
         await session.execute(
@@ -480,6 +607,10 @@ async def read_page(
             {
                 **base,
                 "filter": filter_,
+                "q": query,
+                "full": terms.full,
+                "local": terms.local,
+                "tail": terms.tail,
                 "cr": None if after is None else after.rank,
                 "ct": None if after is None else after.at,
                 "cid": None if after is None else str(after.contact_id),
@@ -511,6 +642,7 @@ def _row(r: Row[Any]) -> InboxRow:
     return InboxRow(
         contact_id=r.contact_id,
         conversation_id=r.chat_id,
+        customer_name=r.customer_name,
         phone_last4=_last4(r.phone),
         started_at=r.started_at,
         last_message_at=r.last_at,
@@ -550,7 +682,9 @@ _CHATS_OF = text(
 # The chat being read, by its id (not by its place among the contact's newest chats).
 _CHAT_BY_ID = text(f"select * from ({_STATS} and c.id = :chat) s")
 _HEAD = text(
-    "select s.version, k.phone from public.conversations c "
+    "select s.version, k.phone, "
+    f"{customer_name_sql('c.business_id', 'c.contact_id')} as customer_name "
+    "from public.conversations c "
     "left join public.snapshots s on s.business_id = c.business_id "
     "and s.id = c.snapshot_id "
     "join public.contacts k on k.business_id = c.business_id and k.id = c.contact_id "
@@ -611,7 +745,8 @@ async def read_detail(
     the bookings (`INBOX_BOOKINGS_LIMIT`). The chat itself is read by its id: a chat
     older than the contact's newest `list_limit` is still read, and listed beside
     them."""
-    await require_role(session, business_id, READERS)
+    member = await require_role(session, business_id, READERS)
+    manager = member.role in MANAGERS
     state = await read_chat_state(session, business_id, conversation_id)
     if state is None:
         raise AppError(ErrorCode.NOT_FOUND, 404, "Not found.")
@@ -673,6 +808,7 @@ async def read_detail(
     return InboxDetail(
         conversation_id=conversation_id,
         contact_id=state.contact_id,
+        customer_name=head.customer_name,
         phone_last4=_last4(head.phone),
         started_at=mine.started_at,
         version=head.version,
@@ -725,7 +861,8 @@ async def read_detail(
             MessageTakenView(
                 id=r.id,
                 customer_name=r.customer_name,
-                phone=r.phone,
+                phone=_left_number(r.phone, head.phone, manager),
+                phone_last4=r.phone[-4:],
                 message=r.message,
                 created_at=r.created_at,
             )
@@ -737,7 +874,8 @@ async def read_detail(
             LeadView(
                 id=r.id,
                 customer_name=r.customer_name,
-                phone=r.phone,
+                phone=_left_number(r.phone, head.phone, manager),
+                phone_last4=r.phone[-4:],
                 service_name=r.service_name,
                 note=r.note,
                 created_at=r.created_at,
@@ -763,6 +901,11 @@ async def read_detail(
         other_chats=outcomes,
         cost_usd=float(Decimal(mine.cost)),
     )
+
+
+def _left_number(left: str, whatsapp: str | None, manager: bool) -> str | None:
+    """A number she left, whole for a manager only, and never her WhatsApp number."""
+    return left if manager and left != whatsapp else None
 
 
 def _chat_outcome(c: Row[Any], state: ChatState) -> Outcome:

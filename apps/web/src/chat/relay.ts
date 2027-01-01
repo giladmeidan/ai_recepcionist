@@ -86,7 +86,7 @@ export function sameOrigin(request: Request): boolean {
 
 // The request's body as text, or the status to refuse it with. Counts what arrives, and gives up on a body
 // that stops coming or breaks (a status of 400, never a throw).
-async function readBody(
+export async function readBody(
   request: Request,
   timeoutMs: number,
 ): Promise<{ text: string } | { status: 400 | 413 }> {

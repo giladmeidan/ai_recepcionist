@@ -9,6 +9,12 @@ with no state shared between the script and the worker. The outcomes: `approve`,
 the answer lost), `timeout-before` (no answer, nothing charged) and `late` (charged,
 not visible on the first look).
 
+THE CARD PAGE (T460). `start_card_setup` answers the app's own test page (a path, not
+an address of a provider) and a reference that is not a card: looked up as it is, the
+gateway knows nothing (`NOT_FOUND`), as a provider does for a setup nobody finished. The
+owner's choice on the test page gives the reference of one demo card (`demo_card`),
+which any process can read with no state shared.
+
 The fake lives in the worker's memory: a restart forgets its charges, so a charge left
 unknown across a restart stays unknown (looked up and never found; safe, nothing is
 charged twice). Only a local stack builds it (`PAYMENTS_DEMO`, which the settings refuse
@@ -18,13 +24,16 @@ without an explicit `APP_ENV=local`).
 from __future__ import annotations
 
 from typing import Final
+from uuid import UUID, uuid4
 
 from aibos_api.modules.billing.fake_payments import FakePayments
 from aibos_api.modules.billing.money import Money
 from aibos_api.modules.billing.payment_port import (
+    CardSetup,
     CardToken,
     ChargeResult,
     DocumentKind,
+    PaymentCapabilities,
     PaymentCode,
     PaymentError,
     PaymentMethodInfo,
@@ -32,7 +41,7 @@ from aibos_api.modules.billing.payment_port import (
     check_payment_request,
 )
 
-__all__ = ["CARD_OUTCOMES", "DemoPayments", "demo_card"]
+__all__ = ["CARD_OUTCOMES", "DemoPayments", "card_page_path", "demo_card"]
 
 TOKEN_PREFIX: Final = "demo-"
 SETUP_PREFIX: Final = "demo-setup-"
@@ -53,8 +62,29 @@ def demo_card(outcome: str) -> str:
     return f"{SETUP_PREFIX}{outcome}"
 
 
+# A different number for a card that declines, so a replacement shows on the screen.
+_LAST_FOUR: Final = {"decline": "0002", "insufficient": "9995"}
+
+
+def card_page_path(business_id: UUID) -> str:
+    """The web app's test card page for a business, with no locale: the web knows the
+    same path (`testCardPath`) and follows no other one."""
+    return f"/businesses/{business_id}/billing/test-card"
+
+
 class DemoPayments(FakePayments):
     """`FakePayments` that scripts each new charge from its card's token."""
+
+    def __init__(self) -> None:
+        super().__init__(capabilities=PaymentCapabilities(provider="demo"))
+
+    async def start_card_setup(self, business_id: UUID, return_url: str) -> CardSetup:
+        await self._begin("start_card_setup")
+        if not return_url.startswith(("https://", "http://")):
+            raise PaymentError(PaymentCode.BAD_REQUEST)
+        return CardSetup(
+            f"{SETUP_PREFIX}pending-{uuid4().hex}", card_page_path(business_id)
+        )
 
     async def complete_card_setup(self, provider_reference: str) -> PaymentMethodInfo:
         if provider_reference.startswith(SETUP_PREFIX):
@@ -63,7 +93,8 @@ class DemoPayments(FakePayments):
                 await self._begin("complete_card_setup")
                 token = f"{TOKEN_PREFIX}{outcome}"
                 self._tokens.add(token)
-                return PaymentMethodInfo(CardToken(token), "4242", 12, 2030)
+                last_four = _LAST_FOUR.get(outcome, "4242")
+                return PaymentMethodInfo(CardToken(token), last_four, 12, 2030)
         return await super().complete_card_setup(provider_reference)
 
     async def charge(

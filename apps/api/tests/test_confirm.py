@@ -4,6 +4,7 @@ decision may call. What is decided under the lock, and what is written, is
 `tests/integration/test_interview_v2_confirm.py`."""
 
 import ast
+import dataclasses
 import datetime
 import inspect
 import uuid
@@ -145,6 +146,12 @@ def test_the_yes_list_is_the_one_list_of_said() -> None:
         n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and n.value
     }
     assert not strings & set(YES_WORDS), "a second copy of the list"
+
+
+def test_what_starts_later_is_not_offered_for_a_bare_yes() -> None:
+    """T370: approving it now would make it true from the next publish."""
+    later = dataclasses.replace(price("תספורת גברים"), quote="מהחודש הבא 70")
+    assert confirm.eligible(known(), [later], CATALOG) == []
 
 
 # --- the line (element 2) ---------------------------------------------------------

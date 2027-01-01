@@ -374,7 +374,7 @@ async def test_concurrent_sends_one_claims_and_the_spend_stays_within_the_bound(
 
 
 def extracted_text() -> str:
-    return '{"facts": [], "nones": []}'
+    return '{"facts": [], "nones": [], "dates": [], "extras": []}'
 
 
 # --- criterion 7: tenant isolation ----------------------------------------------------

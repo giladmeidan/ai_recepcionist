@@ -45,6 +45,7 @@ from aibos_api.core.errors import AppError, ErrorCode
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.brain.catalog import Catalog, ConfirmableKind, ConfirmWords
 from aibos_api.modules.brain.service import DuplicateEntry, EntryLimitReached
+from aibos_api.modules.onboarding.later import says_later
 from aibos_api.modules.onboarding.messages import Row
 from aibos_api.modules.onboarding.said import is_no, is_yes, shown_text
 from aibos_api.modules.proposals.entries import KEY_FIELDS
@@ -322,6 +323,10 @@ def eligible(
     for one in waiting:
         sid = one.suggested.id
         if differ[sid] or twins[sid] or near[sid]:
+            continue
+        # T370: what starts later is approved when its time comes, on the review
+        # screen; a bare yes would make it true from the next publish.
+        if one.quote is not None and says_later(one.quote):
             continue
         offer = _offer(one, known, catalog)
         if offer is not None:

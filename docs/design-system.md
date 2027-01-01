@@ -477,6 +477,10 @@ Every page has exactly one frame (`frames.test.ts`).
   scrim (the nav is in `z-overlay` on a phone; its bar and the panel paint above the scrim). A press on the scrim
   closes it, so does the focus moving outside the nav (Tab past the last item), and Escape wherever the focus is,
   which also gives the focus back to the button.
+- **Moving to another page** (T371, `business-navigation.tsx`): only the page is fetched. At once the pressed item is the current
+  one and `PageLoading` (a title, a line and two cards in skeletons, with "טוען…" for a screen reader) stands, after 150 ms, in the page's
+  place; on a phone the menu closes. Pressing the page one is on loads it whole, and so do Back and forward to another page. After a move the sidebar asks `menu/route.ts`
+  for its badges and the diary's entries. No `loading.tsx` goes under `businesses/[id]`: a 404 there would answer 200.
 
 ### Header (`header-frame.tsx`, `app-shell.tsx`; every other page)
 
