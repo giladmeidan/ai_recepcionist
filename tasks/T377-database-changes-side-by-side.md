@@ -41,9 +41,10 @@ None new: no code holds these rules.
 
 ## Build log (written by the orchestrator, who made this change itself)
 
-- **It loosens two rules on the owner's answer T377-1.** Guarded: another thread reads and merges it, and needs the owner's answer at its source (the card in this task's thread).
+- **It loosens rules on the owner's answers T377-1 and T377-2.** Guarded: another thread reads and merges it, and needs the owner's answers at their source (two cards in this task's thread).
 - **The isolation tests are a question of their own (T377-2):** new tables and permissions need entries there, so two such tasks edit the same files. The first Guarded read
-  (2dc41cef) found that "Yes, both" does not cover it, and asked for the check that no line of the other task is lost.
+  (2dc41cef) found that "Yes, both" does not cover it, and asked for the check that no line of the other task is lost. The owner answered yes, for
+  their own tables only.
 - `database.md` already had `--include-all` for a migration with an older date; T353 and T370 went that way on 1 January.
 
 ---
