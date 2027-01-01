@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { addDays, instantAt, localDay } from "../../apps/web/src/business/diary-time";
 import en from "../../apps/web/messages/en.json";
 import words from "../../apps/web/messages/he.json";
-import { emailOf, runBusinessSql, runTag } from "./support/admin-sql";
+import { addMember, emailOf, runBusinessSql, runTag } from "./support/admin-sql";
 import { callApi } from "./support/api";
 import { signUp } from "./support/auth";
 import { he } from "./support/messages";
@@ -11,8 +11,10 @@ import { shot } from "./support/shots";
 
 // T373, a gift for a regular customer in a real browser with the real API: the menu line, little data, turning on, the
 // mark of a due appointment on the diary and "סקירה", "given" and its undo, a changed number with who is in the middle,
-// turning off, and the terms from a history with the AI's suggestion (scripted: no model is paid). The day counting
-// began, and the older history, are this spec's own edit of the business it made: no screen sets either.
+// turning off, and the terms from a history with the AI's suggestion (scripted: no model is paid). What is on its way is
+// held at the browser's edge, to see what can still be pressed and typed meanwhile, and a page left behind by a change
+// made elsewhere. The day counting began, and the older history, are this spec's own edit of the business it made: no
+// screen sets either.
 // `E2E_SHOTS=tasks/evidence/T373 make e2e E2E_ARGS='diary-gift.spec.ts'`.
 
 test.setTimeout(180_000);
@@ -64,6 +66,23 @@ async function noSidewaysScroll(page: Page) {
   expect(overflow, "the page does not scroll sideways").toBe(0);
 }
 
+// Holds the posts to one path until let go, to look at the screen while one is on its way. "drop": the call is lost.
+async function hold(page: Page, path: string) {
+  let release!: (how: "go" | "drop") => void;
+  const gate = new Promise<"go" | "drop">((resolve) => (release = resolve));
+  await page.route(
+    (url) => url.pathname === path,
+    async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      return (await gate) === "drop" ? route.abort() : route.continue();
+    },
+  );
+  return async (how: "go" | "drop" = "go") => {
+    release(how);
+    await page.unrouteAll({ behavior: "wait" });
+  };
+}
+
 // `fullPage` false for a dialog: its scrim covers the window, not the whole page.
 async function look(page: Page, name: string, fullPage = true) {
   for (const width of [390, 1280]) {
@@ -73,7 +92,10 @@ async function look(page: Page, name: string, fullPage = true) {
   }
 }
 
-test("מתנה ללקוח קבוע: set, due, given, undo, off, and the suggested terms", async ({ page }) => {
+test("מתנה ללקוח קבוע: set, due, given, undo, off, and the suggested terms", async ({
+  page,
+  browser,
+}) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/sign-up");
   await signUp(page, emailOf("gift"));
@@ -149,15 +171,28 @@ test("מתנה ללקוח קבוע: set, due, given, undo, off, and the suggeste
   await button(page, g("enable")).press("Enter");
   await expect(page.getByText(g("problems.gift"))).toBeVisible();
   await gift.fill("חפיפה קטנה");
+  const savedBy = await hold(page, `${root}/diary/gift`);
   await button(page, g("enable")).press("Enter");
+  await expect(gift).toHaveAttribute("readonly", "");
+  await expect(number(4)).toBeDisabled();
+  await savedBy();
   await expect(state).toHaveAttribute("data-state", "on");
+  await expect(gift).not.toHaveAttribute("readonly");
+  await expect(number(4)).toBeEnabled();
   await expect(page.getByText(he("Diary.results.saved"))).toBeVisible();
   await expect(button(page, g("save"))).toBeVisible();
 
   // Counting began five days ago, as if the owner had turned it on then.
-  runBusinessSql(
-    `update public.diary_settings set gift_from = gift_from - 5 where business_id = '${id}'`,
-  );
+  const beganBefore = () =>
+    runBusinessSql(
+      `update public.diary_settings set gift_from = gift_from - 5 where business_id = '${id}'`,
+    );
+  beganBefore();
+  // The same rule, on or off from another screen.
+  const turn = async (on: boolean) => {
+    await callApi(page, "PUT", `${api}/diary/gift`, { visits: 3, gift: "חפיפה קטנה", on });
+    if (on) beganBefore();
+  };
 
   // ---- "סקירה", and the day ---------------------------------------------------------------------------------------
   const line = page.locator("[data-gifts-due]");
@@ -188,7 +223,18 @@ test("מתנה ללקוח קבוע: set, due, given, undo, off, and the suggeste
   await look(page, "window-due", false);
 
   // Given, by keyboard: the window stays, says so and takes the focus; the mark leaves the day.
-  await button(dialog, g("window.give")).press("Enter");
+  // One press at a time: each of the two waits for the other. The no-show's call is lost, so nothing is marked.
+  const give = button(dialog, g("window.give"));
+  const noShow = button(dialog, he("Diary.appointment.noShow"));
+  const lost = await hold(page, `${root}/diary`);
+  await noShow.press("Enter");
+  await expect(give).toBeDisabled();
+  await lost("drop");
+  await expect(give).toBeEnabled();
+  const pressed = await hold(page, `${root}/diary`);
+  await give.press("Enter");
+  await expect(noShow).toBeDisabled();
+  await pressed();
   await expect(box).toHaveAttribute("data-gift", "given");
   await expect(box.getByRole("heading")).toBeFocused();
   await expect(grid.locator('[data-mark="gift"]')).toHaveCount(0);
@@ -207,6 +253,46 @@ test("מתנה ללקוח קבוע: set, due, given, undo, off, and the suggeste
   await expect(box.getByRole("heading")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(gal).toBeVisible();
+
+  // Turned off elsewhere while the window is open: the press says so, and the gift is gone from the window.
+  await gal.press("Enter");
+  await expect(give).toBeVisible();
+  await turn(false);
+  await give.press("Enter");
+  await expect(dialog.getByRole("alert")).toContainText(he("Diary.problems.gift_off"));
+  await expect(box).toHaveCount(0);
+  await expect(give).toHaveCount(0);
+  await look(page, "window-off-meanwhile", false);
+  await page.keyboard.press("Escape");
+  await turn(true);
+  await page.reload();
+  await expect(gal).toBeVisible();
+
+  // A viewer reads: the numbers are not pressed, and the window has no button.
+  const other = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const viewer = await other.newPage();
+  await viewer.goto(`${webUrl}/sign-up`);
+  await signUp(viewer, emailOf("giftview"));
+  await expect(viewer).toHaveURL(`${webUrl}/businesses`);
+  addMember(id, emailOf("giftview"), "viewer");
+  await viewer.goto(`${webUrl}${root}/diary/gift`);
+  await expect(viewer.getByText(g("readOnly"))).toBeVisible();
+  await expect(viewer.getByRole("radio", { name: "3", exact: true })).toBeDisabled();
+  await expect(viewer.getByText(g("giftHint"))).toHaveCount(0);
+  await expect(button(viewer, g("save"))).toHaveCount(0);
+  await look(viewer, "page-viewer");
+  await viewer.goto(`${webUrl}${root}/diary`);
+  await viewer.setViewportSize({ width: 1280, height: 900 });
+  await viewer
+    .locator("[data-grid]")
+    .getByRole("button", { name: /^גל אביטן/ })
+    .press("Enter");
+  await expect(viewer.getByRole("dialog").locator("[data-gift]")).toHaveAttribute(
+    "data-gift",
+    "due",
+  );
+  await expect(button(viewer.getByRole("dialog"), g("window.give"))).toHaveCount(0);
+  await other.close();
 
   // On a phone, the list says it too.
   await page.setViewportSize({ width: 390, height: 900 });
@@ -229,6 +315,17 @@ test("מתנה ללקוח קבוע: set, due, given, undo, off, and the suggeste
   await page.goto(`${root}/diary/gift`);
   const middle = page.locator("[data-middle]");
   await expect(middle).toHaveCount(0);
+
+  // Turned off elsewhere while this page is open: "save" writes nothing, and the page says so.
+  await turn(false);
+  await button(page, g("save")).press("Enter");
+  await expect(page.getByText(g("problems.changed"))).toBeVisible();
+  await expect(state).toHaveAttribute("data-state", "off");
+  await expect(button(page, g("enable"))).toBeVisible();
+  expect((await callApi<{ on: boolean }>(page, "GET", `${api}/diary/gift`)).on).toBe(false);
+  await look(page, "page-changed-meanwhile");
+  await turn(true);
+  await page.reload();
   await number(4).check();
   await expect(middle).toContainText(branch(words.Diary.gift.middle, "two"));
   await expect(middle).toContainText(g("changed"));
@@ -237,6 +334,7 @@ test("מתנה ללקוח קבוע: set, due, given, undo, off, and the suggeste
   await button(page, g("disable")).click();
   await expect(dialog).toContainText(branch(words.Diary.gift.middle, "two"));
   await expect(dialog).toContainText(g("leave.text"));
+  await expect(dialog).toContainText(g("leave.dropped"));
   await look(page, "page-off-question", false);
   await button(dialog, g("leave.confirm")).click();
   await expect(state).toHaveAttribute("data-state", "off");
@@ -274,23 +372,42 @@ test("מתנה ללקוח קבוע: set, due, given, undo, off, and the suggeste
   await expect(replay).toContainText("5");
   await look(page, "page-terms");
 
-  // The AI: the first press does not suggest, the second does; "use it" fills the form and saves nothing.
+  // The AI: the first press does not suggest, and the button has the focus again; later ones suggest.
   const ask = button(page, g("ai.ask"));
-  await ask.click();
+  await ask.press("Enter");
   await expect(page.getByText(g("ai.none"))).toBeVisible();
+  await expect(ask).toBeFocused();
   await expect(terms).toBeVisible();
-  await ask.click();
+
+  // While it works, a save is not queued behind it, and who went on to a field stays there.
+  const answer = await hold(page, `${root}/diary/gift/suggest`);
+  await ask.press("Enter");
+  await expect(page.getByText(g("ai.working"))).toBeVisible();
+  await shot(page, "gift-page-ai-working-he-1280");
+  await gift.fill("");
+  await button(page, g("enable")).press("Enter");
+  await expect(page.getByText(g("problems.gift"))).toBeVisible();
+  await expect(page.getByText(g("ai.working"))).toBeVisible();
+  await gift.fill("חפיפה קטנה");
+  await answer();
   const card = page.locator('[data-ai="suggestion"]');
   await expect(card).toContainText(g("ai.title", { count: "4" }));
-  await expect(card.getByRole("heading")).toBeFocused();
   await expect(card).toContainText("טיפוח קצר לזקן");
+  await expect(gift).toBeFocused();
+
+  // Refused, and asked again with the focus left where the press was: the card takes it.
+  await button(card, g("ai.drop")).press("Enter");
+  await expect(ask).toBeFocused();
+  await ask.press("Enter");
+  await expect(card.getByRole("heading")).toBeFocused();
   await look(page, "page-ai");
   await button(card, g("ai.use")).press("Enter");
   await expect(card).toHaveCount(0);
   await expect(number(4)).toBeChecked();
   await expect(gift).toHaveValue("טיפוח קצר לזקן");
   await expect(gift).toBeFocused();
-  await expect(page.getByText(g("ai.used"))).toBeVisible();
+  await expect(page.getByText(g("ai.used", { button: g("enable") }))).toBeVisible();
+  await look(page, "page-ai-used");
   const stored = await callApi<{ visits: number; gift: string; on: boolean }>(
     page,
     "GET",
