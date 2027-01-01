@@ -5,6 +5,8 @@
 --    `gift_visits` (3 to 10), `gift_text` (the owner's words, one line of at most 60 characters)
 --    and `gift_from`, the first local day that counts. A null `gift_from` is "off"; the number and
 --    the words stay for next time, and a day is set only with both.
+--    A member may write both dates past our code, so both are held to 2020 to 2100: a year the
+--    code cannot read would break the reads.
 -- 2. `diary_appointments.gift_given_at`: when the desk pressed "given". Nothing is counted or
 --    stored beside it: code works the count out on every read (`modules/diary/gift.py`).
 -- 3. WHO WRITES. Members get UPDATE on the four columns, by name; the policies there already say
@@ -25,13 +27,16 @@ alter table public.diary_settings
       char_length(gift_text) between 1 and 60
       and gift_text !~ '[\x01-\x1F\x7F-\x9F\u2028\u2029]'),
   add column gift_from date
-    constraint diary_settings_gift_from_range_check check (isfinite(gift_from)),
+    constraint diary_settings_gift_from_range_check check (
+      gift_from between date '2020-01-01' and date '2100-12-31'),
   add constraint diary_settings_gift_on_check check (
     gift_from is null or (gift_visits is not null and gift_text is not null));
 
 alter table public.diary_appointments
   add column gift_given_at timestamptz
-    constraint diary_appointments_gift_given_at_check check (isfinite(gift_given_at));
+    constraint diary_appointments_gift_given_at_check check (
+      gift_given_at >= timestamptz '2020-01-01 00:00:00+00'
+      and gift_given_at < timestamptz '2101-01-01 00:00:00+00');
 
 grant update (gift_visits, gift_text, gift_from) on public.diary_settings to authenticated;
 grant update (gift_given_at) on public.diary_appointments to authenticated;

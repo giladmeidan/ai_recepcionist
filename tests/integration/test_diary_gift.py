@@ -227,6 +227,13 @@ async def test_the_database_holds_the_rule_to_its_shape(gift: Gift) -> None:
         )
 
     appointment = gift.visit(1)
+
+    def given(value: str) -> str:
+        return (
+            "update public.diary_appointments set gift_given_at = "
+            f"'{value}' where id = '{appointment}'"
+        )
+
     refused = gift.target.sqlstates(
         {
             "two": settings("gift_visits = 2"),
@@ -240,8 +247,15 @@ async def test_the_database_holds_the_rule_to_its_shape(gift: Gift) -> None:
             "no_day": settings(
                 "gift_visits = 5, gift_text = 'x', gift_from = 'infinity'"
             ),
-            "no_time": "update public.diary_appointments set gift_given_at = "
-            f"'infinity' where id = '{appointment}'",
+            "year_20000": settings(
+                "gift_visits = 5, gift_text = 'x', gift_from = '20000-01-01'"
+            ),
+            "before_christ": settings(
+                "gift_visits = 5, gift_text = 'x', gift_from = '0044-03-15 BC'"
+            ),
+            "no_time": given("infinity"),
+            "time_in_year_20000": given("20000-01-01 00:00+00"),
+            "time_before_christ": given("0044-03-15 00:00+00 BC"),
         }
     )
     assert refused == dict.fromkeys(refused, "23514")
@@ -591,6 +605,29 @@ async def test_the_day_reads_the_history_of_its_phones_once(gift: Gift) -> None:
     with statements() as seen:
         empty = await gift.day(-30, -20)
     assert (empty["gift"]["marks"], history_reads(seen)) == ({}, [])
+
+
+@pytest.mark.parametrize(
+    "starts", ["20000-01-01 10:00+00", "0044-03-15 10:00+00 BC"], ids=["far", "bc"]
+)
+async def test_a_row_of_a_year_no_clock_reads_breaks_no_gift_read(
+    gift: Gift, starts: str
+) -> None:
+    await gift.on(3)
+    today = gift.visit(0, "07:00")
+    # A member may insert any finite time; such a row is in no day the desk asks for.
+    one = str(uuid.uuid4())
+    gift.target.sql(
+        "insert into public.diary_appointments (business_id, id, staff_id, "
+        "service_id, service_name, starts_at, ends_at, customer_name, phone, "
+        f"request_key) values ('{gift.business}', '{one}', '{gift.noa}', "
+        f"'{gift.cut}', 'x', '{starts}', timestamptz '{starts}' + interval '1 hour', "
+        f"'{NAME}', '{PHONE}', '{one}')"
+    )
+    assert (await gift.marks())[today][:2] == (1, False)
+    assert (await gift.ok("GET", "/gift"))["in_the_middle"] == 1
+    assert (await gift.ok("GET", "/gift/terms"))["recent_visits"] == 1
+    assert (await gift.give(today, False)).status_code == 200
 
 
 # --- the terms -----------------------------------------------------------------------

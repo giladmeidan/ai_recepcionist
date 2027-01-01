@@ -9,7 +9,7 @@ logged or put in the audit.
 import uuid
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
@@ -57,6 +57,12 @@ from aibos_api.modules.identity.businesses import (
 )
 from aibos_api.modules.identity.service import UserScope
 from aibos_api.modules.llm import SinkBinder, SpendCap
+
+# A member may insert an appointment at any finite time; a year the code cannot read
+# would break the read that meets it. No real visit is outside these (the range the
+# database holds the gift's own dates to).
+_EARLIEST = datetime(2020, 1, 1, tzinfo=UTC)
+_LATEST = datetime(2101, 1, 1, tzinfo=UTC)
 
 
 @dataclass(frozen=True)
@@ -113,13 +119,15 @@ async def _history(
         text(
             "select id, phone, starts_at, ends_at, gift_given_at "
             "from public.diary_appointments "
-            "where business_id = :b and status = 'booked' and starts_at >= :since "
+            "where business_id = :b and status = 'booked' "
+            "and starts_at >= :since and starts_at < :until "
             "and (cast(:phones as text[]) is null or phone = any(:phones)) "
             "and (cast(:ended as timestamptz) is null or ends_at <= :ended)"
         ),
         {
             "b": business_id,
             "since": since,
+            "until": _LATEST,
             "phones": None if phones is None else list(phones),
             "ended": ended_by,
         },
@@ -317,9 +325,10 @@ async def _terms(
     first = await session.scalar(
         text(
             "select min(starts_at) from public.diary_appointments "
-            "where business_id = :b and status = 'booked' and ends_at <= :now"
+            "where business_id = :b and status = 'booked' and ends_at <= :now "
+            "and starts_at >= :earliest"
         ),
-        {"b": business_id, "now": now},
+        {"b": business_id, "now": now, "earliest": _EARLIEST},
     )
     return gift_terms(
         history,
