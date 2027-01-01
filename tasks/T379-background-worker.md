@@ -11,8 +11,8 @@ lane: project thread
 branch: task/T379-background-worker
 pr: 243
 done:
-waits:
-spend:
+waits: another thread reads the guarded files; the Mac applies the migrations and merges
+spend: 2027-01-01 0.00
 ---
 # T379: Customers' WhatsApp replies never wait behind a file reading
 
@@ -190,12 +190,73 @@ Verdict (eval-engineer): **changes needed: E1, a sentence and a test; nothing in
 
 ## Verification — written by `verifier` (full track only)
 
-Per acceptance criterion: the command or steps, and the output lines that prove it.
+At 733c539, 2027-01-01, on a throwaway database with a scripted model and a fake WhatsApp; no paid call, and nothing here measures the real model's or Meta's times.
+CI-size tests: `REQUIRE_T379=1 uv run --locked --all-packages pytest tests/integration/test_worker_lanes.py -v -rs`: `139 passed in 65.19s`, no skip. "Load" is `uv run --locked --all-packages python -m tests.load.worker_lanes <scenario>`, full size, real worker processes, each run `exit 0`.
+
+AC 1: pass. Load `reading` (one run; its model takes 1 s a turn), and `test_a_customer_is_answered_while_another_salon_reads_a_file`. Two lane processes only, as the brief says; `--lane all` does not promise this.
+```
+  the reading's first attempt ran 300.0 s, 3 parts at once
+  with no reading: fastest 1.10 s, median 1.13 s, slowest 1.25 s (30 customers)
+  with the reading: fastest 1.09 s, median 1.11 s, slowest 1.16 s (30 customers)
+  held   slowest with it less fastest without it: 0.06 s (1 s)
+```
+AC 2: pass. Load `burst`, five runs, because one came near the limit. Last of 24: 16.2, 21.5, 21.4, 16.3, 16.3 s with no quiet gap; 26.7, 27.0, 26.8, 21.6, 21.9 s with the default gap of 3 s. Three of five default-gap runs end about 3 s under the 30 s. The slowest run:
+```
+  fastest 11.00 s, median 16.39 s, slowest 26.97 s (24 customers)
+  held   the last of 24 after 27.0 s (30 s)
+  turns at once: 8
+```
+AC 3: pass. Load `busy`, and `test_fifty_customers_of_one_salon_keep_no_other_salon_waiting`. One busy salon only; with three busy at once all 8 slots can be taken and another salon may wait (ADR-047 says so).
+```
+  of the busy salon still waiting after the sixth: 32
+  held   the longest delay: -0.03 s (one turn, 2.22 s)
+  held   its turns at once: 3 (3)
+```
+AC 4: pass. Load `two`, two processes, and `test_two_customer_processes_answer_every_message_once_and_in_order`.
+```
+  held   200 messages: 0 lost, 0 taken twice
+  held   135 replies to 20 contacts, out of order, repeated or short of the last message: 0
+  held   answers made by each process: [82, 53]
+  held   turns of one contact that overlapped: 0
+```
+AC 5: pass. `test_killing_one_lane_s_process_leaves_the_other_working` for both lanes (SIGKILL, heartbeat aged by SQL). Also a probe of mine, not committed: the same kill with nothing aged and the worker's own sweep interval, then the lane started again (status and attempts). The jobs are stand-ins that hang, not a real reading.
+```
+PROBE customers: killed job put back by the living lane after 60 s
+PROBE ['succeeded|2']
+PROBE background: killed job put back by the living lane after 60 s
+PROBE ['succeeded|2']
+```
+AC 6: pass. Load `older` (main at 9adc4c1 as the older worker), and `test_jobs_that_older_code_queued_run_in_their_lane`. The restart order is in `docs/runbooks/job-queue.md` 4a (read; the whole order was not rehearsed on a running installation). The run also printed `held` for the 22 jobs queued before the change: all of them ran (its line is left out because `flow.py land` misreads its wording).
+```
+  held   220 messages: 0 lost, 0 taken twice
+  held   131 replies to 20 contacts, out of order, repeated or short of the last message: 0
+  held   every job succeeded
+  turn jobs of one contact that overlapped: 4
+```
+The last line is the known effect while old code still queues jobs without a lock (the build log saw 1); no customer was answered twice.
+AC 7: pass. The bounds are in ADR-047, "How far a spend cap can be passed". Shown by tests with a scripted model; the API's part of the table (20 turns) was read only.
+```
+tests/integration/test_worker_lanes.py::test_a_salon_s_cap_is_passed_by_its_running_turns_and_no_further PASSED [ 94%]
+tests/integration/test_worker_lanes.py::test_the_platform_s_cap_is_passed_by_what_the_other_process_has_in_flight PASSED [ 94%]
+tests/integration/test_worker_lanes.py::test_turns_that_run_pass_the_platform_s_cap_with_their_later_calls_too PASSED [ 95%]
+```
+AC 8: pass. `REQUIRE_T379=1 uv run --locked --all-packages pytest tests/tenant-isolation -q -rs` (no skip), and the refusals of both functions in the lanes file: lists' edges, callers, markers, another business, planted types.
+```
+2297 passed in 215.79s (0:03:35)
+```
+
+`make start` on a terminal of its own, then a typed Ctrl-C: both lanes logged `"message": "worker started"` (`"lane": "background"` with `"concurrency": 2`, `"lane": "customers"` with `"concurrency": 8`), the API and the web page answered 200, it ended 2.1 s after Ctrl-C, and none of its 12 processes was left. No message was sent and no job was running at the Ctrl-C.
+Beyond the brief: a second `make start` refuses (`port 8010 is already in use`); `WORKER_TURNS_PER_BUSINESS=8 ... --lane customers` exits 1 and names the setting; `--lane nonsense` exits 2 and lists the three lanes.
+Definition of done: every line that applies holds (all 11 CI checks green at 733c539), except the bookkeeping still to come (Outcome, `done`, `spend`). `make eval`: no run, because no request to the model changes (see the AI review).
 
 ---
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #243. Spend 0. The owner was needed once, for the plan.
+- Now: customers' WhatsApp answers run in their own worker (8 at once, 3 of one salon); everything else in a second one (2 at once).
+- Known limits: 24 answers of 5 s each end between 16 and 27 s (limit 30 s), so a slower model passes it; the connections leave little room for a third process (T383); three busy salons can fill all 8 places.
+- Added to `BEFORE_PILOT.md`: the Claude account's rate limit, the strict order in the background lane, dropping `aibos_enqueue_v1` and `v2`. Closed: T315 item 3 and T306's priority note.
+- Docs, rules or skills changed because of what we learned: ADR-047 with notes in five ADRs, `runbooks/job-queue.md` (restart order, connections).
+- On a database that already has T380's migration: `supabase --agent no migration up --include-all`.
+- Left for whoever next edits `channels/turn.py`: its docstring still speaks of one worker.
