@@ -14,6 +14,12 @@ values (`:b`, `:c`) stay bind parameters. A simulated booking is never counted o
 (`not simulated`, a second line behind the fact that a simulation's chat is no WhatsApp
 chat).
 
+The names she gave and the numbers she left (T367) are three more fragments, for the
+list, the chat and the search: `customer_name_sql`, `given_matches_sql` and
+`number_matches_sql`. The search's typed values are the binds `:q` (the words),
+`:full`, `:local` and `:tail` (digits; see `number_matches_sql`), each null when it asks
+for nothing.
+
 The owner's dashboard "סקירה" (T366) reads here too, through `channels`: four read
 functions over WhatsApp chats only, between two instants (`since` included, `until`
 not)."""
@@ -36,7 +42,10 @@ __all__ = [
     "count_whatsapp_bookings_made",
     "count_whatsapp_bookings_starting",
     "count_whatsapp_handoff_chats",
+    "customer_name_sql",
+    "given_matches_sql",
     "handed_off_sql",
+    "number_matches_sql",
     "read_chat_handoffs",
     "read_chat_leads",
     "read_chat_messages_taken",
@@ -89,6 +98,58 @@ def chat_tool_counts_sql(chat: str = "c") -> str:
             f"{_count('leads', c)} as leads",
             f"{_count('tool_invocations', c, _REFUSED)} as refused_tools",
         )
+    )
+
+
+def number_matches_sql(phone: str) -> str:
+    """A condition: the E.164 number `phone` (a column) holds what was typed: `:full`
+    anywhere in its digits, `:local` at their start, or `:tail` in its last four. A
+    null bind, or a null number, matches nothing."""
+    p = _ident(phone)
+    return (
+        f"(strpos(substr({p}, 2), cast(:full as text)) > 0 "
+        f"or strpos(substr({p}, 2), cast(:local as text)) = 1 "
+        f"or strpos(right({p}, 4), cast(:tail as text)) > 0)"
+    )
+
+
+def _given_sql(business: str, contact: str) -> str:
+    """What the contact gave, over her WhatsApp chats: `customer_name`, `phone` (the
+    number she left in a message or a lead; none for a booking), `created_at`, `source`
+    and `id`. Bookings (never a simulated one), messages taken and leads."""
+    b, c = _ident(business), _ident(contact)
+    parts = (
+        ("bookings", "null::text", 1, " and not x.simulated"),
+        ("messages_taken", "x.phone", 2, ""),
+        ("leads", "x.phone", 3, ""),
+    )
+    return " union all ".join(
+        f"select x.customer_name, {phone} as phone, x.created_at, {source} as source, "
+        f"x.id from public.{table} x join public.conversations v "
+        "on v.business_id = x.business_id and v.id = x.conversation_id "
+        f"where x.business_id = {b} and v.contact_id = {c} "
+        f"and v.channel = 'whatsapp'{extra}"
+        for table, phone, source, extra in parts
+    )
+
+
+def customer_name_sql(business: str, contact: str) -> str:
+    """A scalar subquery: the newest name the contact gave, null when she gave none.
+    Her words, not a verified name. Of two at the same instant, a booking's is taken,
+    then a message's."""
+    return (
+        f"(select g.customer_name from ({_given_sql(business, contact)}) g "
+        "order by g.created_at desc, g.source, g.id desc limit 1)"
+    )
+
+
+def given_matches_sql(business: str, contact: str) -> str:
+    """`exists (...)`: a name she gave, any of them, holds `:q` (case-insensitive,
+    plain text), or a number she left matches (`number_matches_sql`)."""
+    return (
+        f"exists (select 1 from ({_given_sql(business, contact)}) g "
+        "where strpos(lower(g.customer_name), lower(cast(:q as text))) > 0 "
+        f"or {number_matches_sql('g.phone')})"
     )
 
 

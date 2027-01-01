@@ -141,6 +141,7 @@ export const REFUSAL_OF: Record<ApiErrorCode | RelayErrorCode, RefusalKind> = {
   time_not_free: "unavailable",
   appointment_state: "unavailable",
   diary_draft_unchecked: "unavailable",
+  no_phone: "unavailable",
   ...CHAT_REFUSAL_OF,
   forbidden_origin: "unavailable",
   unsupported_media_type: "unavailable",

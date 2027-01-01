@@ -699,6 +699,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/conversations/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Search Conversations
+         * @description The customers of the list that `query` matches, in the list's order, pages and
+         *     filters; `totals` are the unfiltered ones. It matches a name she gave (part of a
+         *     word, any case), the words of her last message, and, when it is only digits,
+         *     spaces and `+ - ( )`, her WhatsApp number or a number she left: any run of digits
+         *     for an owner or an administrator (`050...`, `+972...` or `972...`), at most four
+         *     digits against the last four for anyone else. `%` and `_` mean themselves. A POST,
+         *     so that the words reach no address and no log. Any member.
+         */
+        post: operations["search_conversations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/businesses/{business_id}/conversations/{conversation_id}": {
         parameters: {
             query?: never;
@@ -782,6 +808,28 @@ export interface paths {
          * @description One customer message, answered as an event stream (see `events.py`).
          */
         post: operations["send_chat_message"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/conversations/{conversation_id}/phone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reveal Customer Phone
+         * @description The full WhatsApp number of this chat's customer. Each number answered is
+         *     recorded (`contact.phone_viewed`, ids only) in the same transaction. Owner or
+         *     administrator only.
+         */
+        post: operations["reveal_customer_phone"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3378,7 +3426,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable" | "not_paused" | "window_closed" | "already_paused" | "chat_over" | "contact_blocked" | "request_too_large" | "rate_limited" | "business_limit_reached" | "diary_off" | "diary_mode_refused" | "time_taken" | "time_not_free" | "appointment_state" | "diary_draft_unchecked";
+        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable" | "not_paused" | "window_closed" | "already_paused" | "chat_over" | "contact_blocked" | "no_phone" | "request_too_large" | "rate_limited" | "business_limit_reached" | "diary_off" | "diary_mode_refused" | "time_taken" | "time_not_free" | "appointment_state" | "diary_draft_unchecked";
         /** ErrorDetail */
         ErrorDetail: {
             /** Loc */
@@ -3756,6 +3804,8 @@ export interface components {
             conversation_id: string;
             /** Cost Usd */
             cost_usd: number;
+            /** Customer Name */
+            customer_name: string | null;
             /** Handoffs */
             handoffs: components["schemas"]["HandoffView"][];
             /** Held Messages */
@@ -3825,6 +3875,8 @@ export interface components {
             /** Cost Usd */
             cost_usd: number;
             counts: components["schemas"]["InboxCounts"];
+            /** Customer Name */
+            customer_name: string | null;
             /**
              * Last Message At
              * Format: date-time
@@ -4111,7 +4163,9 @@ export interface components {
             /** Note */
             note: string;
             /** Phone */
-            phone: string;
+            phone: string | null;
+            /** Phone Last4 */
+            phone_last4: string;
             /** Service Name */
             service_name: string | null;
         };
@@ -4261,7 +4315,9 @@ export interface components {
             /** Message */
             message: string;
             /** Phone */
-            phone: string;
+            phone: string | null;
+            /** Phone Last4 */
+            phone_last4: string;
         };
         /** MissingRequirement */
         MissingRequirement: {
@@ -4735,6 +4791,14 @@ export interface components {
              * Format: date-time
              */
             start: string;
+        };
+        /**
+         * PhoneView
+         * @description The customer's WhatsApp number, E.164.
+         */
+        PhoneView: {
+            /** Phone */
+            phone: string;
         };
         /**
          * Policies
@@ -5334,6 +5398,23 @@ export interface components {
             subject: string | null;
             /** Title */
             title: string;
+        };
+        /**
+         * SearchRequest
+         * @description `query` is trimmed, 1 to 100 characters, and read as plain text. `filter` and
+         *     `cursor` are the list's.
+         */
+        SearchRequest: {
+            /** Cursor */
+            cursor?: string | null;
+            /**
+             * Filter
+             * @default all
+             * @enum {string}
+             */
+            filter: "all" | "paused" | "unanswered" | "blocked";
+            /** Query */
+            query: string;
         };
         /**
          * SendMessageRequest
@@ -9844,6 +9925,77 @@ export interface operations {
             };
         };
     };
+    search_conversations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxPage"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     read_chat: {
         parameters: {
             query?: never;
@@ -10132,6 +10284,83 @@ export interface operations {
                 };
             };
             /** @description error.code is model_unavailable (no model is wired into this process), auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    reveal_customer_phone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhoneView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description not_found: no such WhatsApp chat of this business for the caller; no_phone: the customer has no phone number. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;
