@@ -53,33 +53,40 @@ Can start now. It shares no code with T353 (#228), T378 (#242), T381, T383, T373
 ### Files likely touched
 `modules/simulation/{scenarios,short,service,jobs,router}.py`, the simulation components, texts, ADR-036 note, `docs/runbooks/simulation.md`, `tasks/BEFORE_PILOT.md`, tests.
 
-### Review panel
-`reviewer` (the gate and the run's name), `qa-reviewer` and `eval-engineer` (`ai`), `ux-reviewer` (`ui`), then `verifier`. Merges from the cloud: no migration, nothing Guarded.
-
-### Risks
-She reads the team's notes, the test reads the diary. Where the two disagree she may still refuse, as in T385; the screen already says so for the short test.
-
-### Owner approval
-Needed: yes, new work that the owner has not asked for in words · Given on: 2027-01-01, 13:28 UTC, on the card in the thread ("Yes, build both")
+#
 
 ---
 
-## Build log
+## Review — one round
 
-- A full run on our own diary picks its one booking with `TeamPicks` and replays it with `FrozenPicks`; the name is `scenarios-v2-team-<6>` (24 characters). The generator is still `scenarios-v2`.
-- The team is read once a request (`service._people`) and handed to `short_offer`, which now takes the people, not the port.
-- Nobody works at any open time: today's plan, the plain name, and `nobody_works` on the overview, shown on "סימולציה" with the button to "צוות".
-- Added beyond the named files' plan, for criterion 2: the gate makes a team-named full run's scenarios again. One it cannot make counts for nothing, and no older or short run takes its place. A plain name is read as before.
-- `TeamPicks` goes service first, then day: with the first service's worker only late in the 14 days, it is asked for on that day, not the second service sooner.
-- The short test's `nobody_works_then` sentence said the full test ignores the diary, which is no longer true: rewritten (T387-2, with the two new strings).
-- `jobs.py`, `router.py` and `web/src/simulation/short.ts` needed no change. One line of `docs/architecture/overview.md` also updated.
-- New integration tests are in `tests/integration/test_simulation_full.py` (the Makefile's receptionist group takes it by its name).
+### `reviewer`: ready
 
-Commands, local stack, cloud machine:
-- `make lint`: clean. `make typecheck`: "no issues found in 486 source files", web and e2e `tsc` clean. `make imports`: 27 kept, 0 broken. `make contract-check`: in sync.
-- `make test`: pytest 8422 passed, 2 skipped; web 6189 passed; ui 279; contracts 5.
-- `pytest tests/integration/test_simulation_*.py`: 115 passed, 1 skipped (the opt-in recording); the cassettes replayed unedited.
-- `pytest tests/tenant-isolation -k simulation`: 70 passed.
-- Not run: `make e2e`, the other integration files, `make verify` (CI). No model call, nothing paid; the real model has not played these scenarios.
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| R1 | minor | `service.py` `_BASE`, `_base` | A team name that cannot be made again still serves as a short test's base and as the newest full run | |
+| R2 | minor | `nobody_works_then`, `nobodyWorks` | Together they contradict each other (same as U1) | |
 
-Open: T387-2 (wording).
+### `eval-engineer`: the test is honest, no check looser
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| E1 | major | `short.teamNote.diary`, `.after` | After a refusal by the notes they advise the full test, which now asks for the same time | |
+| E2 | minor | `simulation-screen.tsx` | A full run that fails because the notes and the diary disagree is not explained | |
+| E3 | minor | `BEFORE_PILOT.md` | "Done" overstates: notes against diary, and a simulation never plays the diary's own booking path | |
+
+### `ux-reviewer`: changes needed
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| U1 | major | the alert beside the short card; "פרסום" | Two notices, two buttons, and a promise of a time that does not exist | |
+| U2 | minor | the alert | The button sits inside the sentence; `Alert` has `actions` | |
+| U3 | nit | the alert | A viewer is told to update a screen that is read-only for them, as in the short card | dropped |
+| U4 | nit | the alert | Beside an earlier passed run it does not say that it is about the next one | |
+
+### `qa-reviewer`: the tests are sound
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| Q1 | major | CI, `short-test.spec.ts:55` | Red once on 4410df6, cause not known | |
+| Q2 | minor | `test_simulation_full.py` | A short pass beside an unmakeable full run is not pinned | |
+| Q3 | nit | same | `nobody_works` with booking off or no open start is not pinned | |
