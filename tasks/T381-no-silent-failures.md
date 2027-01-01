@@ -9,7 +9,7 @@ touches: `apps/api` (`channels`, a little of `receptionist` and `core`), `apps/w
 status: review
 lane: project thread
 branch: task/T381-no-silent-failures
-pr:
+pr: 248
 done:
 waits: the Mac (migration, mailbox, merge), after the reviews
 spend:
