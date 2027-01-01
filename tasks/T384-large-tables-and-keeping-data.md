@@ -153,3 +153,22 @@ A (one builder): 1. migration `20270101190000_retention.sql` and its refusals. 2
 
 ### Questions for the owner
 None new.
+
+## Build log
+
+**Part A (steps A1 to A4).** Everything of old data and of one customer is decided and done in `20270101190000_retention.sql`; `core/retention_store.py` only calls it, `aibos_workers/retention.py` chooses order, step size and when to stop, `scripts/retention.py` is the owner's.
+- **Due is said once** for each kind and read by both the count and the deletion, so a test can demand that what goes is what was counted. 25 functions: 5 for the job role, 2 for the worker's login, 18 for nobody.
+- **Less is deleted than the brief allows, on purpose:** a chat also waits until the appointments booked in it ended a whole period ago; a simulation run waits for every older run, so a failed full test never goes while an older one that passed stays; a booking in our own
+  diary waits for the diary's row if it was moved (matched by number and the minute it was made: no key joins them).
+- **More than the brief:** a simulation's chat that no result names (its job died) goes as practice.
+- **Erasing works with the switch off.** Decision 6 says a request cannot wait, and needing daily deletion for it would delete more. No count function: the script runs it, shows the numbers and takes it back, and runs it again after the typed word.
+- **A draft cannot go under a new chat:** whoever pins a snapshot takes a shared lock (`hold_snapshots` in `store_draft` and in `start_conversation` by number); the clean-up only tries it.
+- **A run stops after 15 s**, not 60: a stopping worker waits 20 s, and the run holds the salon's one background place.
+- **No new index.** Measured: 41 s with one on each of `tool_invocations` and `simulation_results`, 45 s without, for 300,000 messages.
+- Found by the tests: a wrong period was not refused when nothing was there to delete; it is now checked first.
+- Outside the list: the pins that name every job, grant and deleting migration (`test_job_role`, `test_worker_login`, `test_worker_lanes`, `test_flow`, `test_job_wiring`, `test_lanes`, `test_sample_job`, `test_extract_binding`).
+- **Run** (final tree): new and touched files: integration 143 and 141 passed, self-check and attacks 222, unit 652; `make lint`, `typecheck`, `imports` (27 kept), `contract-check` clean. Just before the last small edits: `make integration INTEGRATION_GROUP=rest` 2,420 passed, 1 skipped;
+  all unit tests of api and workers 10,155 passed, 6 failed: five old expectations, since fixed, and one timing test that passes alone. The other integration groups and the web's tests were not run whole: CI.
+- **Criterion 5:** 300,000 messages in 10,000 chats of one salon deleted in 46 s; a message stored 95% under 17.8 ms (20.9 without), the inbox 24.7 ms (29.6 without). `tasks/evidence/T384/a4-delete-300000-beside-the-salon.txt`.
+- **Not done or not verified:** the migration is on throwaway databases only (until it is on the shared stack the background worker logs one warning each 15 minutes); real storage was not used, only the port's fake; `land` calls the file Red ("deletes rows") and will ask for the owner's answered decision.
+- **Limits:** "סקירה" stops comparing with the week before in a salon whose only chats older than two weeks were all deleted; a rejected suggestion that is forgotten may be suggested again; a one-way code of a booking stays in the usage ledger.
