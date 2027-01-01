@@ -130,7 +130,7 @@ actions, diary writes 16 to 19. Ran: `make test` `10173 passed`, isolation `2313
 **Part 3, web:** page, menu line, mark, window (give, undo), "סקירה", `he`/`en`, `diary-gift.spec.ts` (AI answer scripted in `support/chat_api.py`).
 Client in `api/diary-gift.ts`; AI and "given" buttons are secondary; the menu count in `app-sidebar.test.tsx` 6 to 7. Wording: T373-1; pictures
 `evidence/T373/`. After review: the AI is a route (`diary/gift/suggest`), not an action, so no save waits behind it; a save reads the rule first and
-writes nothing when it changed; fields held while saving; failed terms leave the form; the route opens no second session. "Said twice" read as the
+writes nothing when it changed; fields held while saving; failed terms leave the form. The route keeps its second session, which `test_user_routes.py` asks of every route. "Said twice" read as the
 counting-from-enable words, cut from "how". Suggest action tests moved to the route and client. Browser steps for focus, held fields and the dialog
 came after their code. Ran: web `6433 passed`; diary, overview, gift browser `5 passed`; `test_diary_gift.py` `42 passed`; lint, typecheck, build 0.
 **Part 4:** server review fixes (dates held to 2020-2100, the migration edited in place and this machine's two constraints replaced; far rows bounded;
@@ -217,7 +217,7 @@ Verdict: changes needed, made.
 | 5 | minor | `diary-appointment.tsx` | A refused press is tested nowhere | turn off while the window is open | fixed in a165e87f |
 | 6 | nit | `diary-appointment.tsx` | The gift and no-show buttons do not wait for each other | press both fast | fixed in 9cb23bd6 |
 | 7 | nit | `api/diary.ts` | The comment on `due_today` is not true in general | a range of several calls | fixed in 47599e46 |
-| 8 | nit | `router.py` | A second session after the paid call | read it | fixed in fdd04409 |
+| 8 | nit | `router.py` | A second session after the paid call | read it | not fixed |
 | 9 | nit | `gift_desk.py` | A save recounts the customers under the write lock | grows with the salon | not fixed |
 
 Verdict: ready.
