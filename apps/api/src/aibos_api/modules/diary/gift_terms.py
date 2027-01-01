@@ -199,21 +199,27 @@ def _any(*patterns: str) -> re.Pattern[str]:
 _FORBIDDEN = {
     "money": _any(
         r"[₪$€£]",
-        _hebrew('שקל|שקלים|שח|ש"ח|אגורות|מחיר|מחירים|מחירון'),
+        _hebrew('שקל|שקלים|שח|ש"ח|אגורות|מחיר|מחירים|מחירון|דולר|דולרים|יורו|אירו'),
         r"\b(?:nis|ils|usd|shekels?|dollars?|euros?|prices?|priced)\b",
     ),
     "percent": _any(r"[%٪％]", _hebrew("אחוז|אחוזים"), r"\bper ?cent(?:age)?\b"),
     "discount": _any(
         _hebrew("הנחה|הנחת|הנחות|מבצע|מבצעים|קופון|קופונים"),
+        _hebrew("זיכוי|זיכויים|מוזל|מוזלת|מוזלים|מוזלות"),
+        _hebrew("בחצי(?![ -]ה?שנה)"),  # "חצי שנה" is half a year
         r"\b(?:discount(?:s|ed)?|coupons?|off)\b",
     ),
     "free": _any(
-        _hebrew("חינם|גרטיס"),
-        _hebrew("(?:ללא|בלי) (?:תשלום|עלות|כסף)"),
-        "על חשבון הבית",
-        r"\b(?:free|complimentary|gratis|no charge|no cost|on the house)\b",
+        _hebrew("חינם|חינמי|חינמית|חינמיים|חינמיות|גרטיס"),
+        _hebrew("(?:ללא|בלי) (?:תשלום|עלות|כסף|חיוב|לשלם|תוספת תשלום)"),
+        # "at the expense of", whoever pays
+        _hebrew("על ה?חשבו(?:ן|ננו|נו|ני|נם)"),
+        _hebrew("אחד ועוד אחד|אחת ועוד אחת"),
+        r"\b(?:free|complimentary|gratis|on the house|buy one)\b",
+        r"\b(?:no|without)(?: any)?(?: extra| additional)? (?:charge|cost|payment)\b",
     ),
-    "link": _any(r"https?:|www\.|@", r"\w\.(?:com|co|il|net|org|me|io|ly|app)\b"),
+    # A word, a dot and a Latin ending with no space: never a sentence's full stop.
+    "link": _any(r"https?:|www\.|@", r"[^\W_]\.[a-z]{2,}(?!\w)"),
 }
 
 

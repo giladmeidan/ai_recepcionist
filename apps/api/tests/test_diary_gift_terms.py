@@ -138,6 +138,22 @@ def test_a_good_answer_passes() -> None:
 
 
 @pytest.mark.parametrize(
+    "changed",
+    [
+        {"reason": "כך המתנה מגיעה בערך אחרי חצי שנה."},
+        {"reason": "בחצי השנה האחרונה הלקוחות חזרו."},
+        {"gift": "a wash, e.g. with a mask"},
+        {
+            "reason": "They return every 5 weeks. Gifts bring them back. Half a year.",
+            "language": "en",
+        },
+    ],
+)
+def test_text_that_promises_nothing_passes(changed: dict[str, object]) -> None:
+    assert judged(**changed) is None  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
     "reason",
     [
         "לקוחה חוזרת כל חמישה שבועות, כלומר בביקור החמישי.",
@@ -194,6 +210,28 @@ def test_true_numbers_in_digits_and_words(reason: str) -> None:
         ({"gift": "ראו www.example.com"}, "link"),
         ({"reason": "כל הפרטים נמצאים באתר שלכם בעמוד example.co.il"}, "link"),
         ({"gift": "כתבו ל@salon"}, "link"),
+        ({"gift": "פן חינמי"}, "free"),
+        ({"gift": "כוס קפה חינמית"}, "free"),
+        ({"gift": "טיפול ללא חיוב"}, "free"),
+        ({"gift": "פן בלי לשלם"}, "free"),
+        ({"gift": "קפה על חשבוננו"}, "free"),
+        ({"gift": "קפה על חשבון העסק"}, "free"),
+        ({"gift": "קפה על חשבון המספרה"}, "free"),
+        ({"gift": "אחד ועוד אחד"}, "free"),
+        ({"gift": "no extra cost for a wash"}, "free"),
+        ({"gift": "a wash at no additional charge"}, "free"),
+        ({"gift": "a wash without charge"}, "free"),
+        ({"gift": "buy one, get one"}, "free"),
+        ({"gift": "הטיפול הבא בחצי"}, "discount"),
+        ({"gift": "חפיפה בחצי עלות"}, "discount"),
+        ({"gift": "פן בחצי המחיר"}, "money"),
+        ({"gift": "זיכוי לביקור הבא"}, "discount"),
+        ({"gift": "פן מוזל"}, "discount"),
+        ({"gift": "חפיפה מוזלת"}, "discount"),
+        ({"gift": "דולר לקנייה"}, "money"),
+        ({"gift": "יורו לקנייה"}, "money"),
+        ({"gift": "כנסו אל dana.shop"}, "link"),
+        ({"gift": "כנסו אל dana.salon"}, "link"),
     ],
 )
 def test_one_failure_drops_the_answer(changed: dict[str, object], problem: str) -> None:
