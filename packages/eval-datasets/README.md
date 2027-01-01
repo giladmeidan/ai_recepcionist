@@ -654,14 +654,14 @@ Optional, only if `spend` + 0.36 is at most 1.80: step 2 once more (without `--w
 step 2 once more with `keep 2c-diary-3-runs`, then steps 3 to 5. With these caps the sum is at most 1.36, so there is no
 room for another whole `diary` set.
 
-**After run 2d (97 of 99; 0.6256 spent so far; the owner's limit for T353 is now 1.80):** first the two failed chats, three
-runs each, five times over (30 chats, about 0.06 together): cap 0.04 each time, and stop at the first failure or when the
-five have taken 0.07 (`keep 2e-two-chats-1` to `-5`). Only if all pass: step 2 once more, cap 0.33 (then `keep
-2f-diary-3-runs`), and steps 3 to 5. With these the sum is at most 1.7556.
+**After runs 2d (97 of 99) and 2e (11 of 12; 0.6514 spent so far; the owner's limit for T353 is now 1.80):** first the
+four chats that rest on "offer before you act" or on a no, three runs each, twice (24 chats, about 0.05 together): cap 0.04
+each time, and stop at the first failure (`keep 2f-four-chats-1`, `-2`). Only if all pass: step 2 once more, cap 0.33 (then
+`keep 2g-diary-3-runs`), and steps 3 to 5. With these the sum is at most 1.7914.
 
 ```
 EVAL_BUDGET_USD=0.04 uv run python tests/e2e/support/throwaway_run.py \
-  --cmd "make eval EVAL_ARGS='--set diary --runs 3 --case diary-two-appointments --case diary-change-too-late'"; keep 2e-two-chats-1
+  --cmd "make eval EVAL_ARGS='--set diary --runs 3 --case diary-change-too-late --case diary-desk-appointment --case diary-someone-elses-by-details --case diary-cancel-declined'"; keep 2f-four-chats-1
 ```
 
 The tuning rerun before it (2b):

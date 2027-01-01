@@ -90,15 +90,23 @@ from aibos_api.modules.tools.diary_booking import (
     taken_read,
 )
 from aibos_api.modules.tools.diary_change_words import (
+    asks_for_change,
     done_text,
     reads_yes,
     refusal_text,
     shown_language,
     standing_text,
 )
+from aibos_api.modules.tools.message_wish import message_wished_of_change
+from aibos_api.modules.tools.person_wish import person_wished
 from aibos_api.modules.tools.pinned import pinned_service
 from aibos_api.modules.tools.policy import outside_hours_refusal, zone_of
-from aibos_api.modules.tools.service import HANDOFF_TO_HUMAN, invocation, refuse
+from aibos_api.modules.tools.service import (
+    EXECUTABLE,
+    HANDOFF_TO_HUMAN,
+    invocation,
+    refuse,
+)
 
 __all__ = [
     "ATTEMPT",
@@ -114,6 +122,7 @@ __all__ = [
     "describe_change_tool",
     "execute_change_proposal",
     "hold_handoff",
+    "hold_message",
     "present_appointments",
     "team_names",
 ]
@@ -568,6 +577,27 @@ async def hold_handoff(session: AsyncSession, context: ToolContext) -> ToolOutco
         HANDOFF_TO_HUMAN,
         "handoff_not_asked",
         hints=CHANGE_HINTS,
+    )
+
+
+async def hold_message(
+    session: AsyncSession, context: ToolContext, tool: str
+) -> ToolOutcome | None:
+    """A message about a change that cannot be made here is saved only once this chat
+    spoke of one (T353, paid run 2e: she left one unasked, and a second when asked).
+    None: it may run. Every doubt of `person_wished` is a yes here too."""
+    if (
+        not asks_for_change(context.customer_texts[-2:])
+        or person_wished(context.customer_texts)
+        or message_wished_of_change(
+            context.customer_texts, (text for _, text in context.replies_after)
+        )
+    ):
+        return None
+    # Words she is told already: the prompt of a change turn is as it was.
+    hints = {"message_not_asked": CHANGE_HINTS["not_changeable"]}
+    return await refuse(
+        session, context, EXECUTABLE[tool], "message_not_asked", hints=hints
     )
 
 

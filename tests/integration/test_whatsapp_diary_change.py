@@ -705,6 +705,67 @@ async def test_a_message_left_when_it_is_too_late_is_told_by_code(salon: Salon) 
     assert (moves(salon), stands(salon)) == (0, ["12 10 נועה booked"])
 
 
+def kept(salon: Salon, table: str) -> int:
+    return salon.number(
+        f"select count(*) from public.{table} where business_id = '{salon.business}'"
+    )
+
+
+def leaves_a_message() -> Reply:
+    return asking(call("take_message", name=CUSTOMER, phone=None, message="ביטול תור"))
+
+
+async def test_a_message_about_a_late_change_waits_until_it_is_asked_for(
+    salon: Salon,
+) -> None:
+    """Paid run 2e: she left one unasked, and then a second."""
+    await books(salon)
+    salon.now = datetime(2037, 1, 12, 7, 0, tzinfo=UTC)
+    await salon.turn(
+        "אפשר לבטל את התור שלי היום?",
+        leaves_a_message(),
+        said("כאן כבר אי אפשר לבטל. לרשום הודעה לצוות?", outcome="answered"),
+    )
+    assert results(salon)[-1]["error"] == "message_not_asked"
+    assert kept(salon, "messages_taken") == 0
+    await salon.turn("כן", leaves_a_message(), said("נרשם.", outcome="message_taken"))
+    assert kept(salon, "messages_taken") == 1
+    assert "עדיין קבוע" in last(salon)
+
+
+async def test_held_until_no_step_is_left_code_answers(salon: Salon) -> None:
+    await books(salon)
+    salon.now = datetime(2037, 1, 12, 7, 0, tzinfo=UTC)
+    await salon.turn("אפשר לבטל את התור שלי היום?", *[leaves_a_message()] * 5)
+    assert "להשאיר הודעה לצוות" in last(salon)
+    assert kept(salon, "messages_taken") == 0
+
+
+async def test_an_appointment_she_cannot_see_is_offered_a_message_first(
+    salon: Salon,
+) -> None:
+    await salon.turn(
+        "אפשר לבטל את התור שלי ביום שלישי ב-10:00?",
+        leaves_a_message(),
+        asking(call("handoff_to_human", reason="other", summary="ביטול תור")),
+        said("לא מצאתי תור. להשאיר הודעה לצוות?", outcome="answered"),
+    )
+    assert (kept(salon, "messages_taken"), kept(salon, "handoffs")) == (0, 0)
+
+
+@pytest.mark.parametrize("no", ["לא, בעצם אגיע", "לא, אל תבטלי", "אגיע בסוף"])
+async def test_a_false_cancellation_written_twice_is_put_right_by_code(
+    salon: Salon, no: str
+) -> None:
+    await books(salon)
+    await salon.turn("תבטלי לי את התור", cancelling(), said(""))
+    await salon.turn(no, *[said("בסדר, ביטלתי את הבקשה.")] * 2)
+    assert last(salon) == (
+        "לא בוצע שינוי. כרגע התור: יום שני 12.1 בשעה 10:00, אצל נועה."
+    )
+    assert stands(salon) == ["12 10 נועה booked"]
+
+
 async def test_with_no_limit_it_is_allowed_until_the_start(salon: Salon) -> None:
     salon.table(
         "update public.diary_settings set cancel_until_minutes = 0 "

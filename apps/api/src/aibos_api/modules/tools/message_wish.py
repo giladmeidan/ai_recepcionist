@@ -34,6 +34,13 @@ _OFFERED = re.compile(
     rf"|\b(?:leave|take|keep) (?:your|the) details\b|{_PASS}",
     re.IGNORECASE,
 )
+# Moving the appointment itself: "תעבירי לי את התור למחר", "להעביר אותו ל-12:00". No
+# word of passing something on, where a change is what the chat is about (T353).
+_MOVES_IT = re.compile(
+    r"(?<![א-ת])[ושל]{0,2}(?:תעביר[יו]?|העביר[יו]?)\s+(?:(?:לי|לנו|בבקשה)\s+)*"
+    r"(?:את\s+(?:ה?תור|ה?פגישה|זה)|אות[וה](?![א-ת])"
+    r"|ל-?(?:יום|שעה|מחר|היום|ראשון|שני|שלישי|רביעי|חמישי|שישי|[0-9]))"
+)
 # A letter of neither Hebrew nor Latin (a Russian reply that holds "דנה").
 _OTHER_SCRIPT = re.compile(r"[^\W\d_א-תa-zA-Z\u0590-\u05cf\u00c0-\u024f]")
 
@@ -46,4 +53,9 @@ def message_wished(customer: Iterable[str], replies: Iterable[str]) -> bool:
     )
 
 
-__all__ = ["message_wished"]
+def message_wished_of_change(customer: Iterable[str], replies: Iterable[str]) -> bool:
+    """The same in a chat about moving or cancelling an appointment (T353)."""
+    return message_wished((_MOVES_IT.sub(" ", text) for text in customer), replies)
+
+
+__all__ = ["message_wished", "message_wished_of_change"]

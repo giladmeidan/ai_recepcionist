@@ -110,6 +110,7 @@ from aibos_api.modules.tools.diary_change import (
     describe_change_tool,
     execute_change_proposal,
     hold_handoff,
+    hold_message,
     present_appointments,
     team_names,
 )
@@ -118,6 +119,7 @@ from aibos_api.modules.tools.diary_change_words import (
     asks_for_change,
     change_text,
     left_text,
+    unchanged_text,
 )
 from aibos_api.modules.tools.diary_summary import (
     execute_diary_proposal,
@@ -268,6 +270,7 @@ __all__ = [
     "given_matches_sql",
     "handed_off_sql",
     "hold_handoff",
+    "hold_message",
     "holds_summary",
     "is_asked",
     "is_open_now",
@@ -301,6 +304,7 @@ __all__ = [
     "summary_text",
     "team_names",
     "times_named",
+    "unchanged_text",
     "unlooked_time",
     "upcoming_bookings",
 ]

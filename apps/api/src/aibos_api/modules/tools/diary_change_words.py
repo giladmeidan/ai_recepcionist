@@ -56,10 +56,13 @@ __all__ = [
     "refusal_text",
     "shown_language",
     "standing_text",
+    "unchanged_text",
 ]
 
 _TEXTS: Final = {
     "he": {
+        # THE HEBREW IS A DRAFT, as all of it.
+        "unchanged": "לא בוצע שינוי.",
         "move": (
             "העברת תור: {service}, על שם {name}.\n"
             "מ{old}, אצל {person}.\n"
@@ -96,6 +99,7 @@ _TEXTS: Final = {
         "gone": "כרגע התור אינו מופיע ביומן כתור פעיל.",
     },
     "en": {
+        "unchanged": "Nothing was changed.",
         "move": (
             "Moving your appointment: {service}, under the name {name}.\n"
             "From {old}, with {person}.\n"
@@ -207,6 +211,17 @@ def left_text(start: datetime.datetime, person: str, name: str, language: str) -
 def asks_for_change(texts: Iterable[str]) -> bool:
     """Do the customer's own messages speak of moving or cancelling?"""
     return any(_CHANGE_ASKED.search(normalised(t)) for t in texts)
+
+
+def unchanged_text(
+    appointment: tuple[datetime.datetime, str] | None, language: str
+) -> str:
+    """Nothing was changed; with the start and the person of their one appointment, how
+    it stands."""
+    said = str(_TEXTS[language]["unchanged"])
+    if appointment is None:
+        return said
+    return f"{said} {standing_text(*appointment, language)}"
 
 
 def refusal_text(

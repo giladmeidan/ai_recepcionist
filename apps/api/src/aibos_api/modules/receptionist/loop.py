@@ -224,6 +224,7 @@ from aibos_api.modules.tools import (
     execute_diary_proposal,
     execute_simple_tool,
     hold_handoff,
+    hold_message,
     knows_people,
     leaves_it_open,
     left_text,
@@ -232,6 +233,7 @@ from aibos_api.modules.tools import (
     person_wished,
     present_appointments,
     reads_back,
+    unchanged_text,
     unlooked_time,
     upcoming_bookings,
 )
@@ -622,6 +624,9 @@ class Surroundings:
     team: tuple[str, ...] | None = None
     # T353: a `handoff_to_human` now waits once (`DiaryLooks.holds_handoff`).
     hold_handoff: bool = False
+    # T353: there, a message for the team waits until the chat spoke of one
+    # (`tools.hold_message`).
+    hold_message: bool = False
 
 
 def previous_reply_text(rows: Sequence[EventRow], turn: int) -> str | None:
@@ -1061,7 +1066,14 @@ async def run_tool_call(
         ):
             outcome = await hold_handoff(session, context)
         else:
-            outcome = await execute(session, context, call.name, call.input)
+            held = None
+            if (
+                call.name in _SAVES_FOR_TEAM
+                and world is not None
+                and world.hold_message
+            ):
+                held = await hold_message(session, context, call.name)
+            outcome = held or await execute(session, context, call.name, call.input)
         if outcome.action is not None:
             await write_event(
                 session,
@@ -1092,6 +1104,10 @@ def _assistant(response: LLMResponse, *, with_tools: bool) -> Message:
 
 # The guard's refusals of `create_booking`: the customer has not agreed to it yet.
 _NO_YES = frozenset({"not_confirmed", "not_a_yes", "read_back_incomplete"})
+_SAVES_FOR_TEAM = frozenset({"take_message", "capture_lead"})
+# A tool of `_SAVES_FOR_TEAM` or a hand-over that code held, and nothing ran.
+_HELD_CALLS = frozenset({"message_not_asked", "handoff_not_asked"})
+_SAYS_NO = re.compile(r"\W*(?:(?:לא|אל)(?![א-ת])|(?:no|don.?t)\b)", re.IGNORECASE)
 # Tools that change nothing.
 _LOOK_ONLY = frozenset(
     {"check_availability", DIARY_PROPOSE_BOOKING.name, DIARY_PROPOSE_CHANGE.name}
@@ -1145,6 +1161,7 @@ class DiaryLooks:
     can_change: bool = False  # this turn shows `propose_change`
     change_refused: bool = False  # a `propose_change` of this turn was
     refused_calls: set[str] = field(default_factory=set)  # each with its input
+    held_calls: set[str] = field(default_factory=set)  # held by code: none of them ran
     handoff_seen: bool = False  # this turn has called `handoff_to_human`
     began: float = field(default_factory=time.monotonic)
     looked_before: int = field(init=False)  # of `looked`, those of earlier turns
@@ -1158,17 +1175,45 @@ class DiaryLooks:
         return asyncio.get_running_loop().time() + min(NAME_ROUND_SECONDS, left)
 
     def holds_handoff(self) -> bool:
-        """Of the turn's FIRST `handoff_to_human` (T353): it waits once where this is a
-        change turn and the appointment cannot be changed here. Whether a person was
+        """Of the turn's FIRST `handoff_to_human` (T353): it waits once where what the
+        customer asks to change cannot be changed here. Whether a person was
         asked for is read from the chat, where the call is run."""
         first, self.handoff_seen = not self.handoff_seen, True
+        return first and self.cannot_change()
+
+    def nothing_ran(self, tried: set[str]) -> bool:
+        """Did this turn only look, sum up, or call what code held?"""
+        return tried - self.held_calls <= _LOOK_ONLY
+
+    def declined(self) -> bool:
+        """Is the newest message no request for a change: a no to her summary, or
+        something else? Words of a change made are then of nothing that was asked. Not
+        where this chat made one."""
+        newest = self.customer_texts[-1] if self.customer_texts else ""
         return (
-            first
-            and self.can_change
-            and (
-                self.change_refused
-                or not all(a.changeable for a in self.world.appointments)
-            )
+            self.can_change
+            and not self.changes.made
+            and (_SAYS_NO.match(newest) is not None or not asks_for_change([newest]))
+        )
+
+    def nothing_changed(self) -> Answer:
+        """In place of words of a change nothing made that she wrote twice: that
+        nothing was changed, and how their one appointment stands, as the diary has
+        it."""
+        of = self.world.appointments
+        one = (of[0].start, of[0].person) if len(of) == 1 else None
+        text = unchanged_text(one, language_of(self.customer_texts))
+        said = TurnOutput(outcome="answered", text=text, choices=[], facts=[])
+        return Answer(said, held_back=self.rounds + 1)
+
+    def cannot_change(self) -> bool:
+        """Is there an appointment of theirs that cannot be changed here, or do they
+        ask to change one while none is listed (the salon wrote it in itself, or it is
+        somebody else's)?"""
+        if not self.can_change:
+            return asks_for_change(self.customer_texts[-2:])
+        return self.change_refused or not all(
+            a.changeable for a in self.world.appointments
         )
 
     def content_of(self, outcome: ToolOutcome, given: object = None) -> str:
@@ -1516,7 +1561,17 @@ async def _run_tools(
                 and looks.holds_handoff()
             ):
                 around = replace(around or looks.world, hold_handoff=True)
+            if (
+                call.name in _SAVES_FOR_TEAM
+                and looks is not None
+                and looks.cannot_change()
+            ):
+                around = replace(around or looks.world, hold_message=True)
+            if looks is not None:
+                looks.held_calls.discard(call.name)
             outcome = await run(scope, turn, call, permissions, around)
+            if looks is not None and outcome.error_code in _HELD_CALLS:
+                looks.held_calls.add(call.name)
         except TurnClosed:
             raise
         except Exception as error:  # noqa: BLE001 - the model gets a fixed failure
@@ -1633,9 +1688,9 @@ async def converse(
         if (
             isinstance(error, TooManySteps)
             and looks
-            and looks.change_refused
+            and (looks.change_refused or looks.held_calls)
             and looks.held is None
-            and tried <= _LOOK_ONLY
+            and looks.nothing_ran(tried)
         ):
             said = no_change_reply(language_of(looks.customer_texts))
             return looks.complete(Answer(said, held_back=looks.rounds))
@@ -1795,6 +1850,8 @@ async def _converse(
                     shown_text(output.text), looks.changes_now(tried, confirmed)
                 )
                 if not (confirmed and rest):
+                    if looks.nothing_ran(tried) and looks.declined():
+                        return looks.nothing_changed()
                     raise UnconfirmedAction
                 output = output.model_copy(update={"text": rest})
                 dropped = True

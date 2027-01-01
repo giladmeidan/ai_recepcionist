@@ -3,7 +3,8 @@
 
 Code makes every change and code writes that it was made. A reply of the model's that
 says so with nothing behind it never reaches the customer: `loop.correction` sends it
-back once, then the turn fails, as for booking words (`booking_words`).
+back once, then the turn fails, as for booking words (`booking_words`); where the
+customer asked for no change, code says that nothing was changed (`loop.declined`).
 
 A CLAIM is a sentence that says this appointment was changed: hers ("ביטלתי", "העברתי
 את התור", "I've cancelled it") or of the appointment ("התור בוטל", "התור הועבר",
