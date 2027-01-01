@@ -15,7 +15,13 @@ import {
   StrokeIcon,
 } from "@aibos/ui";
 import type { InboxDetail, InboxFilter, InboxPage } from "../api/conversations";
-import { controlsOf, headerControl, isWaiting, lastActivity } from "../conversations/view";
+import {
+  controlsOf,
+  hasNumber,
+  headerControl,
+  isWaiting,
+  lastActivity,
+} from "../conversations/view";
 import { conversationsPath } from "../conversations/params";
 import { NO_DRAFT, type Draft } from "../conversations/reply-key";
 import { stillOnItsWay, watchDelivery } from "../conversations/watch";
@@ -38,6 +44,7 @@ import {
   WindowClosedNotice,
   type ChangeDraft,
 } from "./conversations-controls";
+import { CustomerNumber, useCustomerNumber, type NumberHeld } from "./conversations-number";
 import { ConversationDetails } from "./conversations-details";
 import { ConversationList, Transcript, useWhen, Who } from "./conversations-parts";
 
@@ -168,7 +175,9 @@ function Chat({
   pressed,
   draft,
   onDraft,
+  number,
 }: {
+  number: NumberHeld;
   draft: Draft;
   onDraft: ChangeDraft;
   pressed: React.RefObject<boolean>;
@@ -242,6 +251,7 @@ function Chat({
           </p>
         </div>
         <div className="flex flex-wrap items-start gap-2">
+          {manage && hasNumber(detail.phone_last4) && <CustomerNumber number={number} />}
           <Button
             type="button"
             variant="ghost"
@@ -323,6 +333,7 @@ function Chat({
             timeZone={timeZone}
             manage={manage}
             filter={filter}
+            number={number}
           />
         )}
       </Dialog>
@@ -384,6 +395,7 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
   // What is written and not sent, one per chat, in memory only (T360): never stored in the browser.
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const pressed = useRef(false);
+  const number = useCustomerNumber(businessId, detail?.conversation_id ?? null);
   const elsewhere = () => {
     pressed.current = false;
   };
@@ -532,6 +544,7 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
               timeZone={timeZone}
               manage={manage}
               filter={query.filter}
+              number={number}
               headingId="conversation-details"
             />
           </section>
@@ -567,6 +580,7 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
               rows={page.rows}
               filter={query.filter}
               pressed={pressed}
+              number={number}
               draft={drafts[detail.conversation_id] ?? NO_DRAFT}
               onDraft={(change) =>
                 setDrafts((all) => ({

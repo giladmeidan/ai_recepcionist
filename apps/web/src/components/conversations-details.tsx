@@ -14,12 +14,15 @@ import {
   namesGiven,
   blockReasonWord,
   blockWho,
+  hasNumber,
   nextStep,
   reasonWord,
   servicesNamed,
 } from "../conversations/view";
 import { Link } from "../i18n/navigation";
 import { BlockControl } from "./conversations-controls";
+import { CustomerNumber, type NumberHeld } from "./conversations-number";
+import { PhoneLink } from "./diary-text";
 import { Said } from "./playground-parts";
 import { COUNT_WORDS, Contact, OUTCOME_TONE, useWhen } from "./conversations-parts";
 
@@ -131,6 +134,18 @@ function Muted({ children }: { children: React.ReactNode }) {
   return <p className="text-muted-foreground">{children}</p>;
 }
 
+// A number she left in a message or a lead (T367): a link that calls it where the API sent it whole (an owner or an
+// administrator, and not her own WhatsApp number, which has its own button), else its last four digits.
+function LeftNumber({ left }: { left: { phone: string | null; phone_last4: string } }) {
+  return left.phone === null ? (
+    <span className="text-muted-foreground">
+      <Contact last4={left.phone_last4} />
+    </span>
+  ) : (
+    <PhoneLink phone={left.phone} />
+  );
+}
+
 export function ConversationDetails({
   businessId,
   detail,
@@ -138,8 +153,10 @@ export function ConversationDetails({
   timeZone,
   manage,
   filter,
+  number,
   headingId,
 }: {
+  number: NumberHeld;
   businessId: string;
   detail: InboxDetail;
   // The list's rows on this page: the customer's own counts when her row is among them.
@@ -285,6 +302,7 @@ export function ConversationDetails({
               )}
             </Pair>
           </dl>
+          {manage && hasNumber(detail.phone_last4) && <CustomerNumber number={number} />}
           {manage && (
             <BlockControl
               businessId={businessId}
@@ -367,9 +385,7 @@ export function ConversationDetails({
                     <span dir="auto" className="font-medium">
                       {taken.customer_name}
                     </span>{" "}
-                    <bdi dir="ltr" className="text-muted-foreground">
-                      {taken.phone}
-                    </bdi>
+                    <LeftNumber left={taken} />
                     <Said text={taken.message} />
                   </li>
                 ))}
@@ -385,9 +401,7 @@ export function ConversationDetails({
                     <span dir="auto" className="font-medium">
                       {lead.customer_name}
                     </span>{" "}
-                    <bdi dir="ltr" className="text-muted-foreground">
-                      {lead.phone}
-                    </bdi>
+                    <LeftNumber left={lead} />
                     {lead.service_name !== null && <Said text={lead.service_name} />}
                     <Said text={lead.note} className="text-muted-foreground" />
                   </li>

@@ -65,9 +65,17 @@ export function Contact({ last4 }: { last4: string | null }) {
 }
 
 // Who the customer is: the newest name she gave, cut when it is long, beside her masked number, which never is (T367).
-export function Who({ name, last4 }: { name: string | null; last4: string | null }) {
+export function Who({
+  name,
+  last4,
+  className,
+}: {
+  name: string | null;
+  last4: string | null;
+  className?: string;
+}) {
   return (
-    <span className="flex max-w-full min-w-0 items-baseline gap-2">
+    <span className={cn("flex max-w-full min-w-0 items-baseline gap-2", className)}>
       {name !== null && (
         <span dir="auto" data-customer-name className="min-w-0 truncate font-semibold">
           {name}
@@ -145,7 +153,12 @@ function Row({
         )}
       >
         <span className="flex flex-wrap items-center gap-2">
-          <Who name={row.customer_name} last4={row.phone_last4} />
+          {/* A long name gives way, so that the time stays on the line. */}
+          <Who
+            name={row.customer_name}
+            last4={row.phone_last4}
+            className={row.customer_name === null ? undefined : "min-w-36 flex-1 basis-0"}
+          />
           {row.blocked ? (
             <Badge tone="danger">{t("block.badge")}</Badge>
           ) : (

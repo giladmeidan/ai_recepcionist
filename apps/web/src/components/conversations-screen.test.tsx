@@ -24,7 +24,9 @@ vi.mock("../conversations/actions", () => ({
 
 import { CHAT_REFUSAL_OF } from "../chat/failure";
 import type { InboxDetail, InboxPage, InboxRow } from "../api/conversations";
+import type { Reveal } from "../conversations/reveal";
 import { NON_TEXT_MARKER, WINDOW_CLOSED_MARKER } from "../conversations/view";
+import { CustomerNumber } from "./conversations-number";
 import { SearchStatus, type Found } from "./conversations-search";
 import { ConversationsScreen, type ConversationsScreenProps } from "./conversations-screen";
 
@@ -995,6 +997,71 @@ describe.each(LOCALES)("the name and the search on שיחות in %s (T367)", (lo
     expect(status(found({ rows: [row()], more: "failed" }))).toContain(
       esc(t.list.searchMoreFailed),
     );
+  });
+});
+
+describe.each(LOCALES)("the full number on שיחות in %s (T367)", (locale) => {
+  const t = catalogues[locale].Conversations;
+  const header = (out: string) => /<header[^>]*>([\s\S]*?)<\/header>/.exec(out)![1]!;
+  const show = `>${esc(t.phone.show)}</button>`;
+
+  it("offers an owner or an administrator the button in the chat's header and in the details, and others none", () => {
+    const out = draw(locale, props());
+    expect(header(out)).toContain(show);
+    // The header, the details panel and (closed) nothing else: the dialog draws its own only when open.
+    expect(out.split(show)).toHaveLength(3);
+    expect(out).not.toContain("tel:");
+    expect(draw(locale, props({ manage: false }))).not.toContain(esc(t.phone.show));
+    const none = draw(locale, props({ detail: detail({ phone_last4: null }) }));
+    expect(none).not.toContain(esc(t.phone.show));
+    expect(none).toContain(esc(t.list.noNumber));
+  });
+
+  const number = (reveal: Reveal) =>
+    html(locale, <CustomerNumber number={{ reveal, ask: vi.fn() }} />);
+
+  it("becomes a link that calls her, and says when it could not", () => {
+    const shown = number({ status: "shown", phone: "+972500000123" });
+    expect(shown).toMatch(
+      /<a href="tel:\+972500000123"[^>]*><bdi dir="ltr">\+972 50-000-0123<\/bdi>/,
+    );
+    expect(shown).not.toContain(show);
+    expect(number({ status: "asking" })).toMatch(/<button [^>]*aria-disabled="true"/);
+    const failed = number({ status: "failed" });
+    expect(failed).toContain(show);
+    expect(failed).toMatch(new RegExp(`<div role="status"[^>]*>${esc(t.phone.failed)}</div>`));
+    expect(number({ status: "forbidden" })).toContain(esc(t.phone.forbidden));
+    const none = number({ status: "no_phone" });
+    expect(none).not.toContain(show);
+    expect(none).toContain(esc(t.list.noNumber));
+    // The live region is there before anything is said in it.
+    expect(number({ status: "hidden" })).toMatch(/<div role="status"[^>]*><\/div>/);
+  });
+
+  it("calls a number she left only where the API sent it whole, else shows its last four", () => {
+    const left = (phone: string | null) => ({
+      id: "m1",
+      customer_name: "דנה",
+      phone,
+      phone_last4: "0456",
+      message: "תחזרו אליי",
+      created_at: "2026-12-17T10:02:00Z",
+    });
+    const drawn = (phone: string | null) =>
+      draw(
+        locale,
+        props({
+          detail: detail({
+            messages_taken: [left(phone)],
+            leads: [{ ...left(phone), id: "l1", service_name: null, note: "" }],
+          }),
+        }),
+      );
+    // Twice each: the message and the lead, in the details panel.
+    expect(drawn("+972500000456").match(/<a href="tel:\+972500000456"/g)).toHaveLength(2);
+    const masked = drawn(null);
+    expect(masked).not.toContain("tel:");
+    expect(masked.match(/•••-0456/g)).toHaveLength(2);
   });
 });
 
