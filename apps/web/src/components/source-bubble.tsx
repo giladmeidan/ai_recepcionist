@@ -1,5 +1,6 @@
 import { useFormatter, useTranslations } from "next-intl";
 import { buttonVariants, cn } from "@aibos/ui";
+import { LIMIT_VALUES } from "../sources/limits";
 import { isWebsite, saidOf, type SourceView } from "../sources/view";
 import { AgentBubble } from "./setup-parts";
 
@@ -26,10 +27,13 @@ export function SourceBubble({ source, reviewHref }: { source: SourceView; revie
   return (
     <AgentBubble>
       <div className="flex flex-col gap-2">
-        {said.kind === "failed" ? (
+        {said.kind === "failed" && !said.website && said.words === "failure.duplicate" ? (
+          // The same bytes again: nothing went wrong, so not "I couldn't read it" (T378).
+          <p>{t.rich("duplicateFile", values)}</p>
+        ) : said.kind === "failed" ? (
           <>
             <p>{t.rich(website ? "failedWebsite" : "failedFile", values)}</p>
-            <p>{said.website ? site(`failure.${said.words}`) : doc(`failure.${said.words}`)}</p>
+            <p>{said.website ? site(`failure.${said.words}`) : doc(said.words, LIMIT_VALUES)}</p>
           </>
         ) : (
           <>

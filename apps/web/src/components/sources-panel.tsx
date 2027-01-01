@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import {
   Alert,
@@ -16,34 +16,37 @@ import { detailsPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import { addWebsiteAction, readSourcesAction } from "../sources/actions";
 import { ACCEPT, DAILY_UPLOAD_CAP, LIMIT_VALUES } from "../sources/limits";
-import { uploadPath } from "../sources/paths";
-import { uploadFile } from "../sources/upload";
+import { finishedPath, uploadsPath } from "../sources/paths";
+import { uploader, type Upload } from "../sources/upload";
 import { watchSources } from "../sources/watch";
 import {
   canReadAgain,
   failureOf,
   heardOf,
-  isActive,
+  isPending,
   isToday,
   isWebsite,
   notAdded,
+  readingOver,
   refusalOfUpload,
   refusalOfWebsite,
   typeOf,
   websiteFailureOf,
   withSource,
+  withUploaded,
   type SourceView,
   type WebsiteRefusal,
 } from "../sources/view";
 import { StatusPill } from "./status-pill";
 import { WebsiteForm } from "./website-form";
 
-// The documents and websites of a business (T206, T207): the button that uploads a document, the form that has a website
+// The documents and websites of a business (T206, T207, T378): the button that uploads a document, the form that has a website
 // read, and the list with what reading each found. It is the
 // same on "מוח עסקי" (the "מקורות" tab) and in the setup's sources step. The list is one card with a hairline
-// between its rows (design system §14), not a card per row. The file goes to the relay
-// (`sources/relay.ts`), the list is read again every 2 seconds while a document is queued or being read. Every
-// name is a file name: plain text in a direction of its own, never markup or a link.
+// between its rows (design system §14), not a card per row. The file goes from the browser straight to storage
+// (`sources/upload.ts`, which keeps it going when this screen is left); the list is read again every 2 seconds while a
+// document is being uploaded, queued or read. Every name is a file name: plain text in a direction of its own, never
+// markup or a link.
 const TONE = {
   uploading: "neutral",
   queued: "neutral",
@@ -117,7 +120,7 @@ export function SourceRow({
     lines.push(
       website
         ? w(`failure.${websiteFailureOf(source.failure_code)}`)
-        : t(`failure.${failureOf(source.failure_code)}`),
+        : t(failureOf(source.failure_code), LIMIT_VALUES),
     );
   } else if (source.status === "stalled") {
     lines.push(website ? w("stalled") : t("stalled"));
@@ -200,21 +203,82 @@ function FileIcon() {
   );
 }
 
-export type Message =
-  | { kind: "busy"; name: string }
-  | { kind: "uploaded"; name: string; duplicate: boolean; again: boolean }
-  | { kind: "refused"; code: string | null };
-
-// What an upload came to, in words. The file's name is in a direction of its own (a rich tag `file`, and the value
-// `name` it holds: they must not share a key).
-export function UploadSaid({ message }: { message: Message }) {
+// The upload of this tab, in words (T378): how far it got, why it was refused or stopped, and the way to try again.
+// A screen reader hears it through two live regions that are always here: the first says the file's name when it
+// starts and when it is done, the second says each quarter passed, so the moving percentage is never read out.
+// A refusal or a stop is an alert that the caller may focus. The file's name is in a direction of its own (a rich tag
+// `file`, and the value `name` it holds: they must not share a key).
+export function UploadStatus({
+  upload,
+  over,
+  onRetry,
+  alertRef,
+}: {
+  upload: Upload | null;
+  // The uploaded source is done, failed or stuck in the list: the row says the rest, and the line goes.
+  over: boolean;
+  onRetry: () => void;
+  alertRef?: React.Ref<HTMLParagraphElement>;
+}) {
   const t = useTranslations("Documents");
-  if (message.kind === "busy") return t("uploading", { name: message.name });
-  if (message.kind === "refused") {
-    return t(`refusal.${refusalOfUpload(message.code)}`, LIMIT_VALUES);
-  }
-  const key = message.duplicate ? (message.again ? "duplicateAgain" : "duplicate") : "uploaded";
-  return t.rich(key, { name: message.name, file: nameOf });
+  const named = (key: "uploading" | "uploaded", name: string) =>
+    t.rich(key, { name, file: nameOf });
+  const sending = upload?.phase === "sending" ? upload : null;
+  const quarter = sending === null ? 0 : Math.floor(sending.percent / 25) * 25;
+  const problem =
+    upload?.phase === "refused"
+      ? t(`refusal.${refusalOfUpload(upload.code)}`, LIMIT_VALUES)
+      : upload?.phase !== "interrupted"
+        ? null
+        : upload.why === "unavailable"
+          ? t("refusal.unavailable")
+          : t.rich(`interrupted.${upload.why}`, { name: upload.name, file: nameOf });
+  return (
+    <>
+      <p role="status" className="text-small text-muted-foreground wrap-anywhere">
+        {sending !== null
+          ? named("uploading", sending.name)
+          : upload?.phase === "done" && !over
+            ? named("uploaded", upload.name)
+            : null}
+      </p>
+      {sending !== null && (
+        <div className="flex items-center gap-3">
+          <div
+            role="progressbar"
+            aria-label={t("progressLabel", { name: sending.name })}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={sending.percent}
+            className="h-1.5 flex-1 overflow-hidden rounded-sm bg-muted"
+          >
+            <div className="h-full rounded-sm bg-brand" style={{ width: `${sending.percent}%` }} />
+          </div>
+          <bdi dir="ltr" className="text-small text-muted-foreground tabular-nums">
+            {`${sending.percent}%`}
+          </bdi>
+        </div>
+      )}
+      <div role="status" className="sr-only">
+        {quarter > 0 && quarter < 100 ? t("progressSaid", { percent: quarter }) : ""}
+      </div>
+      {problem !== null && (
+        <p
+          ref={alertRef}
+          role="alert"
+          tabIndex={-1}
+          className="text-small text-destructive wrap-anywhere"
+        >
+          {problem}
+        </p>
+      )}
+      {upload?.phase === "interrupted" && (
+        <Button type="button" variant="secondary" className="self-start" onClick={onRetry}>
+          {t("tryUpload")}
+        </Button>
+      )}
+    </>
+  );
 }
 
 export function SourcesPanel({
@@ -249,23 +313,45 @@ export function SourcesPanel({
   const locale = useLocale();
   const [sources, setSources] = useState<SourceView[] | null>(initial);
   const [again, setAgain] = useState<Again | null>(null);
-  const [message, setMessage] = useState<Message | null>(null);
+  // The upload of this business in this tab, kept outside the screen: it is still there after a move between pages.
+  const upload = useSyncExternalStore(
+    uploader.subscribe,
+    () => uploader.get(businessId),
+    () => null,
+  );
   const [announce, setAnnounce] = useState("");
   // The last poll did not come back: the list may be out of date, and it says so (it asks again by itself).
   const [pollFailed, setPollFailed] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const pick = useRef<HTMLButtonElement>(null);
   const alert = useRef<HTMLParagraphElement>(null);
-  const busy = message?.kind === "busy";
-  const polling = (sources ?? []).some(isActive);
+  const busy = upload?.phase === "sending";
+  // Also while a file is being sent: a list read before the upload started must not lose its row for good.
+  const polling = busy || (sources ?? []).some(isPending);
   const reviewHref = getPathname({ href: detailsPath(businessId), locale });
 
-  // A refusal takes the focus, so a person who used the keyboard hears it.
+  // A refusal or a stop takes the focus, so a person who used the keyboard hears it. One that was already there when
+  // this screen was opened does not: the person is doing something else by now.
+  const seen = useRef(upload);
   useEffect(() => {
-    if (message?.kind === "refused") alert.current?.focus();
-  }, [message]);
+    if (seen.current === upload) return;
+    seen.current = upload;
+    if (upload?.phase === "refused" || upload?.phase === "interrupted") alert.current?.focus();
+  }, [upload]);
+  // A refusal is over once the screen that showed it is left.
+  useEffect(() => () => uploader.dismiss(businessId), [businessId]);
 
-  // While a document is queued or being read, ask again every 2 seconds. One that moves to done or failed is said
-  // once to a screen reader.
+  // The row of the upload, as soon as the server made it and again once it is queued (state taken in the render that
+  // sees it, as the setup screen does with its announcements).
+  const sent = upload?.source ?? null;
+  const [taken, setTaken] = useState<SourceView | null>(null);
+  if (taken !== sent) {
+    setTaken(sent);
+    if (sent !== null) setSources((list) => withUploaded(list ?? [], sent));
+  }
+
+  // While a document is being uploaded, queued or read, ask again every 2 seconds. One that moves to done or failed is
+  // said once to a screen reader.
   const known = useRef<SourceView[] | null>(sources);
   useEffect(() => {
     known.current = sources;
@@ -334,24 +420,19 @@ export function SourcesPanel({
     setAnnounce(w("readingAgain", { name: result.source.name }));
   }
 
-  async function onPick(event: React.ChangeEvent<HTMLInputElement>) {
+  function onPick(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = ""; // the same file can be chosen again
-    if (file === undefined || busy) return;
-    setMessage({ kind: "busy", name: file.name });
-    const outcome = await uploadFile(getPathname({ href: uploadPath(businessId), locale }), file);
-    if (outcome.kind === "refused") {
-      setMessage({ kind: "refused", code: outcome.code });
-      return;
-    }
-    const was = (sources ?? []).find(({ id }) => id === outcome.source.id);
-    setSources((list) => withSource(list ?? [], outcome.source));
-    setMessage({
-      kind: "uploaded",
-      name: outcome.source.name,
-      duplicate: outcome.duplicate,
-      again: outcome.duplicate && was !== undefined && isActive(outcome.source),
+    if (file === undefined) return;
+    uploader.start(businessId, file, {
+      start: getPathname({ href: uploadsPath(businessId), locale }),
+      finished: (sourceId) => getPathname({ href: finishedPath(businessId, sourceId), locale }),
     });
+  }
+
+  function tryAgain() {
+    uploader.retry(businessId);
+    pick.current?.focus(); // the button that was pressed is gone
   }
 
   const rows = (sources ?? []).map((source) => (
@@ -386,6 +467,7 @@ export function SourcesPanel({
               onChange={onPick}
             />
             <Button
+              ref={pick}
               type="button"
               variant="secondary"
               aria-disabled={busy}
@@ -398,25 +480,12 @@ export function SourcesPanel({
             </Button>
           </div>
         )}
-        {message?.kind === "refused" ? (
-          <p
-            ref={alert}
-            role="alert"
-            tabIndex={-1}
-            className="text-small text-destructive wrap-anywhere"
-          >
-            {message !== null && <UploadSaid message={message} />}
-          </p>
-        ) : (
-          <p role="status" className="text-small text-muted-foreground wrap-anywhere">
-            {message !== null && <UploadSaid message={message} />}
-          </p>
-        )}
-        {message?.kind === "refused" && refusalOfUpload(message.code) === "unsure" && (
-          <Button type="button" variant="secondary" className="self-start" onClick={retry}>
-            {t("refresh")}
-          </Button>
-        )}
+        <UploadStatus
+          upload={upload}
+          over={upload?.phase === "done" && readingOver(upload.source.id, sources ?? [])}
+          onRetry={tryAgain}
+          alertRef={alert}
+        />
       </Card>
       {uploads && (
         <WebsiteForm

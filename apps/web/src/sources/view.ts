@@ -1,7 +1,7 @@
 import type { components } from "@aibos/api-contracts";
 import type { RelayErrorCode } from "../chat/failure";
 
-// The words of the document upload (T206): which message a refusal gets, which a failed reading gets, and what a
+// The words of the document upload (T206, T378): which message a refusal gets, which a failed source gets, and what a
 // source's status and counts say. No React here; `components/sources-panel.tsx` draws them, and `view.test.ts`
 // checks that every key is in both catalogues.
 type Schemas = components["schemas"];
@@ -12,10 +12,7 @@ type ApiErrorCode = Schemas["ErrorCode"];
 
 // The codes the API refuses an upload with, each with the words of its own (`Documents.refusal.*`). `tsc` fails
 // when the contract gains one that is not here.
-type UploadCode = Extract<
-  ApiErrorCode,
-  `file_${string}` | "unavailable" | "upload_in_progress" | "upload_limit"
->;
+type UploadCode = Extract<ApiErrorCode, `file_${string}` | "unavailable" | "upload_limit">;
 const OWN = {
   file_empty: "fileEmpty",
   file_too_large: "fileTooLarge",
@@ -26,56 +23,63 @@ const OWN = {
   file_type_unsupported: "fileTypeUnsupported",
   file_unreadable: "fileUnreadable",
   unavailable: "unavailable",
-  upload_in_progress: "uploadInProgress",
   upload_limit: "uploadLimit",
 } as const satisfies Record<UploadCode, string>;
 
-// The rest: what the relay or the API says about the person, not the file. Anything else is "unavailable".
+// The rest: what our routes or the API say about the person, not the file. Anything else is "unavailable".
 const OTHER: Partial<Record<ApiErrorCode | RelayErrorCode, DocumentRefusal>> = {
   payload_too_large: "fileTooLarge",
   unauthenticated: "signedOut",
   forbidden: "forbidden",
 };
 
-export type DocumentRefusal =
-  | (typeof OWN)[UploadCode]
-  | "signedOut"
-  | "forbidden"
-  // The connection broke, or the answer was not the API's: the file may have been stored (`isUnclear`,
-  // `chat/failure.ts`), so "not saved" would not be true.
-  | "unsure";
+export type DocumentRefusal = (typeof OWN)[UploadCode] | "signedOut" | "forbidden";
 
-const UNSURE = ["api_unreachable", "upstream_error"];
-
-export function refusalOfUpload(code: string | null): DocumentRefusal {
-  if (code === null || UNSURE.includes(code)) return "unsure";
+export function refusalOfUpload(code: string): DocumentRefusal {
   if (Object.hasOwn(OWN, code)) return OWN[code as UploadCode];
   if (Object.hasOwn(OTHER, code)) return OTHER[code as keyof typeof OTHER]!;
   return "unavailable";
 }
 
-// Why a reading failed (`knowledge_sources.failure_code`, `modules/sources/extract.py`), and what to say. A code this
-// page does not know is the general one: a newer API never leaves a failed document without words.
+// Why a file's source failed (`knowledge_sources.failure_code`, `modules/sources/extract.py` and `intake.py`), and
+// what to say: a key under `Documents`. What the worker refuses in the file has the words the screen refuses it with.
+// A code this page does not know is the general one: a newer API never leaves a failed document without words.
 const FAILURES = {
-  model_unavailable: "modelUnavailable",
-  model_budget: "modelBudget",
-  model_refused: "modelRefused",
-  model_failed: "modelFailed",
-  model_cut_off: "modelCutOff",
-  timed_out: "timedOut",
-  internal_error: "internalError",
+  file_empty: "refusal.fileEmpty",
+  file_too_large: "refusal.fileTooLarge",
+  file_too_long: "refusal.fileTooLong",
+  file_is_image: "refusal.fileIsImage",
+  file_no_text: "refusal.fileNoText",
+  file_encrypted: "refusal.fileEncrypted",
+  file_type_unsupported: "refusal.fileTypeUnsupported",
+  file_unreadable: "refusal.fileUnreadable",
+  duplicate: "failure.duplicate",
+  upload_missing: "failure.uploadMissing",
+  upload_unfinished: "failure.uploadUnfinished",
+  storage_unavailable: "failure.storageUnavailable",
+  model_unavailable: "failure.modelUnavailable",
+  model_budget: "failure.modelBudget",
+  model_refused: "failure.modelRefused",
+  model_failed: "failure.modelFailed",
+  model_cut_off: "failure.modelCutOff",
+  timed_out: "failure.timedOut",
+  internal_error: "failure.internalError",
 } as const;
 export type FailureWords = (typeof FAILURES)[keyof typeof FAILURES];
 
 export function failureOf(code: string | null): FailureWords {
   return code !== null && Object.hasOwn(FAILURES, code)
     ? FAILURES[code as keyof typeof FAILURES]
-    : "internalError";
+    : "failure.internalError";
 }
 
-// A reading is going on, so the screen asks again every 2 seconds. A stalled one is not: nothing moves it.
+// A reading is going on. A stalled one is not: nothing moves it.
 export const isActive = (source: Pick<SourceView, "status">): boolean =>
   source.status === "queued" || source.status === "reading";
+// It will still change by itself, so the screen asks again every 2 seconds: also a file not yet said to be here
+// (`uploading`, which after 15 minutes the API shows as unfinished).
+export const isPending = (source: Pick<SourceView, "status">): boolean =>
+  source.status === "uploading" || isActive(source);
 export const POLL_MS = 2000;
 
 // What a finished reading did not add, with the reason of each; zero ones are left out.
@@ -97,6 +101,18 @@ export function withSource(list: readonly SourceView[], one: SourceView): Source
     : [one, ...list];
 }
 
+// The list with the row our own upload was answered with (`upload.ts`). A row the list already has is replaced only
+// while it waits for its file (or was shown as unfinished and "finished" was said after all): from then on the list's
+// own poll is newer than an answer kept from before.
+export function withUploaded(list: SourceView[], one: SourceView): SourceView[] {
+  const row = list.find(({ id }) => id === one.id);
+  const waits =
+    row === undefined ||
+    row.status === "uploading" ||
+    (row.failure_code === "upload_unfinished" && one.status !== "uploading");
+  return waits ? withSource(list, one) : list;
+}
+
 // The file types the API reports, as a word for the row.
 export const TYPE_WORDS = { pdf: "pdf", docx: "docx", txt: "txt", csv: "csv" } as const;
 export const typeOf = (type: string | null): keyof typeof TYPE_WORDS | null =>
@@ -116,6 +132,8 @@ const WEBSITE_REFUSALS = {
   forbidden: "forbidden",
   unauthenticated: "signedOut",
 } as const;
+// Our routes' codes for "whether it arrived is not known".
+const UNSURE = ["api_unreachable", "upstream_error"];
 export type WebsiteRefusal =
   (typeof WEBSITE_REFUSALS)[keyof typeof WEBSITE_REFUSALS] | "unsure" | "required";
 

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import en from "../../messages/en.json";
 import he from "../../messages/he.json";
@@ -7,6 +9,7 @@ import {
   failureOf,
   heardOf,
   isActive,
+  isPending,
   isToday,
   notAdded,
   placeOf,
@@ -18,6 +21,7 @@ import {
   typeOf,
   websiteFailureOf,
   withSource,
+  withUploaded,
   type SourceView,
 } from "./view";
 
@@ -46,62 +50,73 @@ const source = (over: Partial<SourceView> = {}): SourceView => ({
   ...over,
 });
 
-// Every code the API refuses an upload with has a message of its own, in both languages (criterion 16: a photo, a
-// scan, an 11 MB file each get theirs).
+// Every code the start of an upload is refused with has a message of its own, in both languages.
 const CODES = [
   "file_empty",
   "file_too_large",
-  "file_too_long",
-  "file_is_image",
-  "file_no_text",
-  "file_encrypted",
   "file_type_unsupported",
-  "file_unreadable",
   "unavailable",
-  "upload_in_progress",
   "upload_limit",
 ] as const;
+
+// Every code a file's source can fail with: the refusals the worker finds in the bytes (the API's own list), what
+// happened to the upload or the storage, and the reading's own.
+const REFUSALS = [
+  ...readFileSync(
+    path.resolve(import.meta.dirname, "../../../api/src/aibos_api/modules/sources/limits.py"),
+    "utf8",
+  )
+    .split("class Refusal(StrEnum):")[1]!
+    .split("\n\n\n")[0]!
+    .matchAll(/= "(file_[a-z_]+)"/g),
+].map((found) => found[1]!);
+const FAILED = [
+  ...REFUSALS,
+  "duplicate",
+  "upload_missing",
+  "upload_unfinished",
+  "storage_unavailable",
+  "model_unavailable",
+  "model_budget",
+  "model_refused",
+  "model_failed",
+  "model_cut_off",
+  "timed_out",
+  "internal_error",
+];
+
+const at = (catalogue: unknown, key: string) =>
+  key.split(".").reduce((value, part) => (value as Record<string, unknown>)?.[part], catalogue);
 
 describe.each([
   ["he", he],
   ["en", en],
 ] as const)("the words of an upload in %s", (_locale, catalogue) => {
   const refusals = catalogue.Documents.refusal as Record<string, string>;
-  const failures = catalogue.Documents.failure as Record<string, string>;
 
-  it("each of the eleven refusal codes has its own message", () => {
+  it("each refusal before the upload has its own message", () => {
     const keys = CODES.map((code) => refusalOfUpload(code));
     expect(new Set(keys).size).toBe(CODES.length);
     for (const key of keys) expect(refusals[key], key).toBeTruthy();
   });
 
   it("a person's refusals and a code that is not known have words too", () => {
-    for (const code of ["unauthenticated", "forbidden", "payload_too_large", "nope", null]) {
-      expect(refusals[refusalOfUpload(code)], String(code)).toBeTruthy();
+    for (const code of ["unauthenticated", "forbidden", "payload_too_large", "nope"]) {
+      expect(refusals[refusalOfUpload(code)], code).toBeTruthy();
     }
     expect(refusalOfUpload("payload_too_large")).toBe("fileTooLarge");
     expect(refusalOfUpload("unauthenticated")).toBe("signedOut");
     expect(refusalOfUpload("internal_error")).toBe("unavailable");
-    // A dropped connection may have come after the server stored the file: not "not saved" (review U5).
-    for (const code of [null, "api_unreachable", "upstream_error"]) {
-      expect(refusalOfUpload(code)).toBe("unsure");
-    }
   });
 
-  it("each failure the job can leave on a source, and one it cannot, has words", () => {
-    const codes = [
-      "model_unavailable",
-      "model_budget",
-      "model_refused",
-      "model_failed",
-      "model_cut_off",
-      "timed_out",
-      "internal_error",
-      "something_new",
-      null,
-    ];
-    for (const code of codes) expect(failures[failureOf(code)], String(code)).toBeTruthy();
-    expect(new Set(codes.slice(0, 7).map(failureOf)).size).toBe(7);
+  it("each failure a file's source can end with has words of its own, and one it cannot, too", () => {
+    expect(REFUSALS).toHaveLength(8);
+    const keys = FAILED.map(failureOf);
+    expect(new Set(keys).size).toBe(FAILED.length);
+    for (const key of [...keys, failureOf("something_new"), failureOf(null)]) {
+      expect(at(catalogue.Documents, key), key).toBeTruthy();
+    }
+    expect(failureOf("something_new")).toBe("failure.internalError");
   });
 
   it("a refusal never invites a photo", () => {
@@ -110,12 +125,28 @@ describe.each([
 });
 
 describe("what is shown of a source", () => {
-  it("only a queued or reading one is asked about again", () => {
-    expect(
-      ["queued", "reading", "done", "failed", "stalled"].map((status) =>
-        isActive({ status } as never),
-      ),
-    ).toEqual([true, true, false, false, false]);
+  it("one being uploaded, queued or read is asked about again; only the last two are being read", () => {
+    const all = ["uploading", "queued", "reading", "done", "failed", "stalled"] as const;
+    expect(all.filter((status) => isPending({ status }))).toEqual([
+      "uploading",
+      "queued",
+      "reading",
+    ]);
+    expect(all.filter((status) => isActive({ status }))).toEqual(["queued", "reading"]);
+  });
+
+  it("an upload's own answer adds its row, and replaces it only while it waits for the file", () => {
+    const sent = source({ status: "queued" });
+    const uploading = source({ status: "uploading" });
+    const unfinished = source({ status: "failed", failure_code: "upload_unfinished" });
+    const done = source({ status: "done" });
+    expect(withUploaded([], uploading)).toEqual([uploading]);
+    expect(withUploaded([uploading], sent)).toEqual([sent]);
+    // Accepted at any age: "finished" said late moves a source the list already showed as unfinished.
+    expect(withUploaded([unfinished], sent)).toEqual([sent]);
+    // The list has moved on: the answer kept from before must not take it back.
+    expect(withUploaded([done], sent)).toEqual([done]);
+    expect(withUploaded([unfinished], uploading)).toEqual([unfinished]);
   });
 
   it("what was not added keeps its reasons apart and leaves out the zeros", () => {
@@ -267,7 +298,7 @@ describe("what is shown of a website", () => {
     expect(saidOf(source({ status: "failed", failure_code: "model_cut_off" }))).toEqual({
       kind: "failed",
       website: false,
-      words: "modelCutOff",
+      words: "failure.modelCutOff",
     });
     for (const status of ["queued", "reading", "stalled"] as const) {
       expect(saidOf(source({ status }))).toBeNull();

@@ -5,8 +5,8 @@ import { redirectToSignIn } from "../auth/session";
 import { openAction } from "../business/action-context";
 import { detailsPath } from "../business/sections";
 
-// The one call the sources list makes from the browser besides the upload (which is the relay's, `sources/relay.ts`):
-// reading the list again, every 2 seconds while a document is being read. A server action in the style of the setup
+// The one call the sources list makes from the browser besides the upload (which has routes of its own,
+// `upload-routes.ts`): reading the list again, every 2 seconds while a document is on its way. A server action in the style of the setup
 // screen's: the form holds `locale` and `business`, the session is checked on the server, and what comes back is
 // plain data. Every member may read; the API decides.
 export type SourcesRead =
