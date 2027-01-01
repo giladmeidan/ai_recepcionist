@@ -213,6 +213,35 @@ def t207_applied(database: str) -> bool:
     return applied
 
 
+# --- T378: uploads straight to storage; the worker writes what it measured ----------
+
+T378_ABSENT = (
+    "the T378 migration is not applied to this database (a skip is not a pass)"
+)
+
+
+def t378_required() -> bool:
+    """True where an unapplied T378 migration is a failure, not a pass or a skip: CI,
+    and the merge window (`REQUIRE_T378=1`), as T207's gate is."""
+    return flag_is_on("CI") or flag_is_on("REQUIRE_T378")
+
+
+def t378_applied(database: str) -> bool:
+    """T378's migration (the status `uploading`, the hash unique among live sources
+    only, the job role's three more columns and `documents.page_number`, no upload
+    policy on `storage.objects`) is on `database`. It applies in one transaction, so the
+    index's predicate says it. Where `t378_required()`, an unapplied database FAILS the
+    test."""
+    applied = psql(
+        database,
+        "select exists (select from pg_index where indpred is not null and "
+        "indexrelid = to_regclass('public.knowledge_sources_sha256_key'))",
+    ) == ["t"]
+    if not applied and t378_required():
+        pytest.fail(T378_ABSENT + " (CI or REQUIRE_T378 is set)")
+    return applied
+
+
 # --- T315: the WhatsApp channel's tables, the job role's chat writes, the lookup -----
 
 T315_ABSENT = (

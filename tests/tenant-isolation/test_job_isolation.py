@@ -56,6 +56,7 @@ from tests.support.migration_window import (
     T324_ABSENT,
     t207_applied,
     t324_applied,
+    t378_applied,
 )
 from tests.support.throwaway_db import JobPrincipal, login_connection
 
@@ -859,16 +860,15 @@ def check_website_writes(
     # the foreign key (a source of A with that id does not exist).
     assert job(page, **b) == ([], "42501")
     assert job(page, business=ids["a"], source=sites["b"]) == ([], "23503")
-    # Only the five columns: never a file's page number, an id or a time.
+    # Only those columns: never an id or a time. A file's page number is T378's.
     assert job("update public.knowledge_sources set address = address") == (
         [],
         "42501",
     )
-    for column, value in (
-        ("page_number", "1"),
-        ("id", "gen_random_uuid()"),
-        ("created_at", "now()"),
-    ):
+    withheld = [("id", "gen_random_uuid()"), ("created_at", "now()")]
+    if not t378_applied(target.database):  # `real` before the window
+        withheld.append(("page_number", "1"))
+    for column, value in withheld:
         sql = (
             "insert into public.documents (business_id, source_id, position, page_url, "
             f"text, {column}) values (%(business)s, %(source)s, 1, "
@@ -904,6 +904,34 @@ def check_website_writes(
     ) == ([], "23514")
 
 
+def check_upload_writes(
+    job: Callable[..., tuple[list[tuple[Any, ...]], str | None]],
+    ids: dict[str, uuid.UUID],
+) -> None:
+    """T378 (owner, 2027-01-01): a job writes what it measured of its own business's
+    file, and that file's pages with their numbers; nothing of B's."""
+    measured = (
+        "update public.knowledge_sources set file_type = 'pdf', size_bytes = 2, "
+        "sha256 = repeat('e', 64) where business_id = %(business)s and kind = 'file' "
+        "returning business_id"
+    )
+    assert job(measured, business=ids["a"]) == ([(ids["a"],)], None)
+    assert job(measured, business=ids["b"]) == ([], None)
+    page = (
+        "insert into public.documents (business_id, source_id, position, page_number, "
+        "text) values (%(business)s, %(source)s, 7, 7, 'text')"
+    )
+    # `seed_job_rows` gives each business a file whose id is the business's own.
+    assert job(page, business=ids["a"], source=ids["a"]) == ([], None)
+    assert job(page, business=ids["b"], source=ids["b"]) == ([], "42501")
+    assert job(page, business=ids["a"], source=ids["b"]) == ([], "23503")
+    # The status `uploading` is the API's; a job's row moves only through its columns.
+    assert job("update public.knowledge_sources set created_at = now()") == (
+        [],
+        "42501",
+    )
+
+
 def test_the_job_roles_writes_stay_inside_its_business_and_its_columns(
     target: Target, auth_users: AuthUsers, job_principal: JobPrincipal
 ) -> None:
@@ -937,10 +965,14 @@ def test_the_job_roles_writes_stay_inside_its_business_and_its_columns(
         )
         rows, refused = job(f"{sources} returning business_id")
         assert (rows, refused) == ([(a,)], None)  # "every row" is A's row alone
+        if t378_applied(target.database):
+            check_upload_writes(job, ids)
+        else:  # `real` before the window: what a file is was the API's to write
+            for column in ("file_type", "sha256", "size_bytes"):
+                sql = f"update public.knowledge_sources set {column} = {column}"
+                assert job(sql) == ([], "42501"), column
         for sql in (
             "update public.knowledge_sources set name = name",
-            "update public.knowledge_sources set sha256 = sha256",
-            "update public.knowledge_sources set size_bytes = size_bytes",
             (
                 "update public.knowledge_sources set business_id = %(b)s "
                 "where business_id = %(a)s"

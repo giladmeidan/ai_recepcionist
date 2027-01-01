@@ -64,6 +64,7 @@ from tests.support.migration_window import (
     t206_applied,
     t207_applied,
     t315_applied,
+    t378_applied,
 )
 from tests.support.throwaway_db import (
     CLUSTER_WIDE_PINS,
@@ -1092,6 +1093,13 @@ T207_COLUMNS: dict[tuple[str, str], list[str]] = {
 }
 
 
+# T378 (owner, 2027-01-01): what the worker measured of a file, and its page numbers.
+T378_COLUMNS: dict[tuple[str, str], list[str]] = {
+    ("knowledge_sources", "UPDATE"): ["file_type", "sha256", "size_bytes"],
+    ("documents", "INSERT"): ["page_number"],
+}
+
+
 # T315 (owner, 2026-12-11, question 1 and two follow-ups; ADR-032 decision 3).
 T315_WRITTEN = (
     "bookings",
@@ -1398,6 +1406,7 @@ def expected_job_acl(database: str) -> list[str]:
     if not t206_applied(database):
         return sorted(JOB_ACL)
     later = T207_COLUMNS if t207_applied(database) else {}
+    uploads = T378_COLUMNS if t378_applied(database) else {}
     chat = T315_COLUMNS if t315_applied(database) else {}
     calendar = T303_COLUMNS if t303_applied(database) else {}
     calendar_relations = (
@@ -1482,6 +1491,7 @@ def expected_job_acl(database: str) -> list[str]:
             for (table, privilege), columns in [
                 *T206_COLUMNS.items(),
                 *later.items(),
+                *uploads.items(),
                 *chat.items(),
                 *calendar.items(),
                 *billing.items(),
@@ -1635,6 +1645,7 @@ T206_SUFFIXES = (
     "_knowledge_sources.sql",
     "_documents_storage.sql",
     "_website_sources.sql",  # T207's: it needs T206's tables
+    "_direct_uploads.sql",  # T378's: it alters T206's tables
     "_configuration_job_policy.sql",  # T301's: it narrows T206's job policy
     "_whatsapp_channel.sql",  # T315's: the job role's chat writes, four tables
     "_integrations_job_policy.sql",  # T303's: the job role's calendar connection

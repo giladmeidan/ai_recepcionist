@@ -36,12 +36,12 @@ from aibos_api.modules.sources.limits import CONTENT_TYPES
 
 from tests.integration.conftest import AdminSql, AuthUser, stack_value
 from tests.integration.test_businesses import Seed, Target, seed, settings_for
-from tests.support.migration_window import flag_is_on
+from tests.support.migration_window import flag_is_on, t378_applied
 
-MIGRATION = (
-    Path(__file__).resolve().parents[2]
-    / "supabase/migrations/20261206100001_documents_storage.sql"
-)
+MIGRATIONS = Path(__file__).resolve().parents[2] / "supabase/migrations"
+MIGRATION = MIGRATIONS / "20261206100001_documents_storage.sql"
+# T378: the migration that closes the upload policy.
+CLOSING = MIGRATIONS / "20270101120000_direct_uploads.sql"
 CONTENT = b"price list"
 TEN_MIB = 10 * 1024 * 1024
 
@@ -411,3 +411,43 @@ def test_on_ci_the_real_documents_bucket_is_that_row(admin_sql: AdminSql) -> Non
         assert not flag_is_on("CI"), "CI's stack has no `documents` bucket"
         return
     assert rows == [f"false|{TEN_MIB}|{','.join(sorted(CONTENT_TYPES.values()))}"]
+
+
+def test_t378s_statement_closes_the_upload_to_the_owner_too(
+    salons: Salons, storage: Storage, admin_sql: AdminSql
+) -> None:
+    """T378: documents go to the S3 storage now. The control first; then the new
+    migration's own statement, on the throwaway policy."""
+    assert storage.put(salons.a, new_path(salons.mine)).status_code == 200
+    (statement,) = re.findall(
+        r"^drop policy \w+ on storage\.objects;$",
+        CLOSING.read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
+    admin_sql(
+        statement.replace(
+            "documents_objects_insert", f"{salons.bucket}_documents_objects_insert"
+        )
+    )
+    path = new_path(salons.mine)
+    response = storage.put(salons.a, path)
+    assert by_policy(response), response.text
+    assert not storage.exists(path)
+
+
+def test_with_every_migration_the_documents_bucket_takes_no_upload(
+    target: Target,
+) -> None:
+    if not t378_applied(target.database):  # `real` until the merge window
+        pytest.skip(
+            f"T378's migration is not on the {target.name} "
+            "(declared absent in the registry)"
+        )
+    assert (
+        target.sql(
+            "select polname from pg_policy "
+            "where polrelid = 'storage.objects'::regclass "
+            "and polname = 'documents_objects_insert'"
+        )
+        == []
+    )

@@ -930,6 +930,7 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
             "characters",
             "dropped_count",
             "failure_code",
+            "file_type",
             "finished_at",
             "known_count",
             "over_cap_count",
@@ -937,6 +938,8 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
             "pages_not_read",
             "pages_without_text",
             "rejected_before_count",
+            "sha256",
+            "size_bytes",
             "started_at",
             "status",
             "suggested_count",
@@ -944,10 +947,17 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
             "updated_at",
         )
     },
-    # T207 (owner, 2026-12-07, question 2): a website's pages. No `page_number`, no `id`
-    # and no `created_at`: the job names five columns and the server makes the rest.
+    # T207 (owner, 2026-12-07, question 2): a website's pages. No `id` and no
+    # `created_at`: the server makes them. T378 adds `page_number`, a file's page.
     "public.documents": {
-        "INSERT": ("business_id", "page_url", "position", "source_id", "text")
+        "INSERT": (
+            "business_id",
+            "page_number",
+            "page_url",
+            "position",
+            "source_id",
+            "text",
+        )
     },
     "public.proposals": {
         "INSERT": (
@@ -1208,6 +1218,12 @@ T207_JOB_COLUMNS: dict[tuple[str, str], tuple[str, ...]] = {
         "text",
     ),
 }
+# T378 (owner, 2027-01-01): the worker writes what it measured of a file, and now writes
+# a file's pages too. Required only where `job["uploads"]`, allowed on every database.
+T378_JOB_COLUMNS: dict[tuple[str, str], tuple[str, ...]] = {
+    ("public.knowledge_sources", "UPDATE"): ("file_type", "sha256", "size_bytes"),
+    ("public.documents", "INSERT"): ("page_number",),
+}
 # The one shape of a job policy's expression, as `pg_get_expr` prints it (`id` on the
 # root, `business_id` elsewhere).
 JOB_POLICY_EXPRESSION = (
@@ -1408,7 +1424,10 @@ select jsonb_build_object(
         and attname = 'answers' and not attisdropped),
     'websites', exists (
       select from pg_attribute where attrelid = to_regclass('public.knowledge_sources')
-        and attname = 'address' and not attisdropped)
+        and attname = 'address' and not attisdropped),
+    'uploads', exists (
+      select from pg_index where indpred is not null
+        and indexrelid = to_regclass('public.knowledge_sources_sha256_key'))
   ),
   'schemas', (
     select coalesce(jsonb_agg(jsonb_build_object(
@@ -1626,6 +1645,7 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "applied": False,
         "sources": False,
         "websites": False,
+        "uploads": False,
         "channels": False,
         "spend": False,
         "integrations": False,
@@ -1901,9 +1921,16 @@ def job_column_findings(rel: Mapping[str, Any], job: Mapping[str, Any]) -> list[
             ):
                 continue
             later = (
-                ()
-                if job.get("websites")
-                else T207_JOB_COLUMNS.get((name, privilege), ())
+                *(
+                    ()
+                    if job.get("websites")
+                    else T207_JOB_COLUMNS.get((name, privilege), ())
+                ),
+                *(
+                    ()
+                    if job.get("uploads")
+                    else T378_JOB_COLUMNS.get((name, privilege), ())
+                ),
             )
             missing = sorted(set(wanted) - set(later) - held.get(privilege, set()))
             if missing:
@@ -4083,6 +4110,7 @@ def job_facts(
     applied: bool = True,
     sources: bool = False,
     websites: bool = False,
+    uploads: bool = False,
     channels: bool = False,
     worker: bool = False,
 ) -> dict[str, Any]:
@@ -4092,6 +4120,7 @@ def job_facts(
         "applied": applied,
         "sources": sources,
         "websites": websites,
+        "uploads": uploads,
         "channels": channels,
         "worker": worker,
     }
@@ -4158,8 +4187,8 @@ def test_t4r_requires_t207s_columns_only_where_its_migration_is_applied() -> Non
         return job_column_findings(relation, facts)
 
     assert found([]) == []
-    # `page_number` is not the job's: a job writes a website's pages, never a file's.
-    assert "page_number" in found([["page_number", "aibos_job", "INSERT", False]])[0]
+    # A page's `id` is the server's.
+    assert "id" in found([["id", "aibos_job", "INSERT", False]])[0]
     assert (
         "UPDATE on column(s) text" in found([["text", "aibos_job", "UPDATE", False]])[0]
     )
@@ -4169,6 +4198,22 @@ def test_t4r_requires_t207s_columns_only_where_its_migration_is_applied() -> Non
         for f in job_column_findings(bare, job_facts(sources=True, websites=True))
     )
     assert job_column_findings(bare, job_facts(sources=True, websites=False)) == []
+
+
+def test_t4r_requires_t378s_columns_only_where_its_migration_is_applied() -> None:
+    """T378: a file's page number is listed and required only where the hash is unique
+    among live sources only."""
+    listed = JOB_COLUMN_GRANTS["public.documents"]["INSERT"]
+    entries = [
+        [column, "aibos_job", "INSERT", False]
+        for column in listed
+        if column != "page_number"
+    ]
+    relation = doctored_relation(name="documents", column_acl=entries)
+    without = job_facts(sources=True, websites=True)
+    applied = job_facts(sources=True, websites=True, uploads=True)
+    assert job_column_findings(relation, without) == []
+    assert "page_number" in job_column_findings(relation, applied)[0]
 
 
 def test_t5_pins_the_narrowed_job_policies_of_proposals_literally() -> None:
