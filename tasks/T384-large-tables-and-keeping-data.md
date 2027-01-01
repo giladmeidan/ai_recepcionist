@@ -6,11 +6,11 @@ track: full
 tags: owner, schema, security
 depends: T378, T381
 touches: `supabase/migrations`, `apps/workers` (a clean-up job), `apps/api/src/aibos_api/core`, `scripts/retention.py`, `tests/integration/test_queue_schema.py`, `tests/support/throwaway_db.py`, `.claude/rules/database.md`, `docs/legal`
-status: building
+status: done
 lane: project thread
 branch: task/T384-large-tables-and-keeping-data
 pr: 254
-done:
+done: 2027-01-01
 waits: #249 (T383), then #250 (T373) merge first
 spend:
 ---
