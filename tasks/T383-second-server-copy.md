@@ -134,6 +134,10 @@ Results: `make test` 10,080 passed, 1 failed (that list, since green), web 6,590
 Take and give-back run in tasks of their own, so a cancel leaks neither; a turn waits 1 s at most for its give-back (`LEAVE_SECONDS`, in the stop-time test). S1 is criterion 1's 409 publishes.
 Known: a suggestion cut by a restart keeps its button busy until the lease ends (120 s). Step 5 still owes S2 (ADR-050 and `docs/security/README.md`: the numbers bind the app, not a login that bypasses it).
 Results: unit 123 passed; integration 445 passed (files that use the two chats or preferences); isolation matrix, chat and preference cases 218 passed; lint, typecheck, imports, contract-check clean.
+**Step 4 (connections).** `tests/load/two_copies.py full` (`api_process.py`, `balancer.py`), `API_*_CONNECTIONS` 12, 2, 4 with no overflow, the runbook's sum. Runs in `tasks/evidence/T383/`.
+Measured, of 97: before 93 used; 15,15,15 again 97 used, 15 practice and 9 WhatsApp turns failed; 12,2,4 76 used (21 free), nothing failed, longest wait 0.5 s; by the pools 87.
+The script also fails on a failed turn (its job still succeeds) and on any logged warning. `.env.example` no longer says the request limits count per process.
+Results: unit (settings, db, wiring, limits, flow) 368 passed; lint, typecheck, imports clean. No whole stage run (step 5). `--connections` asks for other sizes; new scenarios join `SCENARIOS`.
 
 ---
 
