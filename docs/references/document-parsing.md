@@ -1,10 +1,10 @@
 # Reading uploaded documents (PDF, DOCX, TXT, CSV) for T206
 
 Last verified: 2026-12-06 (task T206 step 1: pypdf 7.2.0, pdfminer.six 20260107, python-bidi 0.6.12, python-docx 1.2.0, lxml 6.2.1, run on
-the invented fixtures in `apps/api/tests/fixtures/documents/`; versions and licences read from PyPI JSON the same day)
+the invented fixtures in `apps/api/tests/fixtures/documents/`; versions and licences read from PyPI JSON the same day; the reading process: 2027-01-01, task T378, on Linux)
 
 ## Use this when
-Changing `apps/api/src/aibos_api/modules/sources/{parsing,limits,chunking}.py`, adding a document type, or when a
+Changing `apps/api/src/aibos_api/modules/sources/{parsing,parse_process,limits,chunking}.py`, adding a document type, or when a
 suggestion's quote from a PDF does not match.
 
 ## Versions
@@ -77,8 +77,16 @@ would mean re-testing both against pdfminer's own errors for no gain.
   first 50 non-empty lines all split into the same number, at least two, of fields by one of `,` `;` tab.
 - Every text is NFC, with control, bidirectional and zero-width marks removed (Unicode categories C*, bar tab and line feed), so
   a hidden mark cannot hide an instruction or break a quote match.
-- Parsing runs in a thread (`asyncio.to_thread`) under `asyncio.wait_for`; Python cannot kill the thread, so a hostile file can
-  hold it past the limit (BEFORE_PILOT: a separate process).
+
+## The reading process (T378, `parse_process.py`)
+- A thread cannot be killed, so each file is read by a child process: `python -I`, an empty environment, a neutral
+  folder, its own session, the open file as its input. It is killed at 20 s and waited for.
+- The child limits itself before it reads: processor time 25 s, no core file, and on Linux `RLIMIT_AS` 512 MB
+  ([setrlimit(2)](https://man7.org/linux/man-pages/man2/setrlimit.2.html)). macOS enforces no address-space limit.
+  285 MB was the most an ordinary file needed.
+- It dies with its parent: `PR_SET_PDEATHSIG` on Linux ([prctl(2)](https://man7.org/linux/man-pages/man2/prctl.2.html)),
+  elsewhere a thread that watches the parent's id (run once, forced, on Linux; not tried on a Mac).
+- Not used: a `ru_maxrss` watch (it starts at the parent's peak) and `preexec_fn`.
 
 ## Owner's samples
 Not provided at step 1 (the folder was empty on 2026-12-06). Outcome per sample, once checked, goes here: producer, pages,

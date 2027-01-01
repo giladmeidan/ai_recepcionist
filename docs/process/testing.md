@@ -364,8 +364,8 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   so `page.route()` never sees it, and only a server pointed at a failing API returns a real 503. The
   web servers get `API_BASE_URL` explicitly, so the root `.env` can never send a test to another
   worktree's `make start`.
-- **Uploaded documents (T206).** The API there has Storage in memory (`FakeStorage`) and the real job queue; a
-  fifth process, `tests/e2e/support/e2e_worker.py`, is the real worker with a scripted reading (it finds a service,
+- **Uploaded documents (T206, T378).** The browser puts the file into the file server of `make up` (its `files` line
+  must be ok) and the job queue is real; a fifth process, `tests/e2e/support/e2e_worker.py`, is the real worker with a scripted reading (it finds a service,
   a cancellation policy and a rule that fits no policy topic by their words, waits 3 s so the screen can be seen
   "reading", and has no key). **Never start `make start`, or any other worker with a key, while `make e2e` runs**:
   the queue is shared, and that worker could take its jobs. A viewer is added to a business with SQL
