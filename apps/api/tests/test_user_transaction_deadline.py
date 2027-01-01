@@ -41,6 +41,8 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
+from tests.support.collection_pause import no_collection_pause
+
 # --- criterion 1: the constants ------------------------------------------------------
 
 
@@ -447,7 +449,8 @@ def test_deadline_a_user_route_on_a_silent_database_is_503_in_time(
             )
             answer["elapsed"] = time.perf_counter() - started
 
-    _bounded(scenario)
+    with no_collection_pause():
+        _bounded(scenario)
     response, elapsed = answer["response"], answer["elapsed"]
     assert response.status_code == 503, response.text
     assert response.json() == {
