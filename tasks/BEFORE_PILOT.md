@@ -13,6 +13,12 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Before a specific feature
 
+- **T381** `security` · *before a real mail account, T382*
+
+  `scripts/start.sh` must blank `ALERT_SMTP_PASSWORD` and `HEALTH_SERVICE_KEY` on the command line of the public webhook
+  listener, and `ALERT_SMTP_PASSWORD` on the API's: neither process sends mail, and only the API serves the health
+  address.
+
 - **T353** `ai` · *the first salon that uses our diary, or the next task that changes what she may say about a change*
 
   Words that wrongly say "moved" or "cancelled" are held by lists, in the chat (`receptionist/change_words.py`, `change_families.py`) and in the judge
@@ -299,6 +305,15 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   `sources/limits.py` (`DAILY_UPLOAD_CAP`, the file limits), the SDK's retries, the turn slots. Caps per business or set
   by the owner need a table. Criterion 1 seeds no `simulation_results` row for the simulation cap (QA Q4).
 
+- **T381** `ai` · *before the pilot*
+
+  A model call cut at the turn's deadline is recorded at its full reservation, on each try of a message that is tried
+  again: a slow hour at the provider can fill the 1 USD business cap in about 7 chats. With T323's entry above.
+
+- **T381** `ui` · *when the transcript is next touched*
+
+  The fixed lines the customer gets during a fault are not shown in the chat in "שיחות".
+
 - **WhatsApp protection plan** `ai` `security` · *a month of pilot traffic on how often T320's checks fire*
 
   Not in T320–T323 (plan section 6): automatic temporary blocks (30 minutes, then 24 hours) from repeated stops; a
@@ -386,6 +401,11 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   when the draft changed, but not when only her rules did: `matches_draft` compares the content alone), U6 (no skip link: 14 tab stops before the page).
 
 ## Before the pilot
+
+- **T381** `infra` · *before the pilot*
+
+  An empty `CONNECTION_CREDENTIALS_KEY` in the worker sends every chat to a person and raises no alert: the watch sees
+  no unanswered message (she has a person) and no failed job. Refuse to start, or alert.
 
 - **T379, before the first real customers** `ai` `owner`
 

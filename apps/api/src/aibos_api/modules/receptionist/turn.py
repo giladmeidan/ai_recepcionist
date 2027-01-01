@@ -48,6 +48,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from functools import partial
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -67,6 +68,7 @@ from aibos_api.modules.llm import (
     OutputTruncated,
     ProviderOverloaded,
     ProviderTimeout,
+    ProviderUnavailable,
     RateLimited,
     SinkBinder,
     SpendLimitReached,
@@ -82,13 +84,16 @@ from aibos_api.modules.receptionist.booking_words import (
 from aibos_api.modules.receptionist.change_words import Changes
 from aibos_api.modules.receptionist.conversations import (
     BegunTurn,
+    OnFailure,
     SessionScope,
+    TurnFailure,
     append_ending,
     begin_turn,
     chat_snapshot,
     is_open,
     read_events,
     turn_views,
+    without_retried,
 )
 from aibos_api.modules.receptionist.earlier import (
     Earlier,
@@ -97,6 +102,7 @@ from aibos_api.modules.receptionist.earlier import (
 )
 from aibos_api.modules.receptionist.events import TurnSink
 from aibos_api.modules.receptionist.loop import (
+    DOUBTFUL_WRITES,
     UNCONFIRMED,
     Surroundings,
     TooManySteps,
@@ -188,6 +194,22 @@ def failure_code(error: BaseException) -> FailureCode:
     return "internal_error"
 
 
+def may_pass(error: BaseException) -> bool:
+    """Is it a fault that may pass by itself, so that the same message can be tried
+    again later (T381)? The model's provider overloaded, slow, limiting us, refusing
+    the key or not reachable, and the turn's own deadline. A refused request, a missing
+    recording, an empty script and a reached spending limit are not."""
+    return isinstance(
+        error,
+        ProviderOverloaded
+        | ProviderTimeout
+        | RateLimited
+        | AuthenticationFailed
+        | ProviderUnavailable
+        | TimeoutError,
+    )
+
+
 @dataclass(frozen=True)
 class TurnContext:
     """What a turn reads before the model: the pinned snapshot, the turns before this
@@ -229,6 +251,7 @@ async def read_context(
             upcoming = await upcoming_bookings(
                 session, turn.business_id, turn.conversation_id, turn.contact_id, now
             )
+    rows = without_retried(rows)  # T381: a try that is repeated never happened
     return TurnContext(
         snapshot,
         [v for v in turn_views(rows) if v.turn < turn.turn],
@@ -618,6 +641,7 @@ async def finish_turn(
     as_job: bool = False,
     extra_text: str | None = None,
     simple: SimpleSettings | None = None,
+    on_failure: OnFailure | None = None,
 ) -> TurnView:
     """Answer a claimed turn and store its ending. Returns the turn as stored, with the
     entries its facts point at (`facts_used`) when it replied. With a `sink` the model
@@ -630,12 +654,26 @@ async def finish_turn(
     allows; a set is what the caller grants, cut to that. `calendar` is the one behind
     booking, if any (none: booking is off at run time and she takes a message).
     `simple` makes it the second receptionist's turn (`simple.py`); none means v1.
+    `on_failure` adds to a failed turn's ending, in its transaction (T381: a channel
+    that tries again says so there); an `interrupted` one does not call it.
 
     Never raises for a failure of the model or of our own code: the turn ends
     `turn_failed` with a code. A cancellation (shutdown) closes the turn as
     `interrupted` and is re-raised. A turn that was closed as `interrupted` while the
     model worked keeps that ending: the late reply, and a late tool call, write
     nothing."""
+    doubtful: list[str] = []
+    DOUBTFUL_WRITES.set(doubtful)
+
+    async def failed(code: str, retriable: bool) -> TurnView:
+        more = None
+        if on_failure is not None:
+            failure = TurnFailure(code, retriable, bool(doubtful))
+            more = partial(on_failure, failure=failure)
+        return await append_ending(
+            scope, turn, "turn_failed", {"code": code}, more=more
+        )
+
     try:
         async with asyncio.timeout(deadline_seconds):
             payload, found = await _ask(
@@ -673,7 +711,7 @@ async def finish_turn(
                 }
             },
         )
-        return await append_ending(scope, turn, "turn_failed", {"code": code})
+        return await failed(code, may_pass(error))
     try:
         stored = await append_ending(
             scope, turn, "reply", payload, also=_bill_turn(turn)
@@ -697,9 +735,7 @@ async def finish_turn(
                 }
             },
         )
-        return await append_ending(
-            scope, turn, "turn_failed", {"code": "internal_error"}
-        )
+        return await failed("internal_error", False)
     # Only a reply that is the stored ending: a late writer (closed as `interrupted`
     # meanwhile) gets what is true.
     if stored.state == "replied":

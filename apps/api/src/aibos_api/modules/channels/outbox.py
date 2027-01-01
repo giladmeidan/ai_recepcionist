@@ -33,7 +33,7 @@ reply is between two parts, and one reply at a time, oldest first."""
 
 import logging
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Final
 
 from sqlalchemy import text
@@ -95,6 +95,9 @@ class SendReport:
     failed: int = 0
     unknown: int = 0
     skipped: int = 0  # parts that already had a row
+    # T381: the codes of the definite refusals, so the caller can act on the token's
+    # and the account's.
+    refused: set[MessagingCode] = field(default_factory=set)
 
     @property
     def clean(self) -> bool:
@@ -124,6 +127,7 @@ async def send_outgoing(
                 status, code = "unknown", "unknown"
             else:
                 status, code = "failed", error.code.value
+                report.refused.add(error.code)
         except Exception as error:  # noqa: BLE001 - it may have been sent: never again
             _log.warning(
                 "send raised",
@@ -382,6 +386,7 @@ async def send_staff_replies(
                 status, code = "unknown", "unknown"
             else:
                 status, code = "failed", error.code.value
+                report.refused.add(error.code)
         except Exception as error:  # noqa: BLE001 - it may have been sent: never again
             _log.warning(
                 "send raised",

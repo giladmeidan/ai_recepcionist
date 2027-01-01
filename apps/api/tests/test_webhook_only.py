@@ -131,6 +131,7 @@ def test_a_post_with_a_bad_signature_is_refused_by_the_webhook(
     "path",
     [
         "/health",
+        "/health/service",
         "/",
         "/v1/businesses",
         "/v1/me",

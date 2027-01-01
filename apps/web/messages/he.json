@@ -3117,7 +3117,8 @@
         "cannot_answer": "המזכירה לא יכלה לענות",
         "other": "סיבה אחרת",
         "contact_limit": "הלקוח הגיע למגבלת ההודעות",
-        "owner_took_over": "השתלטתם על השיחה"
+        "owner_took_over": "השתלטתם על השיחה",
+        "receptionist_failed": "היא לא הצליחה לענות"
       },
       "noHandoff": "השיחה לא הועברה לצוות.",
       "messagesTaken": "הודעות שנלקחו",

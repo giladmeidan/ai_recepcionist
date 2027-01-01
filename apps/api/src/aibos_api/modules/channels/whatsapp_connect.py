@@ -68,7 +68,12 @@ from aibos_api.core.credentials import (
 from aibos_api.core.settings import Settings
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.channels.connections import SIMULATED_PROVIDER
-from aibos_api.modules.channels.graph import NumberError, NumberRefused, read_number
+from aibos_api.modules.channels.graph import (
+    NumberError,
+    NumberProof,
+    NumberRefused,
+    read_number,
+)
 from aibos_api.modules.channels.token import WHATSAPP_TOKEN_PURPOSE
 from aibos_api.modules.identity.businesses import Role, require_role
 
@@ -83,6 +88,8 @@ __all__ = [
     "WhatsappCard",
     "WhatsappConnections",
     "WhatsappGateReader",
+    "audit_needs_reconnect",
+    "check_number",
 ]
 
 _log = logging.getLogger("aibos_api.modules.channels")
@@ -123,6 +130,56 @@ NEEDS_RECONNECT_CODES: Final = frozenset(
         CheckCode.UNREADABLE.value,
     }
 )
+
+
+async def check_number(
+    http: httpx.AsyncClient,
+    *,
+    version: str,
+    number_id: str,
+    token: SecretStr | None,
+    deadline_seconds: float,
+    connect_seconds: float,
+) -> tuple[CheckCode, NumberProof | None]:
+    """The free read of the number with the stored token: what "בדיקת חיבור" asks, and
+    what the worker asks when a send was refused (T381, `reconnect.py`). `token` None is
+    a sealed token that does not open here: no call. No transaction may be open."""
+    if token is None:
+        return CheckCode.UNREADABLE, None
+    try:
+        proof = await read_number(
+            http,
+            version=version,
+            number_id=number_id,
+            token=token,
+            deadline_seconds=deadline_seconds,
+            connect_seconds=connect_seconds,
+        )
+    except NumberError as error:
+        return CheckCode(error.code.value), None
+    return CheckCode.OK, proof
+
+
+async def audit_needs_reconnect(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    connection_id: uuid.UUID,
+    code: CheckCode,
+    before: str | None,
+) -> bool:
+    """`channel.needs_reconnect`, once: when a check (`code`) finds a connection whose
+    stored result (`before`) said it was healthy unhealthy. True when it was written."""
+    if code.value not in NEEDS_RECONNECT_CODES or before in NEEDS_RECONNECT_CODES:
+        return False
+    await record(
+        session,
+        business_id=business_id,
+        action=AuditAction.CHANNEL_NEEDS_RECONNECT,
+        target_type=AuditTarget.CHANNEL_CONNECTION,
+        target_id=connection_id,
+        payload={"channel": "whatsapp", "code": code.value},
+    )
+    return True
 
 
 class ConnectRefused(Exception):
@@ -433,21 +490,14 @@ class WhatsappConnections:
         if row is None:
             raise NotConnected
         token = self._open(business_id, row)
-        proof = None
-        code = CheckCode.UNREADABLE
-        if token is not None:
-            try:
-                proof = await read_number(
-                    self._http,
-                    version=self._version,
-                    number_id=row.provider_account_id,
-                    token=token,
-                    deadline_seconds=self._deadline,
-                    connect_seconds=self._connect,
-                )
-                code = CheckCode.OK
-            except NumberError as error:
-                code = CheckCode(error.code.value)
+        code, proof = await check_number(
+            self._http,
+            version=self._version,
+            number_id=row.provider_account_id,
+            token=token,
+            deadline_seconds=self._deadline,
+            connect_seconds=self._connect,
+        )
         del token
         async with scope() as session:
             await require_role(session, business_id, WRITERS)
@@ -483,19 +533,9 @@ class WhatsappConnections:
                         "id": row.id,
                     },
                 )
-            marked = (
-                code.value in NEEDS_RECONNECT_CODES
-                and before.last_check_code not in NEEDS_RECONNECT_CODES
+            marked = await audit_needs_reconnect(
+                session, business_id, row.id, code, before.last_check_code
             )
-            if marked:
-                await record(
-                    session,
-                    business_id=business_id,
-                    action=AuditAction.CHANNEL_NEEDS_RECONNECT,
-                    target_type=AuditTarget.CHANNEL_CONNECTION,
-                    target_id=row.id,
-                    payload={"channel": "whatsapp", "code": code.value},
-                )
             now = (
                 await session.execute(
                     text(

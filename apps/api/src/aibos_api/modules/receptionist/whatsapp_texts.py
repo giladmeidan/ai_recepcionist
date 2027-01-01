@@ -33,6 +33,26 @@ FAILURE: Final = {
         "Sorry, something went wrong on my side. Please write to me again in a moment."
     ),
 }
+# A fault that may pass (T381: the model down or slow): said once, at the first failure
+# of the chat's outage. The message is tried again by code, so nobody need write again.
+HOLDING: Final = {
+    "he": (
+        "קיבלתי את ההודעה, ויש לי כרגע תקלה קצרה. אענה כאן בהקדם, אין צורך לכתוב שוב."
+    ),
+    "en": (
+        "I got your message, and I have a short problem right now. I will answer here "
+        "soon, no need to write again."
+    ),
+}
+# She gave up (T381: after an hour, a second failure, or a second try that is not safe):
+# said as the chat is handed to a person, who is asked in the same transaction.
+TEAM_WILL_ANSWER: Final = {
+    "he": "לא הצלחתי לענות כאן כרגע. העברתי את השיחה לצוות, ונחזור אליך בהקדם.",
+    "en": (
+        "I could not answer here just now. I have passed the chat to the team, "
+        "and we will get back to you soon."
+    ),
+}
 # The business's daily spend cap on WhatsApp turns was reached (Q2): no model is asked.
 CAP_REACHED: Final = {
     "he": "מצטערת, אני לא זמינה כרגע. אפשר לנסות שוב מאוחר יותר.",

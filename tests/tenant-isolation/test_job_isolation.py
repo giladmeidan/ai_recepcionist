@@ -158,6 +158,11 @@ JOB_HOLDS: dict[str, set[str]] = {
     "public.diary_time_off": {"SELECT"},
     "public.diary_appointments": {"SELECT", "INSERT", "UPDATE"},
 }
+# T381 (the owner's yes of 2027-01-01; ADR-051): what a refused send found out, the two
+# "last check" columns and `updated_at` of the job's own business's connection.
+JOB_HOLDS["public.channel_connections"] |= {"UPDATE"}
+# What T381's migration added, by table.
+T381_ADDS: dict[str, set[str]] = {"public.channel_connections": {"UPDATE"}}
 # What T353's migration added, by table.
 T353_ADDS: dict[str, set[str]] = {"public.diary_appointments": {"UPDATE"}}
 # What T352's migration added, by table: a database without it holds JOB_HOLDS minus
@@ -228,6 +233,8 @@ GRANTED_CASES: dict[str, set[str]] = {
     # DELETE: `test_the_job_roles_claim_deletes_stay_inside_its_business`.
     "public.integrations": {"UPDATE"},
     "public.booking_claims": {"INSERT", "UPDATE", "DELETE"},
+    # T381: `test_the_job_roles_connection_mark_stays_inside_its_business`.
+    "public.channel_connections": {"UPDATE"},
     # T306: `test_the_job_roles_simulation_writes_stay_inside_its_business`.
     "public.simulation_results": {"INSERT"},
     # T452: `test_the_job_roles_billing_writes_stay_inside_its_business`.
@@ -575,6 +582,14 @@ def diary_changes_applied(target: Target) -> bool:
     ) == ["1"]
 
 
+def watch_applied(target: Target) -> bool:
+    """T381's tables, policy and grant are on this database (not yet on `real` before
+    the merge window)."""
+    return target.sql("select to_regclass('private.watch_incidents') is not null") == [
+        "t"
+    ]
+
+
 def test_the_catalog_read_behind_the_job_guard_sees_real_grants(
     target: Target, entry: Entry, job_principal: JobPrincipal
 ) -> None:
@@ -584,6 +599,8 @@ def test_the_catalog_read_behind_the_job_guard_sees_real_grants(
     present_or_skip(target, entry)
     held = held_by_job(target, job_principal, entry.table, PRIVILEGES)
     expected = JOB_HOLDS.get(entry.table, set())
+    if not watch_applied(target):
+        expected = expected - T381_ADDS.get(entry.table, set())
     if not channels_applied(target):
         expected = expected - T315_ADDS.get(entry.table, set())
     if not simulation_applied(target):
@@ -1249,7 +1266,7 @@ def test_the_job_roles_chat_writes_stay_inside_its_business(
                 "42501",
             ), table
         assert job("select business_id from public.channel_connections")[0] == [(a,)]
-        # A connection is never written by a job.
+        # A connection is never made by a job (T381 lets it mark one, below).
         assert job(
             "insert into public.channel_connections (business_id, channel, provider, "
             "provider_account_id) values (%(business)s, 'whatsapp', 'p', 'x1')",
@@ -1731,7 +1748,7 @@ def test_the_job_role_reads_only_its_business_s_whatsapp_token_and_writes_nothin
             "update public.channel_credentials set key_id = key_id",
             "delete from public.channel_credentials",
             "update public.channel_connections set status = 'disabled'",
-            "update public.channel_connections set last_check_code = 'ok'",
+            "update public.channel_connections set verified_name = 'x'",
             "delete from public.channel_connections",
         ):
             assert job(statement, a=a, b=b) == ([], "42501"), statement
@@ -1752,6 +1769,55 @@ def test_the_job_role_reads_only_its_business_s_whatsapp_token_and_writes_nothin
         )
         == before
     )
+
+
+# --- T381: the job role marks its own business's connection ---------------------------
+
+
+def test_the_job_roles_connection_mark_stays_inside_its_business(
+    target: Target, auth_users: AuthUsers, job_principal: JobPrincipal
+) -> None:
+    """As the job for A: the two "last check" columns and `updated_at` of A's connection
+    are written; B's matches no row; no other column of either, and a hand-over to B is
+    refused (no privilege on the column)."""
+    if not watch_applied(target):
+        pytest.skip(f"T381's grant is not on the {target.name} ({DECLARED_ABSENT})")
+    user_a, user_b = auth_users
+    a, b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
+    seed_chat(target, a, user_a.id)
+    seed_chat(target, b, user_b.id)
+
+    def stored() -> list[str]:
+        return target.sql(
+            "select md5(t::text) from public.channel_connections t "
+            f"where business_id in ('{a}', '{b}') order by 1"
+        )
+
+    before = stored()
+    mark = (
+        "update public.channel_connections set last_checked_at = now(), "
+        "last_check_code = 'token_refused', updated_at = now() "
+        "where business_id = %(id)s returning business_id"
+    )
+    with login_connection(target.database, job_principal) as connection:
+
+        def job(sql: str, **params: Any) -> tuple[list[tuple[Any, ...]], str | None]:
+            return run_as_job(connection, job_principal, a, sql, params)
+
+        assert job(mark, id=a) == ([(a,)], None)
+        assert job(mark, id=b) == ([], None)
+        for column in (
+            "status",
+            "business_id",
+            "provider",
+            "provider_account_id",
+            "verified_name",
+            "display_phone_number",
+        ):
+            assert job(
+                f"update public.channel_connections set {column} = {column}"
+            ) == ([], "42501"), column
+    assert stored() == before  # every probe is rolled back
 
 
 # --- T306: the job role and a simulation's results (owner, 2026-12-14, question 4) ---
