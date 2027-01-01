@@ -13,7 +13,7 @@ import json
 import logging
 import uuid
 from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -22,6 +22,7 @@ import httpx
 import pytest
 from aibos_api.app import create_app
 from aibos_api.core.db import create_engine, create_session_factory
+from aibos_api.modules.diary import gift_desk
 from aibos_api.modules.llm import ProviderTimeout
 from aibos_api.modules.llm.fake import ScriptedLLM, scripted_reply
 from sqlalchemy import Engine, event
@@ -415,12 +416,28 @@ async def test_two_appointments_of_one_phone_on_one_day_act_as_one(
 
 
 async def test_two_people_who_press_at_once_make_one_mark_and_one_event(
-    gift: Gift,
+    gift: Gift, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await gift.on(3)
     gift.visit(5), gift.visit(3)
     today = gift.visit(0, "07:00")
     gift.member(gift.users[1], "operator")
+    # The first to read the history waits for the other to read it too, so the two
+    # presses overlap. Behind the write lock the other cannot, and the wait runs out.
+    read, reads, second = gift_desk._counted, 0, asyncio.Event()
+
+    async def together(*args: Any, **kw: Any) -> Any:
+        nonlocal reads
+        history = await read(*args, **kw)
+        reads += 1
+        if reads == 1:
+            with suppress(TimeoutError):
+                await asyncio.wait_for(second.wait(), timeout=1)
+        else:
+            second.set()
+        return history
+
+    monkeypatch.setattr(gift_desk, "_counted", together)
     answers = await asyncio.gather(
         gift.give(today), gift.give(today, user=gift.users[1])
     )
@@ -431,6 +448,20 @@ async def test_two_people_who_press_at_once_make_one_mark_and_one_event(
         "diary_gift.rule_saved",
         "diary_gift.given",
     ]
+
+
+async def test_a_visit_just_after_midnight_is_counted_on_the_salons_day(
+    gift: Gift,
+) -> None:
+    await gift.on(3)
+    gift.visit(2), gift.visit(1)
+    # 00:30 in Israel is 22:30 UTC the day before: a third visit only on local days.
+    night = gift.visit(0, "00:30")
+    assert (await gift.today())["gift"]["due_today"] == 1
+    assert (await gift.marks())[night][:2] == (3, True)
+    pressed = await gift.give(night)
+    assert pressed.status_code == 200, pressed.text
+    assert gift.given() == [night]
 
 
 @pytest.mark.parametrize(
