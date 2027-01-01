@@ -163,8 +163,9 @@ function giftOf(body: unknown): GiftDay | null {
     : null;
 }
 
-// The marks of every call in one. `due_today` counts the customers of one call's appointments, and today is whole in
-// the call that holds it, so the largest is kept and none is counted twice.
+// The marks of every call in one. `due_today` counts the customers of one call's appointments, so it holds only for a
+// range read in one call (today's is): a longer range is cut into windows that need not fall on a midnight, and the
+// largest count kept may miss some of today's.
 function mergeGifts(parts: (GiftDay | null)[]): GiftDay | null {
   const found = parts.filter((part) => part !== null);
   if (found.length === 0) return null;
