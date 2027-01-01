@@ -137,6 +137,7 @@ done and open questions.
 - Outside the brief: `service.py` (two names made public), `tests/e2e/support/e2e_worker.py` (passes the storage), new `test_document_intake.py`, two unused ignores of step 3 that failed mypy.
 - Step 4 results: `make test` 8424 passed, 2 skipped (web 6117); `integration` 4428 passed, 10 skipped; lint, typecheck, imports green; e2e `documents.spec.ts` 2 passed. Cassettes unchanged.
 - Not tried: CI, macOS (no memory limit there; its parent watch ran once, forced, on Linux), a killed worker under `make start`. Tenant isolation not run (no grant, policy or test of it changed).
+- Step 5, web: the browser uploads straight to storage (`sources/upload.ts`, kept across page moves, try again, 60 s of silence is a lost connection) through two small route handlers; the relay is gone. 6,174 web tests and `make build` passed.
 
 ---
 
@@ -147,6 +148,17 @@ fixed`, `before pilot` or `dropped`).
 
 <!-- `flow.py land` reads rows under Severity and Status (blocker, major, minor, nit, note) or the line `No findings.`; a blocker or major closes
 only as `fixed in <commit>` or `dropped (<answered decision id>)`. Full track: `AC 3: ...` for every criterion, nothing "not run" or "unverified". -->
+
+### Security, steps 1 to 3 at 24e8bf3: `security-reviewer` (0 blockers, 0 majors; ready)
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| S1 | minor | `app.py`, `storage_settings.py` | A storage setting the library rejects stops the whole API, or raises while signing, instead of 503 on uploads | open |
+| S2 | minor | `service.py` `finish_upload` | "Finished" writes no audit event, so who started a paid reading is not recorded | open |
+| S3 | minor | the brief's first table, the contract test | Garage stored more than the signed size when the request was framed oddly; Versity refused. The worker's measuring is the only sure size limit | open |
+| S4 | minor | `test_storage_policies.py` | Proves one policy name is gone, not that the bucket has no policy | open |
+| S5 | nit | `finish_upload` | Uploads started over many days can all be finished at once: a burst of jobs | before pilot |
+| S6 | nit | `service.py` locks | A website and a document added at the same moment at 49 can make 51 | open |
 
 ### Code — `reviewer`
 
