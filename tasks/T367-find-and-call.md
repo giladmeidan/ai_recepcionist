@@ -6,12 +6,12 @@ track: full
 tags: security, ui
 depends: T362
 touches: `apps/api` (channels, tools, audit), `packages/api-contracts`, `apps/web`, `tests`
-status: planned
+status: building
 lane: project thread
 branch: task/T367-find-and-call
 pr:
 done:
-waits: a building place (two tasks build at a time)
+waits:
 spend:
 ---
 # T367: find a customer and call them
