@@ -6,12 +6,12 @@ track: full
 tags: schema, ai
 depends:
 touches: `apps/workers`, `apps/api/src/aibos_api/core/jobs`, job definitions of `channels` and `simulation`, a migration in the `procrastinate` schema, `scripts/start.sh`, runbook, an ADR
-status: verifying
+status: done
 lane: project thread
 branch: task/T379-background-worker
 pr: 243
-done:
-waits: another thread reads the guarded files; the Mac applies the migrations and merges
+done: 2027-01-01
+waits:
 spend: 2027-01-01 0.00
 ---
 # T379: Customers' WhatsApp replies never wait behind a file reading
