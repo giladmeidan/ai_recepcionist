@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class SourceStatus(StrEnum):
+    # The upload was started and not yet said to be finished (T378).
+    UPLOADING = "uploading"
     QUEUED = "queued"
     READING = "reading"
     DONE = "done"
@@ -19,7 +21,8 @@ class SourceStatus(StrEnum):
 
 class SourceView(BaseModel):
     """One uploaded document, with what reading it found. `failure_code` is set when
-    `status` is `failed`. The counts are 0 until it is `done`."""
+    `status` is `failed`. The counts are 0 until it is `done`. An upload nobody said
+    was finished for 15 minutes is `failed`, `upload_unfinished` (computed)."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -57,6 +60,30 @@ class UploadedSource(BaseModel):
 
     source: SourceView
     duplicate: bool
+
+
+class UploadRequest(BaseModel):
+    """The file the browser is about to send: its name (which decides only the signed
+    type) and its size. What they may be is the route's rule, with the refusal codes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(max_length=1000)
+    size: int = Field(ge=0)
+
+
+class UploadAddress(BaseModel):
+    """`PUT` the file's bytes to `url` with exactly `headers`, before `expires_at`. The
+    browser sets the length itself. `url` is a secret while it lives."""
+
+    url: str = Field(repr=False)
+    headers: dict[str, str]
+    expires_at: datetime
+
+
+class StartedUpload(BaseModel):
+    source: SourceView
+    upload: UploadAddress
 
 
 class SourceList(BaseModel):

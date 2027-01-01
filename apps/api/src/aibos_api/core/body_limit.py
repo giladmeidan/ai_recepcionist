@@ -10,10 +10,10 @@ so a 30 MB body never reaches a handler (T102 S4: one froze the API for 7 s).
   crosses the cap is answered 413 at once, nothing more is pulled (the cap plus the
   chunk that crossed it at most), and the application is told the client went away.
 
-Exactly two routes cap their own body while they read it and are exempt (`EXEMPT`): the
-document upload (10 MB, `sources.limits`) and the WhatsApp webhook (3 MB, whose
-signature is checked over the whole body). A test walks the route table, so a new route
-with a body is capped unless it is added here on purpose.
+Exactly one route caps its own body while it reads it and is exempt (`EXEMPT`): the
+WhatsApp webhook (3 MB, whose signature is checked over the whole body). A test walks
+the route table, so a new route with a body is capped unless it is added here on
+purpose.
 """
 
 import re
@@ -25,12 +25,9 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from aibos_api.core.correlation import request_id_of
 from aibos_api.core.errors import ErrorBody, ErrorCode, ErrorEnvelope
 
-# (method, path as the router writes it). Each reads its body in chunks and refuses a
+# (method, path as the router writes it). It reads its body in chunks and refuses a
 # longer one itself.
-EXEMPT: tuple[tuple[str, str], ...] = (
-    ("POST", "/v1/businesses/{business_id}/sources/files"),
-    ("POST", "/v1/webhooks/whatsapp"),
-)
+EXEMPT: tuple[tuple[str, str], ...] = (("POST", "/v1/webhooks/whatsapp"),)
 
 _MESSAGE = "The request body is too large."
 

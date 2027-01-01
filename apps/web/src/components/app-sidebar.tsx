@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { Badge, BrandLogo, Button, cn } from "@aibos/ui";
 import type { BusinessView } from "../api/businesses";
@@ -83,7 +84,7 @@ const keep = (last: Shown, next: Shown): Shown => ({
 
 // What the sidebar shows of the business's state. The layout's answer first, and again at each of its draws (each brings a
 // new `draw` object); then, as a move between pages does not draw the layout (T371), the menu's route once after each
-// move; and how many customers wait for a person every 30 seconds while the tab is seen (T360, T380). What is not known
+// move, also one between the tabs of a page (`?view=`, T378); and how many customers wait for a person every 30 seconds while the tab is seen (T360, T380). What is not known
 // (null) keeps the last one. The tab's title carries the customers too, for as long as the sidebar is drawn.
 function useShown(
   draw: object,
@@ -94,15 +95,17 @@ function useShown(
   if (held.draw !== draw) setHeld({ draw, ...keep(held, drawn) });
 
   const pathname = usePathname();
-  const asked = useRef(pathname);
+  // A tab of "מוח עסקי" is the same path with another `?view=`.
+  const at = `${pathname}?${useSearchParams()?.get("view") ?? ""}`;
+  const asked = useRef(at);
   useEffect(() => {
-    if (asked.current === pathname) return;
-    asked.current = pathname;
+    if (asked.current === at) return;
+    asked.current = at;
     // A newer draw of the layout, or another move, ends this call: its answer would be the older one.
     return askMenu(menuUrl, ({ suggestions, chats, diary }) =>
       setHeld((last) => ({ ...last, ...keep(last, { waiting: suggestions, chats, diary }) })),
     );
-  }, [pathname, menuUrl, draw]);
+  }, [at, menuUrl, draw]);
 
   useEffect(() => {
     if (!decides) return;

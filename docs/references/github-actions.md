@@ -1,6 +1,6 @@
 # GitHub Actions (CI for this repo)
 
-Last verified: 2026-12-28 (task T339: environments, the one secret, re-runs and the runs and jobs answers); 2026-12-14 (task T241: the Docker image cache, `actions/cache` v6.1.0; 2026-12-02, task T096: the `gate` matrix and the `verify` job; 2026-11-29, task T023: the setup-uv and uv `required-version` paragraph; task
+Last verified: 2027-01-01 (task T378: the S3 servers' images in the Docker image cache; the writer has not run on `main` with them); 2026-12-28 (task T339: environments, the one secret, re-runs and the runs and jobs answers); 2026-12-14 (task T241: the Docker image cache, `actions/cache` v6.1.0; 2026-12-02, task T096: the `gate` matrix and the `verify` job; 2026-11-29, task T023: the setup-uv and uv `required-version` paragraph; task
 T005: sources read through `gh api` on the `github/docs` source, the action repositories and this
 repo's own runs)
 
@@ -153,10 +153,12 @@ commit (README, `restore/`, `save/`, `dist/restore-only/index.js`) and from `git
 
 How it is used:
 - `.github/workflows/ci-images.yml` (push to `main` touching `package.json`, `pnpm-lock.yaml`,
-  `supabase/config.jsonc`, `scripts/ci-images.sh` or itself; `workflow_dispatch`; Mondays 03:17 UTC). It computes the
+  `supabase/config.jsonc`, `scripts/ci-images.sh`, `scripts/storage-images.txt`, `scripts/storage.sh` or itself;
+  `workflow_dispatch`; Mondays 03:17 UTC). It computes the
   key, ends if the entry exists (`lookup-only`), else runs `make up`, `sh scripts/ci-images.sh save` (`docker save`
-  of the images of the project's running containers, listed by Docker, not by hand) and `actions/cache/save`.
-- Key `supabase-images-v1-<OS>-<arch>-cli<version>-<16 hex of sha256(supabase/config.jsonc)>`: the CLI version
+  of the images of the project's running containers, listed by Docker, not by hand, and of the two S3 servers of
+  `scripts/storage-images.txt` under local tags, T378: `object-storage.md`) and `actions/cache/save`.
+- Key `supabase-images-v1-<OS>-<arch>-cli<version>-<16 hex of sha256 of supabase/config.jsonc and scripts/storage-images.txt>`: the CLI version
   pins every image tag and the config decides which services start. The legs restore with the prefix up to the CLI
   version as `restore-keys`, so a pull request that edits the config loads the newest entry of the same CLI and
   `make up` pulls only what differs. A change to what `save` puts in the archive must bump `v1`: the writer stops at an

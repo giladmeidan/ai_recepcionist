@@ -73,10 +73,10 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 - Never call `auth.uid()` inside a `SECURITY DEFINER` function: a planted `pg_temp` type ran as `postgres` (ADR-019).
 - A statement in a user transaction has 3 s, the whole transaction about 4.5 s. A deadline during COMMIT leaves the
   outcome unknown until T069.
-- A migration that adds Storage policies or a bucket (T206) is applied to the throwaway database against a stand-in
-  `storage` schema (`stub_storage_sql` in `tests/support/throwaway_db.py`); the real Storage is proved only over HTTP
-  (`tests/tenant-isolation/test_storage_policies.py`), with a throwaway bucket and policies built from the migration's
-  own text. Never leave either on the shared stack before the window; clean a bucket through the Storage API, not SQL.
+- A migration that touches `storage` (T206, T378) is applied to the throwaway database against a stand-in
+  schema (`stub_storage_sql` in `tests/support/throwaway_db.py`), which is not the real Supabase Storage.
+  Never leave a test bucket or policy on the shared stack; clean a bucket through the Storage API, not SQL. Documents
+  no longer use it (ADR-049).
 - A role with no USAGE on schema `auth` cannot run a column default `auth.uid()`; the job role writes through
   defaults spelled with `pg_catalog` names (ADR-026). A test that pins a table's shape accepts the older one where
   `t206_applied(database)` is false (`real`, until the window); under `CI` or `REQUIRE_T206=1` that is a failure, and
@@ -129,12 +129,12 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
   that starts the API for a person passes `--timeout-graceful-shutdown 2` (`scripts/start.sh`, the README), so the receptionist's
   running turns are ended `interrupted` inside the script's 10 s kill (`test_receptionist_wiring.py` pins the sum).
 - Request limits (T051): a request body over `REQUEST_BODY_MAX_BYTES` (256 KB) is 413 `request_too_large` from a middleware, with
-  no token, no database and no handler; the document upload (10 MB) and the WhatsApp webhook (3 MB) are exempt by method and
+  no token, no database and no handler; only the WhatsApp webhook (3 MB) is exempt, by method and
   full path template, so a test or script that posts more than 256 KB to any other route gets 413. The rate limits (Brain
   writes, publish) count per account in the memory of one process: two API processes allow twice the limit and a restart
   forgets, and a test that runs many writes for one account must inject the clock or raise the limit (`BRAIN_WRITE_RATE_LIMIT`).
   A business created by SQL counts toward `MAX_BUSINESSES_PER_ACCOUNT` by its `created_by`, whether or not it has a member row.
-  A 1 MB TXT cannot be uploaded: text over 60,000 characters is 422 `file_too_long`, so a test of a large upload pads a DOCX.
+  A 1 MB TXT is never read: text over 60,000 characters fails the source `file_too_long`, so a test of a large upload pads a DOCX.
 - The root `.env` holds the owner's real `ANTHROPIC_API_KEY`. Agents never read, print or copy it.
 
 - A worker running older code (for example `make start` left running in another checkout) takes queued jobs of kinds it

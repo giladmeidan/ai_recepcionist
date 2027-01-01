@@ -1,5 +1,6 @@
 # CI images (task T241): writes the one Actions cache entry that holds the Docker images `make up`
-# starts, so the stack legs of ci.yml load them instead of pulling them from the registry.
+# starts, and the S3 servers' images of scripts/storage-images.txt (T378), so the stack legs of
+# ci.yml load them instead of pulling them from the registry.
 # Why here and not in ci.yml: a cache saved by a pull_request run is scoped to its merge ref and no
 # other pull request can restore it; an entry saved on main (push, workflow_dispatch, schedule) is
 # restored by every pull request to main. ci.yml only reads (`cache-mode: read`).
@@ -10,12 +11,14 @@ name: CI images
 on:
   push:
     branches: [main]
-    # What decides the key (the CLI version, the config) or how the entry is made.
+    # What decides the key (the CLI version, the config, the image list) or how the entry is made.
     paths:
       - package.json
       - pnpm-lock.yaml
       - supabase/config.jsonc
       - scripts/ci-images.sh
+      - scripts/storage-images.txt
+      - scripts/storage.sh
       - .github/workflows/ci-images.yml
   workflow_dispatch:
   schedule:
@@ -85,6 +88,7 @@ jobs:
         if: steps.lookup.outputs.cache-hit != 'true'
         run: make up
 
+      # Also pulls the tests' second S3 server, which `make up` does not run.
       - name: Save the images of the running stack
         if: steps.lookup.outputs.cache-hit != 'true'
         env:

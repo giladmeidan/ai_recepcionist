@@ -2,16 +2,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { redirectTarget } from "../auth/test-support";
 import { ID } from "../test-support/businesses";
 
-const session = vi.hoisted(() => ({ requireUser: vi.fn() }));
+const session = vi.hoisted(() => ({ requireUser: vi.fn(), currentSession: vi.fn() }));
 vi.mock("../auth/session", async (original) => ({
   ...(await original<typeof import("../auth/session")>()),
   requireUser: session.requireUser,
+  currentSession: session.currentSession,
 }));
 const api = vi.hoisted(() => ({ addWebsite: vi.fn(), readSources: vi.fn() }));
 vi.mock("../api/sources", () => api);
 
 import { AuthUnavailableError } from "../auth/session";
-import { addWebsiteAction } from "./actions";
+import { addWebsiteAction, readSourcesAction } from "./actions";
 
 const SOURCE = { id: "55555555-5555-4555-8555-555555555555", name: "dana.co.il" };
 const ask = (address: string | null, fields: Record<string, string> = {}) => {
@@ -76,5 +77,53 @@ describe("addWebsiteAction", () => {
   it("goes to sign-in when the API refuses the token", async () => {
     api.addWebsite.mockResolvedValue({ status: "unauthenticated" });
     expect(await redirectTarget(() => ask("dana.co.il"))).toContain("/sign-in");
+  });
+});
+
+// The list's poll (T206). `stay`: this tab holds an upload that a move to sign-in would lose (T378).
+describe("readSourcesAction", () => {
+  const read = (fields: Record<string, string> = {}) => {
+    const data = new FormData();
+    for (const [name, value] of Object.entries({ locale: "he", business: ID, ...fields })) {
+      data.set(name, value);
+    }
+    return readSourcesAction(data);
+  };
+  const list = { status: "ok", sources: [SOURCE] };
+
+  beforeEach(() => {
+    session.currentSession.mockResolvedValue({ claims: { sub: "u" }, accessToken: "tok" });
+  });
+
+  it.each<[Record<string, string>]>([[{}], [{ stay: "1" }]])(
+    "reads with the session's token (%o)",
+    async (fields) => {
+      api.readSources.mockResolvedValue(list);
+      expect(await read(fields)).toEqual(list);
+      expect(api.readSources).toHaveBeenCalledWith("tok", ID);
+    },
+  );
+
+  it("goes to sign-in when the API refuses the token", async () => {
+    api.readSources.mockResolvedValue({ status: "unauthenticated" });
+    expect(await redirectTarget(() => read())).toContain("/sign-in");
+  });
+
+  it("answers 'signed out' to a screen that stays, with no session or a token the API refuses", async () => {
+    session.currentSession.mockResolvedValue(null);
+    expect(await read({ stay: "1" })).toEqual({ status: "signed_out" });
+    expect(api.readSources).not.toHaveBeenCalled();
+    // The call that would redirect by itself is not made.
+    expect(session.requireUser).not.toHaveBeenCalled();
+    session.currentSession.mockResolvedValue({ claims: { sub: "u" }, accessToken: "tok" });
+    api.readSources.mockResolvedValue({ status: "unauthenticated" });
+    expect(await read({ stay: "1" })).toEqual({ status: "signed_out" });
+  });
+
+  it("stays too while sign-in is unavailable, and asks nothing for a form with no business", async () => {
+    expect(await read({ stay: "1", business: "nope" })).toEqual({ status: "error" });
+    session.currentSession.mockRejectedValue(new AuthUnavailableError());
+    expect(await read({ stay: "1" })).toEqual({ status: "unavailable" });
+    expect(api.readSources).not.toHaveBeenCalled();
   });
 });

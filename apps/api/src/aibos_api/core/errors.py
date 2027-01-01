@@ -75,9 +75,7 @@ class ErrorCode(StrEnum):
     FILE_ENCRYPTED = "file_encrypted"
     FILE_TYPE_UNSUPPORTED = "file_type_unsupported"
     FILE_UNREADABLE = "file_unreadable"
-    # T206 review S1: one upload at a time per business, and a daily cap (429, nothing
-    # was read or stored).
-    UPLOAD_IN_PROGRESS = "upload_in_progress"
+    # T206 review S1: a daily cap on new sources (429, nothing was stored).
     UPLOAD_LIMIT = "upload_limit"
     # T207: the address of a website is refused (400, nothing stored; the reason is
     # never in the answer, the web app says it), and one website is being read already

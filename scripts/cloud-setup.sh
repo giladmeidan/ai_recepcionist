@@ -12,7 +12,7 @@
 # that hangs stops the session too. So the parts run side by side, and what may wait for something runs in `limited`.
 #
 # Every version comes from the file that pins it: uv from pyproject.toml, pnpm from package.json, Node from .nvmrc,
-# gitleaks and its SHA-256 from .github/workflows/ci.yml.
+# gitleaks and its SHA-256 from .github/workflows/ci.yml, the S3 servers' images from scripts/storage-images.txt.
 
 # The stack's images: the name the Supabase CLI runs, then the same image on Docker Hub, by digest. public.ecr.aws
 # refuses pulls from cloud machines. test_cloud_setup.py fails when a new CLI wants other images than these.
@@ -23,6 +23,7 @@ public.ecr.aws/supabase/gotrue:v2.198.0 supabase/gotrue@sha256:5e9ee59d7406d2141
 public.ecr.aws/supabase/kong:2.8.1 kong@sha256:e21b0b793879ab96720ed4188f9441260273f4bf775bcbff8d435e019ffb759a
 public.ecr.aws/supabase/mailpit:v1.31.3 axllent/mailpit@sha256:13de4ffbd28f3089be6dff32afbc8210edb5a593d738fa877ae7272cc73aeb67
 '
+STORAGE_IMAGES=scripts/storage-images.txt # the S3 servers of `make up` and of the tests (T378)
 STACK_PORTS=54320-54329 # as in ci.yml, "Reserve the stack's ports"
 BUDGET=240
 START=$(date +%s)
@@ -162,6 +163,18 @@ pull_images() {
   done <<LIST
 $IMAGES
 LIST
+  # By digest, each from the first of its sources that answers.
+  while read -r name sources; do
+    case $name in '' | '#'*) continue ;; esac
+    (
+      for source in $sources; do
+        limited 10 docker image inspect "$source" >/dev/null 2>&1 && exit 0
+      done
+      for source in $sources; do
+        limited 100 docker pull -q "$source" >"$TMP/storage-$name" 2>&1 && exit 0
+      done
+    ) &
+  done <"$STORAGE_IMAGES"
   wait
   n=0
   while read -r name source; do
@@ -175,6 +188,18 @@ LIST
   done <<LIST
 $IMAGES
 LIST
+  while read -r name sources; do
+    case $name in '' | '#'*) continue ;; esac
+    found=
+    for source in $sources; do
+      limited 10 docker image inspect "$source" >/dev/null 2>&1 && found=$source && break
+    done
+    if [ -n "$found" ]; then
+      ok image "$found"
+    else
+      bad image "$name (S3 server): $(last_line "$TMP/storage-$name")"
+    fi
+  done <"$STORAGE_IMAGES"
 }
 
 javascript() {
@@ -194,7 +219,7 @@ wait
 cat "$TMP"/?.out
 
 # Ready means that everything said `ok`, not that nothing said FAIL: node, pnpm, uv, gitleaks, ports, Docker, the images.
-wanted=$((6 + $(echo "$IMAGES" | grep -c sha256)))
+wanted=$((6 + $(echo "$IMAGES" | grep -c sha256) + $(grep -c '^[a-z]' "$STORAGE_IMAGES")))
 good=$(cat "$TMP"/?.out | grep -c '^  ok ')
 if [ "$good" -eq "$wanted" ]; then echo "CLOUD SETUP: ready"; else echo "CLOUD SETUP: $((wanted - good)) problem(s), see the FAIL lines"; fi
 exit 0
