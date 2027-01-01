@@ -281,3 +281,12 @@ def test_undo_clears_the_day_from_either_and_a_second_undo_changes_nothing() -> 
     assert pressed(history, other, given=False) == (None, (marked.id,))
     plain = weekly(-28, -21, -14, -7, 0)
     assert pressed(plain, plain[4], given=False) == (None, ())
+
+
+def test_undo_writes_only_the_marks_of_that_phone_and_day() -> None:
+    older = at(-40, given=True)  # the same phone's gift before
+    theirs = at(0, phone=NOA, given=True)  # another phone, the same day
+    gone = at(0, "08:00", status=NO_SHOW, given=True)
+    marked = at(0, "09:00", given=True)
+    history = [older, *weekly(-28, -21, -14, -7), theirs, gone, marked]
+    assert pressed(history, marked, given=False) == (None, (marked.id,))
