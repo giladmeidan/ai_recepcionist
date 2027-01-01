@@ -246,17 +246,24 @@ export function changesOf(turn: InterviewTurn): ChangeEcho[] {
 
 // The screen's own line under a turn that no reply follows (T370): by what the rows say, never the model's words.
 // `recorded`: customers see it only after the next publish; `published`: it was there before the live version was made;
-// `waiting`: only suggestions; `nothing`. Null: a turn that asked or failed, and one whose every change was undone.
-export type ClosingLine = "recorded" | "published" | "waiting" | "nothing";
+// `ownerPublishes`: the same for who may not publish; `waiting`: only suggestions, and `waitingLater` when what was
+// written says it starts later; `nothing`. Null: a turn that asked or failed, and one whose every change was undone.
+export type ClosingLine =
+  "recorded" | "ownerPublishes" | "published" | "waiting" | "waitingLater" | "nothing";
 
-export function closingLine(turn: InterviewTurn, live: LiveVersion | null): ClosingLine | null {
+export function closingLine(
+  turn: InterviewTurn,
+  live: LiveVersion | null,
+  publishes: boolean,
+): ClosingLine | null {
   if (turn.state !== "replied" || turn.fallback !== CHAPTER_DONE) return null;
   const written = [...changesOf(turn), ...turn.nones];
   if (written.some((one) => !one.undone)) {
     const before = live !== null && turn.at && Date.parse(turn.at) <= Date.parse(live.created_at);
-    return before ? "published" : "recorded";
+    if (before) return "published";
+    return publishes ? "recorded" : "ownerPublishes";
   }
-  if (turn.suggestions > 0) return "waiting";
+  if (turn.suggestions > 0) return turn.suggestions_later ? "waitingLater" : "waiting";
   return written.length > 0 ? null : "nothing";
 }
 

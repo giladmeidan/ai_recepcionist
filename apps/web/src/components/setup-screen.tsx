@@ -235,7 +235,7 @@ export function SetupScreen(props: SetupScreenProps) {
     }
     const recorded = changesOf(turn).length + turn.nones.length;
     const question = questionOf(turn);
-    const closing = alwaysOpen(session.chapter, live) ? closingLine(turn, live) : null;
+    const closing = alwaysOpen(session.chapter, live) ? closingLine(turn, live, publishes) : null;
     return [
       recorded > 0 && !staged ? t("announce.recorded", { count: recorded }) : "",
       turn.left_out.length > 0 ? after("leftOut", { count: turn.left_out.length }) : "",
@@ -400,6 +400,9 @@ export function SetupScreen(props: SetupScreenProps) {
     const token = Symbol("send");
     inFlight.current = token;
     setSkipped(false);
+    // Once live the box is open beside a card (T370): who writes there left the card, and sees the question as usual.
+    if (waiting) setDismissed((before) => [...before, `wait:${chapter}`]);
+    if (optionalCard) setDismissed((before) => [...before, `optional:${chapter}`]);
     const key = keyFor(state, text, newKey);
     if (focus) composer.current?.focus();
     // The newest turn this page shows (T235): a bare "yes" is read against that reply, so a tab that is behind
@@ -712,7 +715,7 @@ export function SetupScreen(props: SetupScreenProps) {
     }
     const { turn } = item;
     const question = questionOf(turn);
-    const closing = alwaysOpen(item.chapter, live) ? closingLine(turn, live) : null;
+    const closing = alwaysOpen(item.chapter, live) ? closingLine(turn, live, publishes) : null;
     const last = current && turn === shown.at(-1) && state.pending === null;
     return (
       <li key={turn.turn} className="flex flex-col gap-2">
@@ -722,6 +725,7 @@ export function SetupScreen(props: SetupScreenProps) {
           undo={undoSlot}
           suggestionsHref={suggestionsHref}
           businessId={businessId}
+          closing={closing}
         />
         {closing !== null && (
           <AgentBubble>
@@ -861,7 +865,9 @@ export function SetupScreen(props: SetupScreenProps) {
       {!alertBySources && problemRegion}
       {lineAboveNote && (
         <p className="text-sm" data-testid="chapter-line">
-          {chatFirst ? after("introLive") : introOf(chapter)}
+          {chatFirst
+            ? after(!writes ? "introReader" : publishes ? "introLive" : "introLiveManager")
+            : introOf(chapter)}
         </p>
       )}
       {!chatFirst && chapterNote}

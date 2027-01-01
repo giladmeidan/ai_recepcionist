@@ -79,6 +79,12 @@ test("after the first publish the owner tells the setup what changed", async ({ 
   // ---- from next month: nothing is written, it waits --------------------------------------------------------------
   await tell("מהחודש הבא בשישי 9-12", 1);
   await expect(lines.last().getByRole("link")).toHaveAttribute("href", /view=suggestions/);
+  await expect(lines.last()).toContainText(he("Setup.after.line.waitingLater").split("<")[0]!);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await noSidewaysScroll(page);
+  await lines.last().scrollIntoViewIfNeeded();
+  await shot(page, "after-later-he-375-view", false);
+  await page.setViewportSize({ width: 1440, height: 900 });
   expect(await friday(page, id)).toEqual(before);
 
   // ---- not sure: listed by name with its section; then nothing at all ----------------------------------------------

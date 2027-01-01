@@ -207,6 +207,74 @@ async def test_a_lasting_change_that_starts_later_only_waits(rig: Rig) -> None:
     assert left(turn) == [("hours", "saturday", ["closes_at"], "later")]
 
 
+async def test_a_start_the_model_read_as_a_one_off_day_writes_no_date(rig: Rig) -> None:
+    await rig.chapter("ready")
+    text = "החל מ-1.2 פתוחים 10-18"
+    day = {
+        "on_date": "02-01",
+        "is_closed": False,
+        "opens_at": "10",
+        "closes_at": "18",
+        "break_starts_at": None,
+        "break_ends_at": None,
+        "quote": text,
+        "hedged": False,
+    }
+    turn = await rig.turn(text, extracted(dates=[day]))
+    assert hours(rig, "on_date is not null") == [] and not turn.changes
+    assert [(x.name, x.reason) for x in turn.left_out] == [("2027-02-01", "later")]
+
+
+async def test_a_later_closing_hour_keeps_only_a_break_that_still_fits(
+    rig: Rig,
+) -> None:
+    rig.salon.target.sql(
+        "insert into public.business_hours (business_id, weekday, opens_at, closes_at, "
+        f"break_starts_at, break_ends_at) values ('{rig.salon.id}', 0, '09:00', "
+        f"'19:00', '13:00', '14:00'), ('{rig.salon.id}', 1, '09:00', '19:00', "
+        "'17:30', '18:30')"
+    )
+    await rig.chapter("ready")
+    days = ("sunday", "monday")
+    turn = await rig.turn(
+        LATER,
+        extracted([fact("hours", LATER, weekday=d, closes_at="18") for d in days]),
+    )
+    assert turn.suggestions == 2 and turn.suggestions_later
+    assert [
+        (w["suggested"]["closes_at"], w["suggested"]["break_starts_at"])
+        for w in waiting(rig)
+    ] == [("18:00", "13:00"), ("18:00", None)]
+
+
+@pytest.mark.parametrize(
+    ("chapter", "published", "closes"),
+    [
+        ("ready", False, "18:00"),
+        ("review", False, "18:00"),
+        ("hours", True, "18:00"),
+        ("hours", False, "17:00"),  # a chapter that asks, before the first publish
+    ],
+)
+async def test_a_closing_hour_alone_changes_the_day_the_brain_has(
+    rig: Rig, chapter: str, published: bool, closes: str
+) -> None:
+    fill(rig.salon.target, rig.salon.id)
+    if published:
+        await rig.chapter("ready")
+        await publish_over_http(rig.salon.call, simulated=rig.salon.simulate, ok=200)
+    await rig.chapter(chapter)
+    text = "בחמישי אנחנו סוגרים עכשיו ב-18:00"
+    said = fact("hours", text, weekday="thursday", closes_at="18:00")
+    turn = await rig.turn(text, extracted([said]), asked())
+    (day,) = hours(rig, "weekday = 4")
+    assert (day["opens"], day["closes"]) == ("09:00", closes)
+    assert len(turn.changes) == (closes == "18:00")
+    assert left(turn) == (
+        [] if closes == "18:00" else [("hours", "thursday", ["closes_at"], "unclear")]
+    )
+
+
 async def test_a_price_from_is_not_a_start(rig: Rig) -> None:
     await rig.chapter("ready")
     text = "פן החל מ-90"

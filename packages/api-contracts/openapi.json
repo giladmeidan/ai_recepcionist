@@ -4601,7 +4601,7 @@
         "type": "object"
       },
       "InterviewTurn": {
-        "description": "One turn as stored. `reply` and `asked` when it replied; `failure_code` when it\nfailed. A reply with `fallback` (a code) has no text: the model's question was\nrefused or did not come, and the screen shows the catalog's own hint for `asked`\n(none: nothing is left to ask in this step). What it recorded is in `changes` and\n`nones` (read from their rows), and `suggestions` (waiting in \"מוח עסקי\") and\n`refused` are counts. `left_out`: which details were not recorded, and why (T370);\nempty with a `refused` above 0 for a turn from before it was kept. `at` is when\nthe turn ended (a running turn: when it began), so a screen can put what else\nhappened meanwhile, a document read, in order with it (T207); None for a turn made\nup in memory after a failure. `panel`: the answer panel the reply's question\ncarries, as code accepted it (T225); None when it asked for none, or it was\ndropped (the drop's code stays on the row, never on a screen).",
+        "description": "One turn as stored. `reply` and `asked` when it replied; `failure_code` when it\nfailed. A reply with `fallback` (a code) has no text: the model's question was\nrefused or did not come, and the screen shows the catalog's own hint for `asked`\n(none: nothing is left to ask in this step). What it recorded is in `changes` and\n`nones` (read from their rows), and `suggestions` (waiting in \"מוח עסקי\") and\n`refused` are counts. `suggestions_later`: something waits, and the message says a\nlater start (T370). `left_out`: which details were not recorded, and why (T370);\nempty with a `refused` above 0 for a turn from before it was kept. `at` is when\nthe turn ended (a running turn: when it began), so a screen can put what else\nhappened meanwhile, a document read, in order with it (T207); None for a turn made\nup in memory after a failure. `panel`: the answer panel the reply's question\ncarries, as code accepted it (T225); None when it asked for none, or it was\ndropped (the drop's code stays on the row, never on a screen).",
         "properties": {
           "asked": {
             "anyOf": [
@@ -4715,6 +4715,11 @@
             "default": 0,
             "title": "Suggestions",
             "type": "integer"
+          },
+          "suggestions_later": {
+            "default": false,
+            "title": "Suggestions Later",
+            "type": "boolean"
           },
           "turn": {
             "title": "Turn",

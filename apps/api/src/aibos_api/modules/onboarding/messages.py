@@ -50,6 +50,7 @@ from aibos_api.modules.onboarding.context import (
     clip,
     fit,
 )
+from aibos_api.modules.onboarding.later import says_later
 from aibos_api.modules.onboarding.left_out import LeftOut
 from aibos_api.modules.onboarding.prompts import PanelOut
 from aibos_api.modules.onboarding.question import (
@@ -122,7 +123,8 @@ class InterviewTurn(_View):
     refused or did not come, and the screen shows the catalog's own hint for `asked`
     (none: nothing is left to ask in this step). What it recorded is in `changes` and
     `nones` (read from their rows), and `suggestions` (waiting in "מוח עסקי") and
-    `refused` are counts. `left_out`: which details were not recorded, and why (T370);
+    `refused` are counts. `suggestions_later`: something waits, and the message says a
+    later start (T370). `left_out`: which details were not recorded, and why (T370);
     empty with a `refused` above 0 for a turn from before it was kept. `at` is when
     the turn ended (a running turn: when it began), so a screen can put what else
     happened meanwhile, a document read, in order with it (T207); None for a turn made
@@ -140,6 +142,7 @@ class InterviewTurn(_View):
     changes: list[RecordedChange] = []
     nones: list[RecordedNone] = []
     suggestions: int = 0
+    suggestions_later: bool = False
     refused: int = 0
     left_out: list[LeftOut] = []
     at: datetime.datetime | None = None
@@ -351,6 +354,12 @@ def _turn(
             else None
         ),
         suggestions=len(ending.suggestion_ids) if ending is not None else 0,
+        suggestions_later=(
+            ending is not None
+            and bool(ending.suggestion_ids)
+            and message is not None
+            and says_later(message.body or "")
+        ),
         refused=ending.refused if ending is not None else 0,
         left_out=[
             LeftOut.model_validate(one)

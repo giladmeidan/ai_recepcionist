@@ -54,7 +54,8 @@ well under a cent per answer (two calls, or one on the v2 path when nothing need
 - **After the first publish (T370):** the message box is in every chapter but מקורות, and in פרסום the chat comes first. Write
   "מעכשיו בשישי 9-12": it is recorded in "מוח עסקי" with its "ביטול", and customers see it only after the next "פרסום". A lasting
   change that starts later ("מהחודש הבא בשישי 9-12") is not recorded as true now: it waits in "ממתין לאישור" with your words, and
-  you approve it when its time comes. A detail the agent did not record (you were not sure, or it could not be read) is listed
+  you approve it when its time comes (the line says so). A closing or opening hour alone ("בחמישי סוגרים עכשיו ב-18:00") changes
+  the day "מוח עסקי" already has. A detail the agent did not record (you were not sure, or it could not be read) is listed
   under your message by name, with the reason and a link to where to fill it in; a message from before T370 shows only how many.
 - **Publishing (T307):** the button no longer publishes from here. The ready step and "מוח עסקי" link to "פרסום", which lists the
   four conditions with what is missing and where to put it right (city and phone, each weekday open or closed, services with

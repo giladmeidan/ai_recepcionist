@@ -10,6 +10,7 @@ import {
   isSettings,
   missingInOrder,
   type ChangeEcho,
+  type ClosingLine,
   type OnboardingStatus,
   type RecordedNone,
 } from "../setup/view";
@@ -308,11 +309,14 @@ export function Echo({
   undo,
   suggestionsHref,
   businessId,
+  closing,
 }: {
   turn: InterviewTurn;
   undo: UndoSlot;
   suggestionsHref: string;
   businessId: string;
+  // The line under this turn: "approve it when the time comes" is said once, here or there.
+  closing: ClosingLine | null;
 }) {
   const t = useTranslations("Setup.echo");
   const chapters = useTranslations("Setup.chapters");
@@ -356,6 +360,7 @@ export function Echo({
           >
             {t("suggestionsLink")}
           </a>
+          {turn.suggestions_later && closing !== "waitingLater" && <> {t("suggestionsLater")}</>}
         </p>
       )}
       {turn.left_out.length > 0 ? (

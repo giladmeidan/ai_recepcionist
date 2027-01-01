@@ -34,7 +34,7 @@ from typing import Any
 
 from aibos_api.core.quotes import normal
 from aibos_api.modules.brain.models import EntryKind
-from aibos_api.modules.onboarding.later import starts_later
+from aibos_api.modules.onboarding.later import is_own_date, starts_later
 from aibos_api.modules.onboarding.left_out import LeftOut, Reason, left_out
 from aibos_api.modules.onboarding.prompts import (
     CLARIFY_DATE,
@@ -314,10 +314,20 @@ def of_extra(extra: ExtraOut | SaidExtra, reason: Reason) -> LeftOut:
 def without_later_days(
     extraction: ExtractionV10, owner_text: str, today: datetime.date
 ) -> tuple[ExtractionV10, list[LeftOut]]:
-    """T370: "מ-1.2 סוגרים ב-18:00" is no one-off day, whatever the model read. The day
-    is taken out, and listed unless the message's weekday hours say the same (those wait
-    as a suggestion, `said.plan_by_start`)."""
-    later = [d for d in extraction.dates if starts_later(d.quote, owner_text, today)]
+    """T370: "מ-1.2 סוגרים ב-18:00" is no one-off day, whatever the model read; a day
+    with a date of its own beside a start still is one. The first is taken out, and
+    listed unless the message's weekday hours say the same (those wait as a
+    suggestion, `said.plan_by_start`)."""
+    quotes = [f.quote for f in extraction.facts] + [n.quote for n in extraction.nones]
+    quotes += [d.quote for d in extraction.dates]
+    later = [
+        d
+        for d in extraction.dates
+        if not (
+            (on := _month_and_day(d.on_date)) and is_own_date(*on, owner_text, today)
+        )
+        and starts_later(d.quote, owner_text, today, quotes)
+    ]
     if not later:
         return extraction, []
     week = [f for f in extraction.facts if f.kind == "hours"]

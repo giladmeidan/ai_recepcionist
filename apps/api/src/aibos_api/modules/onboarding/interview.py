@@ -83,7 +83,7 @@ from pydantic_core import from_json
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError
-from aibos_api.modules.audit.service import AuditValue
+from aibos_api.modules.audit.service import AuditAction, AuditValue, has_event
 from aibos_api.modules.brain.catalog import salon_catalog
 from aibos_api.modules.brain.coverage import Status
 from aibos_api.modules.brain.models import Brain, EntryKind, ServiceEntry
@@ -113,6 +113,7 @@ from aibos_api.modules.llm import (
     spent_since,
 )
 from aibos_api.modules.onboarding import messages, one_off
+from aibos_api.modules.onboarding.chapters import Chapter
 from aibos_api.modules.onboarding.events import InterviewRecorded
 from aibos_api.modules.onboarding.inferred import (
     Blocked,
@@ -433,12 +434,15 @@ async def _write(scope: SessionScope, turn: BegunTurn, said: Plan, done: _Done) 
         rows = await messages.read_rows(session, turn.business_id)
         if not messages.is_open(rows, turn.turn):
             raise TurnClosed
+        partial_days = said.partial_days or (
+            bool(said.changes) and await _takes_part_days(session, turn.business_id)
+        )
         for change in said.changes:
             result = await owner.say_facts(
                 session,
                 turn.business_id,
                 [SaidFact(f.kind, f.fields, f.quote) for f in change],
-                partial_days=said.partial_days,
+                partial_days=partial_days,
             )
             if result.change_id is not None:
                 found.change_ids.append(result.change_id)
@@ -504,6 +508,17 @@ async def _write(scope: SessionScope, turn: BegunTurn, said: Plan, done: _Done) 
     done.blocked = found.blocked
     done.follow_ups = found.follow_ups
     done.left_out = found.left_out
+
+
+async def _takes_part_days(session: AsyncSession, business_id: uuid.UUID) -> bool:
+    """T370: "בחמישי סוגרים עכשיו ב-18:00" changes a day the Brain has. In the last two
+    chapters, and in every chapter once the business was published, nothing asks for the
+    missing half, so the write completes it. Before that a chapter that asks still
+    asks."""
+    setup = await get_session(session, business_id)
+    return setup.chapter in (Chapter.REVIEW, Chapter.READY) or await has_event(
+        session, business_id, AuditAction.SNAPSHOT_PUBLISHED
+    )
 
 
 async def _write_one_offs(

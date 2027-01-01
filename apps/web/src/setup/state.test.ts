@@ -19,6 +19,7 @@ const replied = (turn: number): InterviewTurn => ({
   changes: [],
   nones: [],
   suggestions: 0,
+  suggestions_later: false,
   refused: 0,
   left_out: [],
 });
@@ -58,6 +59,7 @@ describe("the setup chat's reducer", () => {
       changes: 2,
       nones: 1,
       suggestions: 0,
+      suggestions_later: false,
       refused: 0,
       left_out: [],
       confirmations: 0,
@@ -91,6 +93,7 @@ describe("the setup chat's reducer", () => {
       changes: 1,
       nones: 0,
       suggestions: 0,
+      suggestions_later: false,
       refused: 0,
       left_out: [],
       confirmations: 0,

@@ -4039,7 +4039,8 @@ export interface components {
          *     refused or did not come, and the screen shows the catalog's own hint for `asked`
          *     (none: nothing is left to ask in this step). What it recorded is in `changes` and
          *     `nones` (read from their rows), and `suggestions` (waiting in "מוח עסקי") and
-         *     `refused` are counts. `left_out`: which details were not recorded, and why (T370);
+         *     `refused` are counts. `suggestions_later`: something waits, and the message says a
+         *     later start (T370). `left_out`: which details were not recorded, and why (T370);
          *     empty with a `refused` above 0 for a turn from before it was kept. `at` is when
          *     the turn ended (a running turn: when it began), so a screen can put what else
          *     happened meanwhile, a document read, in order with it (T207); None for a turn made
@@ -4091,6 +4092,11 @@ export interface components {
              * @default 0
              */
             suggestions: number;
+            /**
+             * Suggestions Later
+             * @default false
+             */
+            suggestions_later: boolean;
             /** Turn */
             turn: number;
         };

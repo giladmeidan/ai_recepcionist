@@ -155,6 +155,35 @@ NEXT_MONTH = "מהחודש הבא סוגרים ב-18:00"
         ("140", "תספורת 120, ומהחודש הבא 140"),
         ("close at 18", "starting February 1 we close at 18"),
         ("close at 18", "From next month we close at 18"),
+        # the review's wordings
+        ("בשישי פתוחים 9-12.", "מהחודש הבא בשישי פתוחים 9-12."),
+        ("סוגרים ב-18:00", "החל מ־1.2 סוגרים ב-18:00"),
+        ("סוגרים ב-18:00", "מהחודש הקרוב סוגרים ב-18:00"),
+        ("סוגרים ב-18:00", "מיום ראשון הקרוב סוגרים ב-18:00"),
+        ("סוגרים ב-18:00", "מה-1 לחודש הבא סוגרים ב-18:00"),
+        ("סוגרים ב-18:00", "מה-1 לחודש סוגרים ב-18:00"),
+        ("סוגרים ב-18:00", "החל ב-1.2 סוגרים ב-18:00"),
+        ("סוגרים ב-18:00", "החל מהחודש הבא יש לנו שעות חדשות. סוגרים ב-18:00"),
+        ("סוגרים ב-18:00", "אנחנו סוגרים ב-18:00. זה מהחודש הבא"),
+        ("סוגרים ב-18:00", "החל מ-1.9 סוגרים ב-18:00"),
+        ("סוגרים ב-14:00", "בשישי סוגרים ב-14:00. מהחודש הבא גם בחמישי סוגרים ב-14:00"),
+        ("סוגרים ב-18:00", "סוגרים ב-18:00. מהחודש הבא"),
+        ("סוגרים ב-18:00", "החל מיום 1.2 סוגרים ב-18:00"),
+        ("סוגרים ב-18:00", "מ-1.2 ועד הודעה חדשה סוגרים ב-18:00"),
+        ("we close at 18:00", "from 1 february we close at 18:00"),
+        ("we close at 18:00", "From the 1st of February we close at 18:00"),
+        ("we close at 18:00", "starting on February 1 we close at 18:00"),
+        ("פן 100", "מה-1.2: פן 100"),
+        ("פן 100", "מחירון חדש מ-1.2:\nפן 100"),
+        ("פן 100", "from 1.2: פן 100"),
+        ("בחמישי סוגרים ב-18:00", "בחמישי סוגרים ב-18:00, זה יהיה ככה מהחודש הבא"),
+        ("בחמישי סוגרים ב-18:00", "בחמישי סוגרים ב-18:00. זה מתחיל מהחודש הבא"),
+        ("בחמישי סוגרים ב-18:00", "בחמישי סוגרים ב-18:00\nהחל מהחודש הבא"),
+        ("100", "עכשיו פן 90 ומהחודש הבא 100"),
+        ("פן 100", "אחרי החגים פן 100"),
+        ("שני 9-17", "ראשון 9-18\nמהחודש הבא:\nשני 9-17"),
+        ("סוגרים", "מהחודש הבא עד 18:00 סוגרים"),
+        ("סוגרים", "מ-1.2 - סוגרים"),
     ],
 )
 def test_it_starts_later(quote: str, message: str) -> None:
@@ -179,6 +208,20 @@ def test_it_starts_later(quote: str, message: str) -> None:
         ("open from 9 to 18", "open from 9 to 18"),
         ("לא נאמר", NEXT_MONTH),
         ("", NEXT_MONTH),
+        # the review's wordings
+        ("סגורים", "סגורים מ-1.2.2027 עד 10.2.2027"),
+        ("closed", "closed from february 1 to february 5"),
+        ("closed", "closed from february 10 to 12"),
+        ("סגורים", "סגורים ממחר עד יום חמישי"),
+        ("סגורים", "סגורים מ-1.2 ל-10.2"),
+        ("סגורים", "סגורים מהחודש הבא עד אפריל"),
+        ("תספורת 120", "התחלנו ממאי ועכשיו תספורת 120"),
+        ("פן 90", "עכשיו פן 90 ומהחודש הבא 100"),
+        ("ראשון 9-18", "ראשון 9-18\nמהחודש הבא:\nשני 9-17"),
+        ("open", "open from may to june"),
+        ("פן החל ב-90", "פן החל ב-90"),
+        ("פתוחים", "פתוחים מראשון עד חמישי"),
+        ("תספורת 120", "תספורת 120. מהחודש הבא נגבה 140"),
     ],
 )
 def test_it_is_true_now(quote: str, message: str) -> None:
@@ -188,6 +231,39 @@ def test_it_is_true_now(quote: str, message: str) -> None:
 def test_a_stored_quote_says_a_start_whatever_today_is() -> None:
     assert says_later(NEXT_MONTH) and says_later("מנובמבר סוגרים ב-18")
     assert not says_later("פן החל מ-90")
+
+
+def test_another_facts_sentence_keeps_its_start_to_itself() -> None:
+    text = "הטלפון 03. מהחודש הבא אין לנו אתר"
+    assert not starts_later("הטלפון 03", text, TODAY, ["הטלפון 03", "אין לנו אתר"])
+
+
+def test_a_message_full_of_dates_is_read() -> None:
+    assert starts_later("א 1", "מ-1.2 " * 330 + "א 1", TODAY)
+
+
+def test_a_one_off_day_with_its_own_date_stays_beside_a_start() -> None:
+    def day(on_date: str, quote: str) -> DateOut:
+        return DateOut(
+            on_date=on_date,
+            is_closed=True,
+            opens_at=None,
+            closes_at=None,
+            break_starts_at=None,
+            break_ends_at=None,
+            quote=quote,
+            hedged=False,
+        )
+
+    own = day("02-14", "ב-14.2 סגור")
+    lasting = day("02-01", "מ-1.2 סגור")
+    for text, item, kept in (
+        ("מהחודש הבא סוגרים ב-18:00, וב-14.2 סגור", own, True),
+        ("מ-1.2 סגור", lasting, False),
+    ):
+        given = ExtractionV10(facts=[], nones=[], dates=[item], extras=[])
+        found, left = one_off.without_later_days(given, text, TODAY)
+        assert (found.dates == [item], left == []) == (kept, kept)
 
 
 def test_a_later_price_waits_and_todays_price_is_recorded() -> None:

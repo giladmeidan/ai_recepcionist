@@ -1,3 +1,4 @@
+import { createTranslator } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
 import { catalogues, esc, html, ID } from "../test-support/businesses";
 import type { InterviewTurn } from "../setup/state";
@@ -98,6 +99,7 @@ const turn = (over: Partial<InterviewTurn> = {}): InterviewTurn => ({
     },
   ],
   suggestions: 2,
+  suggestions_later: false,
   refused: 1,
   left_out: [],
   ...over,
@@ -356,6 +358,7 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
       changes: [],
       nones: [],
       suggestions: 0,
+      suggestions_later: false,
       refused: 0,
       left_out: [],
     });
@@ -379,6 +382,7 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
       changes: [],
       nones: [],
       suggestions: 0,
+      suggestions_later: false,
       refused: 0,
       left_out: [],
       reply: "יש עוד פרט שמחכה לאישור שלכם:\nתספורת גברים: מחיר 70 ₪ (מחושב ממה שאמרתם). לאשר?",
@@ -692,6 +696,7 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
       changes: [],
       nones: [],
       suggestions: 0,
+      suggestions_later: false,
       refused: 0,
       left_out: [],
       at: "2026-12-12T10:00:00Z",
@@ -822,9 +827,14 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
       "<textarea",
     );
     // The optional card keeps the question and its "not now" off the screen; the box is under it.
+    const panel = {
+      kind: "choice" as const,
+      options: [{ id: "yes" }, { id: "no" }],
+      extra_options: [],
+    };
     const optional = draw(locale, {
       live: LIVE,
-      question: PHONE,
+      question: { ...PHONE, panel },
       turns: [],
       readiness: readiness({
         missing: [
@@ -842,6 +852,7 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     });
     expect(optional).toContain("<textarea");
     expect(buttons(optional)).not.toContain(s.skip);
+    expect(optional).not.toContain('data-testid="answer-panel"');
   });
 
   it("names what was not recorded, with the reason and the link of its kind; the name is text", () => {
@@ -879,10 +890,19 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     }
   });
 
+  it("a waiting change that starts later says to approve it when the time comes (T370)", () => {
+    const out = (later: boolean) =>
+      draw(locale, { turns: [turn({ suggestions: 1, suggestions_later: later })] });
+    expect(out(true)).toContain(esc(s.echo.suggestionsLater));
+    expect(out(false)).not.toContain(esc(s.echo.suggestionsLater));
+  });
+
   it("a turn from before the names were kept has its count (T370)", () => {
     const out = draw(locale, { turns: [turn({ refused: 2, left_out: [] })] });
     expect(out).not.toContain('data-testid="left-out"');
-    expect(out).toContain("2");
+    expect(out).toContain(
+      esc(createTranslator({ locale, messages: m })("Setup.echo.refused", { count: 2 })),
+    );
   });
 
   it("the line under an answer in the last chapter says what the rows say, and no model's words", () => {
@@ -913,8 +933,32 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(line({}, { version: 1, created_at: "2026-12-07T09:00:00Z" })).toContain("/publish");
     const empty = { changes: [], nones: [] };
     expect(line({ ...empty, suggestions: 1 })).toContain("view=suggestions");
+    expect(line({ ...empty, suggestions: 1, suggestions_later: true })).toContain(
+      words("waitingLater"),
+    );
     expect(line({ ...empty, suggestions: 0 })).toBe(esc(s.after.line.nothing));
     expect(line({ state: "failed", fallback: null, failure_code: "model_error" })).toBeNull();
+  });
+
+  it("once live, the lines fit who reads: the owner publishes, a manager cannot, a reader only reads", () => {
+    const at = (writes: boolean, publishes: boolean) =>
+      draw(locale, {
+        writes,
+        publishes,
+        live: { version: 1, created_at: "2026-12-07T09:00:00Z" },
+        session: session({ state: "ready" }),
+        question: null,
+        moves: [{ chapter: "ready", at: "2026-12-06T10:00:00Z" }],
+        turns: [
+          turn({ reply: null, asked: null, fallback: "chapter_done", at: "2026-12-07T10:00:00Z" }),
+        ],
+      });
+    const closing = (out: string) => /data-testid="closing-line">(.*?)<\/p>/.exec(out)![1]!;
+    expect(at(true, true)).toContain(esc(s.after.introLive));
+    expect(closing(at(true, true))).toContain("/publish");
+    expect(at(true, false)).toContain(esc(s.after.introLiveManager));
+    expect(closing(at(true, false))).toBe(esc(s.after.line.ownerPublishes));
+    expect(at(false, false)).toContain(`>${esc(s.after.introReader)}</p>`);
   });
 
   it("the review chapter goes on to publishing with 'ממשיכים', for who writes", () => {
@@ -1480,6 +1524,7 @@ function turnAt(n: number, at: string): InterviewTurn {
     changes: [],
     nones: [],
     suggestions: 0,
+    suggestions_later: false,
     refused: 0,
     left_out: [],
     at,
@@ -1495,6 +1540,7 @@ describe.each(["he", "en"] as const)("the thinking stages in %s", (locale) => {
     changes,
     nones,
     suggestions: 0,
+    suggestions_later: false,
     refused: 0,
     left_out: [],
     confirmations: 0,

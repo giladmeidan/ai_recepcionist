@@ -73,6 +73,7 @@ from aibos_api.modules.onboarding.prompts import (
     WEEKDAYS,
     Asked,
     Extraction,
+    ExtractionV10,
     FactOut,
     LikeDayOut,
     NoneOut,
@@ -406,7 +407,8 @@ class Plan:
     (one list is one change). `refused` counts what could not be read at all.
     `set_aside` is filled by the v2 turn after `plan` (T234); `plan` never reads it.
     `partial_days` is set by the v2 turn alone (T236): the write may then complete a
-    change of part of a day from the Brain (`owner.say_facts`)."""
+    change of part of a day from the Brain (`owner.say_facts`). For v1 the write
+    decides (`interview._takes_part_days`, T370)."""
 
     changes: list[list[OwnerFact]] = field(default_factory=list)
     inferred: list[InferredFact] = field(default_factory=list)
@@ -637,9 +639,12 @@ def plan_by_start[E: Extraction](
     any fact is, and then only waits (`Plan.later`). Planned on its own, so that "120,
     and from next month 140" records the 120. A none cannot wait: it is listed."""
     facts = extraction.facts[:MAX_FACTS]
-    coming = [starts_later(f.quote, owner_text, today) for f in facts]
     nones = extraction.nones[:MAX_NONES]
-    ending = [starts_later(n.quote, owner_text, today) for n in nones]
+    dates = extraction.dates if isinstance(extraction, ExtractionV10) else []
+    quotes = [f.quote for f in facts] + [n.quote for n in nones]
+    quotes += [d.quote for d in dates]
+    coming = [starts_later(f.quote, owner_text, today, quotes) for f in facts]
+    ending = [starts_later(n.quote, owner_text, today, quotes) for n in nones]
     if not any((*coming, *ending)):
         return plan(extraction, owner_text, brain)
     now, then = (

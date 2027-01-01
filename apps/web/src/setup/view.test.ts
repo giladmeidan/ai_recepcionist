@@ -51,6 +51,7 @@ const turn = (over: Partial<InterviewTurn> = {}): InterviewTurn => ({
   changes: [],
   nones: [],
   suggestions: 0,
+  suggestions_later: false,
   refused: 0,
   left_out: [],
   ...over,
@@ -80,16 +81,22 @@ describe("the line under an answer no reply follows (T370)", () => {
     turn({ reply: null, asked: null, fallback: CHAPTER_DONE, at: "2027-01-01T10:00:00Z", ...over });
 
   it("is what the rows say: recorded, waiting, nothing; none for an undone one or a question", () => {
-    expect(closingLine(ended({ changes: [change(false)], suggestions: 1 }), null)).toBe("recorded");
-    expect(closingLine(ended({ suggestions: 1 }), null)).toBe("waiting");
-    expect(closingLine(ended({ refused: 1 }), null)).toBe("nothing");
-    expect(closingLine(ended({ changes: [change(true)] }), null)).toBeNull();
-    expect(closingLine(turn(), null)).toBeNull();
+    expect(closingLine(ended({ changes: [change(false)], suggestions: 1 }), null, true)).toBe(
+      "recorded",
+    );
+    expect(closingLine(ended({ changes: [change(false)] }), null, false)).toBe("ownerPublishes");
+    expect(closingLine(ended({ suggestions: 1 }), null, true)).toBe("waiting");
+    expect(closingLine(ended({ suggestions: 1, suggestions_later: true }), null, true)).toBe(
+      "waitingLater",
+    );
+    expect(closingLine(ended({ refused: 1 }), null, true)).toBe("nothing");
+    expect(closingLine(ended({ changes: [change(true)] }), null, true)).toBeNull();
+    expect(closingLine(turn(), null, true)).toBeNull();
   });
 
   it("says 'after the publish' only for what came after the live version", () => {
     const at = (created_at: string) =>
-      closingLine(ended({ changes: [change(false)] }), { version: 1, created_at });
+      closingLine(ended({ changes: [change(false)] }), { version: 1, created_at }, true);
     expect(at("2027-01-01T09:00:00Z")).toBe("recorded");
     expect(at("2027-01-01T11:00:00Z")).toBe("published");
   });
