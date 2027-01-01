@@ -80,7 +80,7 @@ Built by the orchestrator, not a `builder`: about 20 lines of code, after findin
 | C3 | minor | `_take_claim`, the claim's lease | A deadlock wait uses up part of the 60 s lease. | By reading; needs a very slow Google too. | fixed in 3118d4ae |
 | C4 | minor | this file | A placeholder left in the build log. | Read the line. | fixed in 3118d4ae |
 
-Verdict: changes needed (C1).
+Verdict: changes needed (C1). Second look at the lock alone, at 3666acab: no findings, ready.
 
 ### Security — `security-reviewer`
 
@@ -102,12 +102,12 @@ Verdict: ready.
 
 ## Verification — written by `verifier` (full track only)
 
-AC 1: pass - `pytest -k same_instant`: 2 passed (three at once: `booked`, `slot_taken`, `slot_taken`, slots offered, 1 row, 1 event). Extra, eight at once: 1 `booked`, 7 `slot_taken`, 1 row, 1 event.
-AC 2: pass - both new tests pass (customers, and reconciler with customer); with `lock_claims` patched out both fail `two claims were being inserted at once`. By reading: only two inserts, both lock first, no calendar call under the lock, no reverse lock order.
-AC 3: pass - `pytest tests/integration/test_google_booking.py tests/integration/test_google_reconcile.py`: `105 passed in 37.33s`; the diff only adds tests (one import line changed). Extra: 10:00 with 10:30 gives one booking, 10:00 with 11:00 two.
-AC 4: pass - T379's test, unchanged, 30 times in one process, both held before `_take_claim`: `30 passed`, `claim taken 30, claim refused 30`. Control without the lock: `3 failed, 27 passed`, `claim raised 40P01: 3`.
-Found, outside the criteria (older than T388): `_settle(kept)` updates a claim without the lock. On a scratch copy of the table, forced non-HOT (as on a full page), against a locked insert: 40P01 in 39 of 2440 trials (25 insert, 14 settle); with HOT possible, 0 of 6476. Not seen through the app.
-Not met, definition of done: HEAD 3118d4ae is not on GitHub (PR #247 head is a5aa0279), so no CI on it; the lock in `hold` had no review; the review table's "fixed in" edits are uncommitted.
+AC 1: pass - `pytest -k "same_instant or settled_as_kept"`: 3 passed (three at once: `booked`, `slot_taken`, `slot_taken`, slots offered, 1 row, 1 event). Extra, on 3118d4ae, eight at once: 1 `booked`, 7 `slot_taken`, 1 row, 1 event.
+AC 2: pass - both same-instant tests pass (customers, and reconciler with customer); on 3118d4ae, with `lock_claims` patched out, both failed `two claims were being inserted at once`. By reading: only two inserts, both lock first, no calendar call under the lock, no reverse lock order.
+AC 3: pass - `pytest tests/integration/test_google_booking.py tests/integration/test_google_reconcile.py`: `106 passed in 36.62s`; against main the diff only adds tests (one import line changed).
+AC 4: pass - T379's test, unchanged, both held before `_take_claim`: `1 passed`, `claim taken 1, claim refused 1`. On 3118d4ae, 30 times in one process: `30 passed`; without the lock then: `3 failed, 27 passed`, 40P01.
+Settle finding, fixed in cf9cd351 and it holds: on a scratch copy of the table, forced non-HOT, unlocked settle against a locked insert gave 40P01 in 33 of 1647 trials, locked settle in 0 of 7748; its test fails `settled without the lock` when the settle's lock is patched out.
+Run on 3666acab unless said otherwise. CI on it and the review of the lock changes are not part of this verification.
 
 ---
 
