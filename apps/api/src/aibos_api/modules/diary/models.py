@@ -5,7 +5,7 @@ import uuid
 from datetime import date, datetime
 from enum import StrEnum
 from itertools import pairwise
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import (
     AfterValidator,
@@ -238,8 +238,100 @@ class AppointmentView(_Model):
     customer_change: CustomerChange | None
 
 
+class GiftMarkView(_Model):
+    """What one appointment shows of the gift (T373). `refusal` says why "given" cannot
+    be pressed now; null when it can, or was already pressed."""
+
+    visit: int  # 1 to the rule's number
+    due: bool
+    given: bool  # the gift was given on this day: undo is offered
+    refusal: Literal["gift_not_due", "not_started"] | None
+
+
+class GiftDay(_Model):
+    """The gift beside the appointments, by appointment id (T373). A cancelled or
+    no-show one, and one before the first day that counts, has no mark."""
+
+    visits: int
+    gift: str
+    marks: dict[uuid.UUID, GiftMarkView]
+    # Customers of the listed appointments with a due one today: read it of a range
+    # that holds today.
+    due_today: int
+
+
 class AppointmentList(_Model):
+    # Null: the gift is off, or the business is not on our diary.
+    gift: GiftDay | None = None
     appointments: list[AppointmentView]
+
+
+class GiftRuleRequest(_Model):
+    """The gift as the page saves it (T373): the number and the words stay while off."""
+
+    visits: Annotated[StrictInt, Field(ge=3, le=10)]
+    gift: Annotated[StrictStr, line(60)]
+    on: StrictBool
+
+
+class GiftRuleView(_Model):
+    """`visits` and `gift` are null until first saved; `since` is the first day that
+    counts, null while off."""
+
+    visits: int | None
+    gift: str | None
+    on: bool
+    since: date | None
+    # Customers with a counted visit since their last gift; 0 while off.
+    in_the_middle: int
+
+
+class GiftPressRequest(_Model):
+    """False takes "given" back."""
+
+    given: StrictBool
+
+
+class GiftWindow(_Model):
+    """One appointment's gift after a press."""
+
+    visits: int
+    gift: str
+    mark: GiftMarkView
+
+
+class GiftReplayRow(_Model):
+    visits: int  # the number of visits tried
+    gifts: int  # what it would have given in the last 91 days
+
+
+class GiftTermsView(_Model):
+    """The terms suggested by code from the salon's own history (T373, points 11 and
+    12). With `little_data` no AI is offered."""
+
+    suggested: int
+    little_data: bool
+    under_a_year: bool
+    gap_days: int | None
+    returning: int
+    recent_visits: int  # in the last 91 days
+    replay: list[GiftReplayRow]  # 3 to 10 visits
+
+
+class GiftSuggestRequest(_Model):
+    language: Literal["he", "en"]  # the page's
+
+
+class SuggestedGift(_Model):
+    visits: int
+    gift: str
+    reason: str
+
+
+class GiftSuggestionAnswer(_Model):
+    """Null: the AI did not suggest this time. Nothing was saved."""
+
+    suggestion: SuggestedGift | None
 
 
 class TimeOffAdded(_Model):

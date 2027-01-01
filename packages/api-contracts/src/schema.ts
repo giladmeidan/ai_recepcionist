@@ -959,7 +959,7 @@ export interface paths {
         /**
          * List Diary Appointments
          * @description Every appointment that overlaps the range (at most 62 days), cancelled ones and
-         *     no-shows too. Any member.
+         *     no-shows too, and the gift's marks beside them. Any member.
          */
         get: operations["list_diary_appointments"];
         put?: never;
@@ -1010,6 +1010,27 @@ export interface paths {
          *     customer is not told. Owner, administrator or operator.
          */
         post: operations["cancel_diary_appointment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/diary/appointments/{appointment_id}/gift": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Diary Gift
+         * @description The desk gave the gift, from the start of the appointment's day, or takes that
+         *     back. Again: the same answer. Owner, administrator or operator.
+         */
+        post: operations["mark_diary_gift"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1202,6 +1223,72 @@ export interface paths {
         get: operations["list_diary_free_times"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/diary/gift": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Diary Gift
+         * @description The gift as set, and how many customers are in the middle. Any member.
+         */
+        get: operations["get_diary_gift"];
+        /**
+         * Save Diary Gift
+         * @description Set the number, the words, and on or off. Owner or administrator only.
+         */
+        put: operations["save_diary_gift"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/diary/gift/terms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Diary Gift Terms
+         * @description The number of visits code suggests from the last year, and what each number
+         *     would have given. No model is asked. Any member.
+         */
+        get: operations["get_diary_gift_terms"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/diary/gift/terms/suggest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suggest Diary Gift Terms
+         * @description The AI's suggestion, on a press: one call at most, nothing saved; none with
+         *     little data. Owner or administrator only.
+         */
+        post: operations["suggest_diary_gift_terms"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2309,6 +2396,7 @@ export interface components {
         AppointmentList: {
             /** Appointments */
             appointments: components["schemas"]["AppointmentView"][];
+            gift?: components["schemas"]["GiftDay"] | null;
         };
         /**
          * AppointmentRequest
@@ -3602,6 +3690,129 @@ export interface components {
             items: string[];
             /** Passed */
             passed: boolean;
+        };
+        /**
+         * GiftDay
+         * @description The gift beside the appointments, by appointment id (T373). A cancelled or
+         *     no-show one, and one before the first day that counts, has no mark.
+         */
+        GiftDay: {
+            /** Due Today */
+            due_today: number;
+            /** Gift */
+            gift: string;
+            /** Marks */
+            marks: {
+                [key: string]: components["schemas"]["GiftMarkView"];
+            };
+            /** Visits */
+            visits: number;
+        };
+        /**
+         * GiftMarkView
+         * @description What one appointment shows of the gift (T373). `refusal` says why "given" cannot
+         *     be pressed now; null when it can, or was already pressed.
+         */
+        GiftMarkView: {
+            /** Due */
+            due: boolean;
+            /** Given */
+            given: boolean;
+            /** Refusal */
+            refusal: ("gift_not_due" | "not_started") | null;
+            /** Visit */
+            visit: number;
+        };
+        /**
+         * GiftPressRequest
+         * @description False takes "given" back.
+         */
+        GiftPressRequest: {
+            /** Given */
+            given: boolean;
+        };
+        /** GiftReplayRow */
+        GiftReplayRow: {
+            /** Gifts */
+            gifts: number;
+            /** Visits */
+            visits: number;
+        };
+        /**
+         * GiftRuleRequest
+         * @description The gift as the page saves it (T373): the number and the words stay while off.
+         */
+        GiftRuleRequest: {
+            /** Gift */
+            gift: string;
+            /** On */
+            on: boolean;
+            /** Visits */
+            visits: number;
+        };
+        /**
+         * GiftRuleView
+         * @description `visits` and `gift` are null until first saved; `since` is the first day that
+         *     counts, null while off.
+         */
+        GiftRuleView: {
+            /** Gift */
+            gift: string | null;
+            /** In The Middle */
+            in_the_middle: number;
+            /** On */
+            on: boolean;
+            /** Since */
+            since: string | null;
+            /** Visits */
+            visits: number | null;
+        };
+        /** GiftSuggestRequest */
+        GiftSuggestRequest: {
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "he" | "en";
+        };
+        /**
+         * GiftSuggestionAnswer
+         * @description Null: the AI did not suggest this time. Nothing was saved.
+         */
+        GiftSuggestionAnswer: {
+            suggestion: components["schemas"]["SuggestedGift"] | null;
+        };
+        /**
+         * GiftTermsView
+         * @description The terms suggested by code from the salon's own history (T373, points 11 and
+         *     12). With `little_data` no AI is offered.
+         */
+        GiftTermsView: {
+            /** Gap Days */
+            gap_days: number | null;
+            /** Little Data */
+            little_data: boolean;
+            /** Recent Visits */
+            recent_visits: number;
+            /** Replay */
+            replay: components["schemas"]["GiftReplayRow"][];
+            /** Returning */
+            returning: number;
+            /** Suggested */
+            suggested: number;
+            /** Under A Year */
+            under_a_year: boolean;
+        };
+        /**
+         * GiftWindow
+         * @description One appointment's gift after a press.
+         */
+        GiftWindow: {
+            /** Gift */
+            gift: string;
+            mark: components["schemas"]["GiftMarkView"];
+            /** Visits */
+            visits: number;
         };
         /**
          * GoogleCalendarCard
@@ -6042,6 +6253,15 @@ export interface components {
             trial_usage: components["schemas"]["TrialUseLine"][];
             /** Usage */
             usage: components["schemas"]["UsageLine"][];
+        };
+        /** SuggestedGift */
+        SuggestedGift: {
+            /** Gift */
+            gift: string;
+            /** Reason */
+            reason: string;
+            /** Visits */
+            visits: number;
         };
         /** SuggestedLength */
         SuggestedLength: {
@@ -11283,6 +11503,105 @@ export interface operations {
             };
         };
     };
+    mark_diary_gift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                appointment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GiftPressRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GiftWindow"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description appointment_state, `type` is gift_off (off, or not our diary), gift_not_due or not_started. Nothing was written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     move_diary_appointment: {
         parameters: {
             query?: never;
@@ -12153,6 +12472,345 @@ export interface operations {
             };
             /** @description The input is not valid. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_diary_gift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GiftRuleView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    save_diary_gift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GiftRuleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GiftRuleView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description diary_off. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_diary_gift_terms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GiftTermsView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description diary_off. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    suggest_diary_gift_terms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GiftSuggestRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GiftSuggestionAnswer"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description diary_off. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
