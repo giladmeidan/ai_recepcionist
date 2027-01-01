@@ -243,16 +243,32 @@ everyone. With the default settings:
 |---|---|---|---|---|---|
 | `customers` (8 jobs) | 2 × 8 + 2 = 18 | 2 | 3 + 4, + 1 | none | 28 |
 | `background` (2 jobs) | 2 × (1 + 3) + 2 = 10 | 2 | 3 + 1, + 1 | 2 | 19 |
-| The API (three engines of 15, T383) | | | | | 45 |
-| Supabase's sign-in and storage services, at rest | | | | | 2 |
-| **All of it** | | | | | **94** |
+| One copy of the API (T383): requests and answers 12, spend gate 2, webhook 4 | | | | | 18 |
+| Supabase's sign-in and storage services (3 seen at rest, counted as 4) | | | | | 4 |
+| **One copy of the API and both lanes** | | | | | **69** |
+| **Two copies of the API and both lanes** | | | | | **87** |
+
+**For any number of processes**, with A copies of the API, C `customers` and B `background` processes, and 10 kept free
+for `psql`, migrations and Supabase's own surprises:
+
+`18 × A + 28 × C + 19 × B + 4 ≤ 87`
 
 `all` in one process is 39 instead of 47. One more customer job adds about 2.5, one more background job about 4.5, and a
-second customers process 28: **with the defaults only 3 are left (Supabase's storage service
-has been seen with 2 instead of 1), so raise `max_connections` or shrink the API's pools before any of them.** This is
-the most the pools allow. Measured at full work (8 turns, 2 readings of 3 parts; T379):
-`customers` 23, `background` 15, both together 38. Nothing waited for a connection of the jobs' pool, and at most 26 ms for
-one of the spend gate's two (13 ms with four). The API's side was not measured. Look at the moment's count, by login:
+second `customers` process 28: it fits beside one copy of the API only by eating into the 10 free, and not beside two. A
+third copy of the API does not fit either. Both need a higher `max_connections` or smaller numbers.
+
+**The API's three numbers** are `API_DATABASE_CONNECTIONS` (12), `API_SPEND_GATE_CONNECTIONS` (2) and
+`API_WEBHOOK_CONNECTIONS` (4), each the most that pool opens (none opens more for a burst). A request that finds its pool
+busy waits up to 3 s and then fails (503, or a turn that fails), so measure after changing one. **Every copy of the API
+needs the same values, these and the request limits** (`*_RATE_LIMIT*` in `.env.example`): the copies share the counts
+in the database, and each judges them by its own numbers.
+
+**Measured** with `uv run --all-packages python -m tests.load.two_copies full` (two copies behind a local balancer, 20
+answers at once on each, saves, lists, webhooks and both lanes busy; scripted model; T383, `tasks/evidence/T383/`):
+76 connections at one moment (18 + 18 for the copies, `customers` 22, `background` 15, sign-in and storage 3), 21 free,
+no request or turn failed, and the longest wait for a pooled connection was 0.5 s. With the pools of before (three of 15
+in each copy) the same work took all 97 connections and turns failed. `customers` alone has been seen at 23. Look at the
+moment's count, by login:
 `select usename, count(*) from pg_stat_activity where backend_type = 'client backend' group by 1;`
 
 **When three salons are busy at once** they can hold all 8 customer places (3 + 3 + 2), and the next customer of a fourth
