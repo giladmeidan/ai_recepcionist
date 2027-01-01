@@ -6,7 +6,7 @@ track: full
 tags: schema security ui
 depends: T206
 touches: `modules/sources`, `core/storage*.py`, `app.py`, `aibos_workers/extract.py`, `apps/web/src/sources`, a migration on `knowledge_sources`, `scripts/stack.sh`, `ci-images`, `cloud-setup.sh`, ADR-049
-status: review
+status: verifying
 lane: project thread
 branch: task/T378-safer-file-reading
 pr: 242
@@ -222,16 +222,49 @@ A test that fails was found for every criterion except the two majors.
 | U7 | minor | the retry button | "Upload again" although only the last step is sent again | fixed in b54cb5d |
 | U8 | note | `messages/he.json` | Doubts about the Hebrew, for the owner (T378-7) | dropped |
 
+### Second look at the fixes, 645a410 to 7ce8737: `security-reviewer` (0 blockers, 0 majors; ready)
+
+Every finding above marked fixed is confirmed.
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| N1 | minor | `storage_s3.py` | A header that a provider may rewrite was part of the signature | fixed in 5f57778 |
+| N2 | minor | `sources-panel.tsx`, `setup-screen.tsx` | Signed out in the middle of an upload, the list's reading left for the sign-in page | fixed in 49fdab3 |
+| N3 | minor | `brain-facts.tsx` | The facts' section menu still was a full load | fixed in 70e857d |
+| N4 | nit | `parsing.py` | Cleaning a very long run of spaces was slow | fixed in 486c6e5 |
+| N5 | nit | `extract.py` | The refused file of a source somebody else ended stayed in storage | fixed in 3416af5 |
+| N6 | nit | `parse_process.py` | The kill of a group after its leader ended needs a reason in the code | fixed in af3edbd |
+
 ---
 
 ## Verification — written by `verifier` (full track only)
 
-Per acceptance criterion: the command or steps, and the output lines that prove it.
+Verifier, 2027-01-01, commit 7ce8737, cloud machine (Linux), real Chrome, `make start` and then the same API and web with the two worker lanes on the e2e scripted model and fake messaging (no key, no paid call). Lines: `tasks/evidence/T378/verifier-run.txt`.
+
+AC 1: met. Browser upload of `salon_chrome.pdf` under `make start`: `PUT` to `127.0.0.1:54328` (200, 16,991 bytes stored); the web start request 40 bytes, "finished" 0. Old web relay and API route 404. A 300 KB body to the start route through the web app 413; the API's limit on both routes: `test_both_routes_are_json_under_the_ordinary_body_limit` (passed).
+AC 2: met. Member of another business and stranger 404, viewer and operator 403, signed out 401, on both routes; rows 3 before and after, no address. Address: 600 s; other path 403, other type 400, longer/shorter 403, `GET`/`HEAD` with it or no key 403, after 616 s 403.
+AC 3: met. Screen: 11 MB, empty, `.jpg` refused in Hebrew with no request; start route 413 `file_too_large`, 422 `file_empty`, 415 `file_type_unsupported`. Written past both with the upload key: 11 MB, 0 bytes and JPEG-as-`.pdf` ended `file_too_large`, `file_empty`, `file_is_image`, file gone. Read-at-most bound: `test_a_file_longer_than_storage_said_is_read_no_further_than_the_limit` (passed).
+AC 4: met. `test_storage_contract.py` (fake, Versity, Garage) and `test_no_vendor_is_named_and_the_signing_library_has_one_file` passed. An outside server was not pointed at.
+AC 5: met. `test_parse_process.py` (parity with `parse_document`) and `test_document_cassettes.py` passed; no recording made.
+AC 6: met. A reading frozen by hand: killed at 20.0 s, `file_unreadable`, process and file gone, the next document read. Meanwhile another salon's customer was answered in 5 s. 512 MB: `test_a_reading_that_asks_for_over_512_mb_is_refused` (passed on Linux). No file name or content in any log of the run.
+AC 7: met. By hand: browser closed before and after the `PUT` (`uploading`, no job; aged by SQL 16 minutes: "unfinished"); "finished" twice at once and again: one job, 3 suggestions; second write 412; no file: `upload_missing`; same bytes again and at once: one read, the other `duplicate`; background worker killed -9 while reading: no child lives, the customers lane requeued after 33 s, read and `done` once a background worker ran. The other phases: `test_a_worker_killed_*` (passed).
+AC 8: met. Salon brought to 49 rows (refused, duplicate, unfinished among them): two starts at once gave 201 and 429 `upload_limit`, the next 429. Also `test_the_51st_start_of_a_day_is_429_whatever_became_of_the_50` (passed).
+AC 9: met. Neither secret nor any key id is in the run's logs; the reading process had an empty environment (0 bytes); API key: read and delete 403; worker key: write 403. DEBUG logs and who loads which pair: `test_no_log_holds_the_address_or_a_key_at_debug`, `test_app_storage.py` (passed). As designed, the upload key's id (not its secret) is part of the signed address in the start answer.
+AC 10: met. Seen by hand in Hebrew 375 and English 1280: percentage with a named progress bar, connection lost and retry, read with counts, refusals; no sideways scroll. `make e2e E2E_ARGS='--trace off documents.spec.ts'`: 7 passed (waiting, being read, unfinished, each language); the builder's screenshots are in `tasks/evidence/T378/`.
+
+Not tried: macOS, a hosted storage provider, a real screen reader, a real phone, a real network cut (an aborted request stood in), the real model.
+
+Also tried: reload during an upload (the browser asks; after leaving, the row says the upload did not finish); the same file from two tabs at once (one read, one "already uploaded").
+
+CI on 7ce8737 was red for one test that is not of this task: `test_two_customers_who_confirm_one_hour_together_get_one_booking`. Repeated 25 times here, it failed once, and the database named the cause: two bookings of one hour at the same moment deadlock on `booking_claims`. One customer is booked, the other hears "not confirmed" instead of "taken"; nobody is booked twice. This branch changes nothing there; it was reported to the coordinator as a task of its own.
+
+The new limits (storage and drain times, address life, reading memory and processor time, answer size) are constants, by the brief (`core/settings.py` is another task's).
+
 
 ---
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #242. Guarded and Red (a policy is dropped): another thread reads it, the Mac applies `20270101120000_direct_uploads` and merges.
+- Added to `BEFORE_PILOT.md`: cleaning up files and a delete button (step 2); the provider, a malware scan and a wall around the reading process, with hosting (step 3); S5.
+- Docs, rules or skills changed because of what we learned: ADR-049, `docs/references/object-storage.md`, `testing.md`, `gotchas.md`, the upload and cloud runbooks.
