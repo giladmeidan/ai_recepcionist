@@ -173,11 +173,20 @@ pull requests and git hold that. A trap that will still be true next month goes 
 
 ## Working in parallel
 
-Two builders may run at the same time only when all of these hold:
+Up to four builders may run at the same time (owner, 2027-01-01; two until then), and only when all of these hold:
 
-1. Their briefs list disjoint paths under "Files likely touched".
-2. At most one of them writes a database migration. Migrations are strictly one at a time.
-3. Any API contract they both depend on is already merged. Contract first, then web and API in parallel.
+1. Their briefs list disjoint paths, each against every other, under "Files likely touched". **They may share three kinds of file** (owner, 2027-01-01): the Hebrew and English texts
+   (`apps/web/messages/`), the generated contracts (`openapi.json` and `src/schema.ts` in `packages/api-contracts`) and documentation (`docs/`,
+   `tasks/BEFORE_PILOT.md`; not `docs/process/`, except `gotchas.md`, and not the product plan). Tasks that change the same code, tests included, or the
+   same rule or decision, still wait for each other. Whichever lands later brings `main` in, regenerates what is generated, and passes all the checks again before it merges.
+2. Several of them may write a database migration (owner, 2027-01-01; one until then), on different tables: never two that create or alter the same table, type,
+   function, policy or role, or where one uses what the other changes (a grant on a table of its own is no change to a role). Each brief lists what its migration
+   creates, alters and uses. The coordinator compares the lists before it starts the second one, and the one that lands later compares again once it has `main`.
+   **Applying and merging stay strictly one at a time**: one holder of the slot below, no other migration applied or merged meanwhile, and the coordinator keeps `main`
+   still for it. The later one brings `main` in, CI runs again with both, and it applies with `migration up --include-all` when its date is the older one.
+   In `tests/tenant-isolation/` and the lists of pins, each adds or changes only entries and cases of the tables its own migration changes, and no shared helper; that is not
+   "the same code" of rule 1. The one that lands later checks that its diff against `main` removes none of the other task's lines there: no test fails when a merge drops one.
+3. Any API contract that two of them depend on is already merged. Contract first, then web and API in parallel.
 4. Each works in its own git worktree and branch.
 
 Worktrees isolate files, not the database or ports. Parallel builders share one local Supabase,
@@ -233,7 +242,7 @@ branch switch in one moves every other (2026-11-29: a commit landed on local `ma
 
 A **lane** is one session that owns two to five related tasks and takes each from brief to merged (owner, 2026-12-28; why:
 [dev process v3](../plan/dev-process-v3-plan.md)). Its tasks run one after another, each with its own branch, worktree and pull request.
-Two lanes have disjoint files.
+Two lanes have disjoint files, except the three kinds that "Working in parallel", rule 1, lets them share.
 
 **Before a lane starts, the coordinator asks once** (in the project, each thread asks in its own conversation). It reads the lane's tasks, writes down every question that will come up, with a
 recommendation each, and shows the owner one list, together with the briefs that need the owner's yes. The answers go into the inbox files. A task
