@@ -5,7 +5,7 @@ answer (14). No database, no model."""
 import uuid
 from collections.abc import Sequence
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -45,12 +45,26 @@ def history(
     ]
 
 
+def terms_of(
+    appointments: list[GiftAppointment], first_ago: int | None = None
+) -> GiftTerms:
+    """As the caller asks it: with the day of the business's first visit ever, by
+    default the oldest booked one given."""
+    days = [
+        a.starts_at.date() for a in appointments if a.status is AppointmentStatus.BOOKED
+    ]
+    first: date | None = min(days, default=None)
+    if first_ago is not None:
+        first = NOW.date() - timedelta(days=first_ago)
+    return gift_terms(appointments, ZONE, NOW, first_visit=first)
+
+
 # Ten visits each, one every five weeks: 315 days of diary.
 EVERY_FIVE_WEEKS = [35 * k for k in range(10)]
 
 
 def test_the_plain_number_and_the_replay_of_a_hand_counted_history() -> None:
-    terms = gift_terms(history(10, EVERY_FIVE_WEEKS), ZONE, NOW)
+    terms = terms_of(history(10, EVERY_FIVE_WEEKS))
     assert (terms.suggested, terms.little_data, terms.under_a_year) == (5, False, True)
     assert (terms.gap_days, terms.returning, terms.visits) == (35, 10, 30)
     # The last 91 days hold each customer's 8th, 9th and 10th visit.
@@ -60,17 +74,17 @@ def test_the_plain_number_and_the_replay_of_a_hand_counted_history() -> None:
 def test_the_history_is_the_last_365_days_and_only_visits() -> None:
     old = history(10, [*EVERY_FIVE_WEEKS, 365, 400])
     old += history(3, [1], AppointmentStatus.NO_SHOW)
-    terms = gift_terms(old, ZONE, NOW)
+    terms = terms_of(old)
     assert not terms.under_a_year  # the diary is older than a year
     # The older two add nothing to a replay that starts from zero 364 days ago.
-    assert terms.gifts == gift_terms(history(10, EVERY_FIVE_WEEKS), ZONE, NOW).gifts
+    assert terms.gifts == terms_of(history(10, EVERY_FIVE_WEEKS)).gifts
     assert terms.visits == 30
 
 
 def test_the_gap_is_the_median_of_each_returning_customers_median() -> None:
     mixed = history(4, [100, 90, 80]) + history(1, [100, 50], first_phone=4)
     mixed += history(1, [95], first_phone=5)  # came once: no gap
-    terms = gift_terms(mixed, ZONE, NOW)
+    terms = terms_of(mixed)
     assert (terms.gap_days, terms.returning) == (10, 5)
 
 
@@ -93,9 +107,30 @@ def test_half_a_year_of_visits_kept_in_3_to_10(gap: float, number: int) -> None:
     ],
 )
 def test_little_data_gives_five(customers: int, ago: list[int], little: bool) -> None:
-    terms = gift_terms(history(customers, ago), ZONE, NOW)
+    terms = terms_of(history(customers, ago))
     assert terms.little_data is little
     assert terms.suggested == (5 if little else plain_number(ago[0] - ago[1]))
+
+
+@pytest.mark.parametrize(("age", "little"), [(90, True), (91, False)])
+def test_the_diarys_age_is_the_first_visit_the_caller_names(
+    age: int, little: bool
+) -> None:
+    assert terms_of(history(10, [80, 60]), first_ago=age).little_data is little
+
+
+@pytest.mark.parametrize(("age", "under"), [(364, True), (365, False)])
+def test_under_a_year_of_diary(age: int, under: bool) -> None:
+    assert terms_of(history(10, [80, 60]), first_ago=age).under_a_year is under
+
+
+@pytest.mark.parametrize(("ago", "returning"), [(364, 10), (365, 0)])
+def test_the_history_reaches_364_days_back(ago: int, returning: int) -> None:
+    assert terms_of(history(10, [ago, 300])).returning == returning
+
+
+def test_a_customers_gap_is_the_median_of_their_gaps_not_the_mean() -> None:
+    assert terms_of(history(1, [90, 80, 70, 0])).gap_days == 10  # gaps 10, 10, 70
 
 
 # --- the model's answer ---------------------------------------------------------------

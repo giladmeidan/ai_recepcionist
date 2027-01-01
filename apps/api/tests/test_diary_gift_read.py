@@ -58,7 +58,7 @@ def planted() -> list[GiftAppointment]:
     ]
 
 
-TERMS = gift_terms(planted(), ZONE, NOW)
+TERMS = gift_terms(planted(), ZONE, NOW, first_visit=(NOW - timedelta(days=135)).date())
 
 
 class Session:
@@ -166,7 +166,7 @@ async def test_at_most_50_treatments_are_sent() -> None:
 async def test_no_call(case: str) -> None:
     llm, session, terms, cap = answering(), Session("0"), TERMS, CAP
     if case == "little_data":
-        terms = gift_terms([], ZONE, NOW)
+        terms = gift_terms([], ZONE, NOW, first_visit=None)
     elif case == "cap_reached":
         session = Session("0.01")
     elif case == "cap_zero":

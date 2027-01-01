@@ -12,7 +12,7 @@ import statistics
 import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from itertools import pairwise
 from zoneinfo import ZoneInfo
 
@@ -50,26 +50,25 @@ def plain_number(gap_days: float) -> int:
 
 
 def gift_terms(
-    appointments: Iterable[GiftAppointment], zone: ZoneInfo, now: datetime
+    appointments: Iterable[GiftAppointment],
+    zone: ZoneInfo,
+    now: datetime,
+    *,
+    first_visit: date | None,
 ) -> GiftTerms:
-    """From every past appointment given (marks are not read): it keeps the last 365
-    days itself, and needs the older ones only to know the diary's age."""
+    """From the appointments of the last 365 days (older ones are left out, marks are
+    not read) and the local day of the business's first visit ever, which is the
+    diary's age; None: it has had no visit."""
     today = now.astimezone(zone).date()
-    every = visit_days(appointments, zone, now)
-    first = min((days[0] for days in every.values()), default=None)
     start = today - timedelta(days=_HISTORY_DAYS - 1)
-    history = [
-        kept
-        for days in every.values()
-        if (kept := [day for day in days if day >= start])
-    ]
+    history = list(visit_days(appointments, zone, now, start).values())
     gaps = [
         statistics.median((b - a).days for a, b in pairwise(days))
         for days in history
         if len(days) > 1
     ]
     gap = statistics.median(gaps) if gaps else None
-    age = 0 if first is None else (today - first).days
+    age = 0 if first_visit is None else (today - first_visit).days
     little = age < _LITTLE_DATA_DAYS or len(gaps) < _LITTLE_DATA_RETURNING
     recent = today - timedelta(days=_RECENT_DAYS - 1)
     return GiftTerms(
