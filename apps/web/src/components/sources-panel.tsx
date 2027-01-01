@@ -70,6 +70,10 @@ const nameOf = (text: React.ReactNode) => (
   <bdi className="inline-block max-w-full font-medium wrap-anywhere">{text}</bdi>
 );
 
+// The name inside an upload's sentence is not a unit: a file name longer than the line, boxed, takes whole lines and
+// leaves the "…" after it alone on the next one (T378). It flows with the words and breaks where the line ends.
+const flowing = (text: React.ReactNode) => <bdi className="font-medium wrap-anywhere">{text}</bdi>;
+
 // What pressing "read again" on a row came to: it is going out, or it was refused (nothing was started).
 export type Again =
   { id: string; busy: true } | { id: string; busy: false; reason: WebsiteRefusal };
@@ -230,7 +234,7 @@ export function UploadStatus({
 }) {
   const t = useTranslations("Documents");
   const named = (key: "uploading" | "uploaded", name: string) =>
-    t.rich(key, { name, file: nameOf });
+    t.rich(key, { name, file: flowing });
   const sending = upload?.phase === "sending" ? upload : null;
   const quarter = sending === null ? 0 : Math.floor(sending.percent / 25) * 25;
   const problem =
@@ -242,7 +246,7 @@ export function UploadStatus({
           ? t("refusal.unavailable")
           : t.rich(`interrupted.${upload.why}`, {
               name: upload.name,
-              file: nameOf,
+              file: flowing,
               link: (text) => (
                 <a
                   href={signInHref}

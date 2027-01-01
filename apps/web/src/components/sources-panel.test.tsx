@@ -126,7 +126,8 @@ describe.each(["he", "en"] as const)("the uploaded documents in %s", (locale) =>
       locale,
       <UploadStatus upload={upload} over={over} signInHref="/sign-in" onRetry={() => {}} />,
     );
-  const named = '<bdi class="inline-block max-w-full font-medium wrap-anywhere">salon.pdf</bdi>';
+  // In the upload's sentences the name flows with the words: a box of its own would leave the "…" alone on a line.
+  const named = '<bdi class="font-medium wrap-anywhere">salon.pdf</bdi>';
   // Every live region of the block, with what it says.
   const live = (out: string) =>
     [...out.matchAll(/<(p|div) role="status"[^>]*>(.*?)<\/\1>/g)].map((found) =>
