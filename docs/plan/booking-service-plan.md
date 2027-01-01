@@ -68,6 +68,8 @@ So the owner's side is built first, in files T344 does not touch, and the recept
 | T354 | Switch a salon with bookings on, then off; the copy to Google (4) | full, `schema` `security` `ui` | T351, T353 | A |
 | T355 | The add-on on the bill, opening only for who has it (1) | full, `owner` `ui`, perhaps `schema` | T354, price | A |
 | T356 | A reminder the day before | full, `paid` `owner` | T353, the pilot | later |
+| T373 | A small gift for a regular customer: the diary counts and marks who is due ([task](../../tasks/T373-regular-customer-gift.md)) | full, `ai` `schema` `ui` | T349, T353 | A |
+| T374 | On WhatsApp she tells a customer that a gift is near or due ([row](../../tasks/T374-tell-customers-about-gift.md), not approved) | full, `ai` `paid` | T373 | later |
 
 - **Side by side:** lane A (screens, from T348) and lane B (T352) share no files. T353 adds buttons to T349's screen
   and T351 adds a setup step, so these two run side by side only if T353's web part waits for T351. T354 waits for both.

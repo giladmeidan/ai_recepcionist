@@ -13,6 +13,15 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Before a specific feature
 
+- **T373** `owner` `privacy` · *before a real salon uses the gift*
+
+  A lawyer's look at the consumer rules for a promised gift: what a business owes a customer once it has told them of one,
+  and notice before it changes or ends (Consumer Protection Law, section 16A, read only in public summaries). Telling
+  customers in the chat is T374, not built.
+- **T373** `ai` · *when a real owner tries the AI's suggestion*
+
+  Read what it suggests. In the paid run, with no treatments in the diary it said only "מתנה קטנה" twice in three, once wrote
+  "עיצוב ציפורן אחד" (should be "אחת"), and it can offer a whole treatment ("לק ג׳ל"). Nothing measures the Hebrew.
 - **T381** `security` · *before a real mail account, T382*
 
   `scripts/start.sh` must blank `ALERT_SMTP_PASSWORD` and `HEALTH_SERVICE_KEY` on the command line of the public webhook

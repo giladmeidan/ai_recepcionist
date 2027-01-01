@@ -18,6 +18,8 @@ const api = vi.hoisted(() => ({
   markNoShow: vi.fn(),
 }));
 vi.mock("../api/diary", () => api);
+const gift = vi.hoisted(() => ({ pressGift: vi.fn() }));
+vi.mock("../api/diary-gift", () => gift);
 const next = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/cache", () => next);
 
@@ -26,6 +28,7 @@ import {
   addAppointmentAction,
   cancelAppointmentAction,
   freeTimesAction,
+  giftPressAction,
   moveAppointmentAction,
   noShowAction,
 } from "./diary-appointment-actions";
@@ -221,5 +224,48 @@ describe("the changes", () => {
       cancelAppointmentAction(START, form({ appointment_id: KEY })),
     );
     expect(target).toContain("sign-in");
+  });
+});
+
+describe("the gift's press (T373)", () => {
+  const press = (given: string) => giftPressAction(START, form({ appointment_id: KEY, given }));
+
+  beforeEach(() => gift.pressGift.mockResolvedValue({ status: "ok" }));
+
+  it.each([
+    ["true", true],
+    ["false", false],
+  ])("sends given=%s and reads the day again", async (sent, given) => {
+    expect(await press(sent)).toEqual({ status: "gift_pressed", given });
+    expect(gift.pressGift).toHaveBeenCalledWith("tok", ID, KEY, given);
+    expect(next.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends nothing for a form that says neither, or names no appointment", async () => {
+    expect(await press("maybe")).toEqual({ status: "error" });
+    expect(await giftPressAction(START, form({ appointment_id: "x", given: "true" }))).toEqual({
+      status: "error",
+    });
+    expect(gift.pressGift).not.toHaveBeenCalled();
+  });
+
+  it.each(["gift_off", "gift_not_due", "gift_not_started", "diary_off"])(
+    "says %s and reads the day again",
+    async (status) => {
+      gift.pressGift.mockResolvedValue({ status });
+      expect(await press("true")).toEqual({ status });
+      expect(next.refresh).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("keeps the screen as it is after a lost answer", async () => {
+    gift.pressGift.mockResolvedValue({ status: "unavailable" });
+    expect(await press("true")).toEqual({ status: "unavailable" });
+    expect(next.refresh).not.toHaveBeenCalled();
+  });
+
+  it("sends a dead session to sign-in, back to the diary", async () => {
+    gift.pressGift.mockResolvedValue({ status: "unauthenticated" });
+    expect(await redirectTarget(() => press("true"))).toContain(`%2Fbusinesses%2F${ID}%2Fdiary`);
   });
 });

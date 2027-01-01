@@ -166,6 +166,26 @@ describe("todayList", () => {
     expect([list.total, list.tomorrow]).toEqual([2, 1]);
   });
 
+  it("our diary: marks the appointments a gift is due on, with the API's number of customers", () => {
+    const appointments = [
+      appointment("due", "2026-12-31T08:00:00Z"),
+      appointment("given", "2026-12-31T09:00:00Z"),
+      appointment("plain", "2026-12-31T10:00:00Z"),
+    ];
+    const mark = (due: boolean, given = false) => ({ visit: 5, due, given, refusal: null });
+    const gift = {
+      visits: 5,
+      gift: "x",
+      marks: { due: mark(true), given: mark(false, true) },
+      due_today: 1,
+    };
+    const list = todayList("own", overview, appointments, "2026-12-31", ZONE, gift)!;
+    expect(list.items.map((item) => item.gift)).toEqual([true, false, false]);
+    expect(list.giftsDue).toBe(1);
+    const off = todayList("own", overview, appointments, "2026-12-31", ZONE)!;
+    expect([off.giftsDue, off.items.some((item) => item.gift)]).toEqual([0, false]);
+  });
+
   it.each([
     ["google", null, []],
     ["own", overview, null],

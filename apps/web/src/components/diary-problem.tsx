@@ -12,7 +12,16 @@ type Shared = (typeof SHARED)[number];
 const isShared = (status: AppointmentProblem): status is Shared =>
   (SHARED as readonly string[]).includes(status);
 
-const DONE = ["idle", "added", "moved", "cancel_done", "marked", "times", "invalid"];
+const DONE = [
+  "idle",
+  "added",
+  "moved",
+  "cancel_done",
+  "marked",
+  "times",
+  "invalid",
+  "gift_pressed",
+];
 
 export function useProblemText() {
   const shared = useTranslations("Diary.results");

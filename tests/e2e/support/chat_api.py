@@ -105,6 +105,10 @@ specialties and notes, numbered as the request numbers them:
     N שעות            (in the policy) cancelling until N hours before
     anything else     nothing
 
+The gift's suggested terms (T373, `diary_gift_terms`): the first call of a business is
+overloaded, so a spec sees "did not suggest this time"; after it, 4 visits, a small
+gift the code's checks pass.
+
 The uploaded documents (T206, T378): the file storage is `make up`'s own server, with
 the API's key pair from the root `.env` (the browser puts a file straight there), and
 the queue is the real one; `e2e_worker.py` is the worker, with the worker's pair, a
@@ -363,6 +367,9 @@ def _extraction(text: str, *, v9: bool = False) -> Reply:
     else:  # `interview-extract-v10`: the one-off days and the extra charges (T364)
         body["dates"], body["extras"] = _one_offs(text), []
     return scripted_reply(text=json.dumps(body, ensure_ascii=False))
+
+
+GIFT_TERMS = {"visits": 4, "gift": "טיפוח קצר לזקן"}
 
 
 def _description_of(request: LLMRequest) -> str | None:
@@ -677,6 +684,9 @@ class _Script:
             return _question(request)
         if request.purpose == "diary_notes_read":
             return _draft_notes(request)
+        if request.purpose == "diary_gift_terms":
+            self._fail_once(request, "תקלה: הצעת מתנה")
+            return scripted_reply(text=json.dumps(GIFT_TERMS, ensure_ascii=False))
         if request.purpose == "preferences_suggest":
             described = _description_of(request)
             self._fail_once(request, described or "")
