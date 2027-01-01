@@ -1375,6 +1375,9 @@ RED_MIGRATIONS = {
     # closes the old upload into Supabase's bucket (T378: documents go to the S3
     # storage); the originals there stay
     "20270101120000_direct_uploads.sql": ["drops a policy for good"],
+    # old data, by the owner's yes of 2027-01-01 (T384): only its functions delete, and
+    # only once the switch is turned on, or one customer on request
+    "20270101190000_retention.sql": ["deletes rows"],
 }
 
 

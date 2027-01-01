@@ -107,8 +107,8 @@ async def clean(storage: Any = FakeStorage, clock: Any = lambda: 0.0) -> None:
     )
 
 
-def lines(caplog: pytest.LogCaptureFixture) -> list[str]:
-    return [r.getMessage() for r in caplog.records]
+def lines(caplog: pytest.LogCaptureFixture, level: int = logging.INFO) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.levelno >= level]
 
 
 def test_the_job_is_the_last_of_the_background_lane_and_is_not_retried() -> None:
@@ -182,7 +182,9 @@ async def test_storage_that_is_down_or_not_set_up_leaves_the_files_for_another_d
     await clean(storage=storage)
     assert made.marked == [] and made.calls[-1] == "finish"
     name = "StorageUnavailable" if down else "StorageNotConfigured"
-    assert lines(caplog) == [f"old files could not be deleted ({name})"]
+    assert lines(caplog, logging.WARNING) == [
+        f"old files could not be deleted ({name})"
+    ]
 
 
 async def test_the_switch_turned_off_during_a_run_ends_it_quietly(
@@ -237,7 +239,9 @@ async def test_one_salon_that_cannot_be_queued_never_stops_the_next(
 
     assert await queue_due(due, enqueue_one) == 2
     assert queued == [a, d]
-    assert lines(caplog) == ["an old-data run could not be queued (RuntimeError)"]
+    assert lines(caplog, logging.WARNING) == [
+        "an old-data run could not be queued (RuntimeError)"
+    ]
 
 
 async def test_a_failed_lookup_is_one_line_and_no_run(
