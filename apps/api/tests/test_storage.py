@@ -287,10 +287,11 @@ async def test_a_server_that_says_nothing_ends_in_the_time_limit() -> None:
             total_seconds=0.5,
             silence_seconds=2.0,
         )
-        started = time.monotonic()
-        with pytest.raises(StorageUnavailable):
-            await storage.size("a/b")
-        assert time.monotonic() - started < 1.5
+        with no_collection_pause():
+            started = time.monotonic()
+            with pytest.raises(StorageUnavailable):
+                await storage.size("a/b")
+            assert time.monotonic() - started < 1.5
     finally:
         listener.close()
 
