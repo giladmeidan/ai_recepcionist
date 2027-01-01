@@ -11,8 +11,8 @@ lane: project thread
 branch: task/T381-no-silent-failures
 pr: 248
 done:
-waits: the Mac (migration, mailbox, merge), after the reviews
-spend:
+waits: the Mac (migrations, a look at the mailbox, merge)
+spend: 0
 ---
 # T381: Somebody is told when the receptionist stops working
 
@@ -134,7 +134,7 @@ Two builders side by side: A1 to A3 and B; the migration, A4 and C. Started on t
   On the joined tree with the real migration's grants: retry and reconnect 120 passed, watch and job role 62; lint, typecheck, imports clean. Cassettes and prompt pins unedited.
 - By hand: a real customers process mailed "background lane silent" and its end to the local mailbox, through a forwarder (port 54325 opens at the stack's next restart).
 - **Not verified:** real Meta, a real mail server, the mailbox port after a restart.
-- **Limits:** a message near 24 hours old when a fault starts expires with no handoff; a member can raise a false `model_failing` through `llm_calls`, which tells only the operator; an existing `.env` has no `ALERT_*` lines, so mail is off there until they are copied.
+- **Limits:** a message near 24 hours old when a fault starts expires with no handoff; a member can raise a false `model_failing` through `llm_calls`, which tells only the operator; a send that Meta refuses for its token while its read still says ok hands the chat over with "reconnect first" while the card says connected; an existing `.env` has no `ALERT_*` lines, so mail is off there until they are copied.
 
 ---
 
@@ -211,6 +211,35 @@ No cassette or prompt pin was edited; a working turn sends the same request. An 
 
 ## Verification
 
+Verifier, 2027-01-01, 539b822. Rig: one throwaway database (`throwaway_run.py --cmd`), the API, the two lanes as two real processes, the web app, Mailpit through a local forwarder on 54325; scripted model, fake Meta, invented names. Times are UTC.
+**CI on 539b822 was red**, 3 tests: the route walk had no case for the address's other methods (fixed in 261fee4); `test_user_transaction_deadline` (1.54 s against 1.5) and `diary-settings.spec.ts:47` (a dialog pressed while it closes), both in code this branch does not touch: the first passed 3 of 3 here, and both are run again by CI on the last commit.
+
+AC 1: pass. Model down from 17:48:34 to 17:58:34: one line at 17:48:34, tries at 17:49:05, 17:50:09, 17:52:17, 17:56:21, one answer at 18:04:50 (6 min 16 s after the return) with all 3 messages (`sources` `a`, `b`, `c`). 12 messages from another customer also got one line and one reply (`12 msgs -> sources in answered turn: 12`).
+AC 2: pass. The first failure moved back 3700 s (rows of the throwaway database): next try `{"code": "model_overloaded", "handoff": true}`, reason `receptionist_failed`; her next message `{"code": "paused"}`, no model call. Seen in "שיחות", the badge and "סקירה"; screenshots `tasks/evidence/T381/c2-handed-chat-{he-desktop,en-phone}.png`.
+AC 3: pass. A turn that took a message and then failed (real worker): `action take_message` once, `turn_failed {"code": "model_overloaded", "handoff": true}`, no retry. A booking: `test_the_fault_after_the_booking_asks_a_person_and_books_no_more` passed.
+AC 4: pass. `pytest -v test_whatsapp_retry_yes.py test_whatsapp_retry_requests.py test_whatsapp_retry.py` -> `56 passed in 63.05s` (typed and tapped yes: books, moves, cancels once; a later "no" books nothing; an old tap is `not_a_yes`).
+AC 5: pass. While a retry waited: blocked -> no further model call; taken over -> `{"code": "paused"}`; message aged 25 h -> `window_closed`, no call; business cap -> `{"code": "budget_exhausted", "handoff": true}`, no call.
+AC 6: pass. Token refused 17:50:50: same second `active|token_refused`, card "צריך חיבור מחדש" and "סקירה" with no press; next message, model calls `3 3`; reconnect 17:51:32 -> `model calls 3 4`, `sent`, `connected`. One recipient, rate limit, account: `test_whatsapp_reconnect.py` `16 passed`. Screenshots `c6-*.png`.
+AC 7: pass. SIGKILL background 17:58:39 -> alert and mail 18:00:50 (131 s); restart -> end mail in 3 s. SIGKILL customers 18:13:47 -> mail 18:16:01 (134 s); restart -> end mail in 3 s. SIGKILL both 18:05:57 -> `/health/service` with the key `503` naming both lanes after 120 s; no key `404`.
+AC 8: pass. `test_200_customers_of_20_salons_are_one_alert_at_the_start_and_one_at_the_end`, `test_two_watching_processes_send_one_alert` passed (`183 passed`, watch, alerts and health files). Live with two processes: one mail per start and per end.
+AC 9: pass. Mail in Mailpit: `17:49:02 watch@aibos.localhost -> owner@aibos.localhost | [AI Business OS] Alert started: model_failing`. Server hanging: `answered and sent 0.4s after the webhook`, log `alert mail failed SMTPServerDisconnected`; the `job_failed` mail arrived 17:56:29, after the server was back.
+AC 10: pass. Planted name, phone, text, `sk-` value, and the health key and test token: `mails searched 10 hits []`, three process logs `hits []`, `watch rows hits []`, address `503 hits []`; no key -> `404` to GET, HEAD, POST, DELETE, OPTIONS.
+AC 11: pass. `test_the_worker_s_login_alone_calls_the_watch_s_functions`, `test_a_job_and_a_signed_in_user_may_call_none_of_them`, 31 out-of-range cases, `test_a_job_marks_its_own_business_s_connection_and_no_other` passed; `test_job_isolation.py` and `test_schema_self_check.py` `-k "not real"`: `499 passed`.
+AC 12: pass. Both lanes stopped cleanly 18:08:47, started 18:10:27 (100 s): no lane mail by 18:13:38. Quiet day, no live version, waiting for a person: `test_a_quiet_day_with_customers_who_wait_for_a_reason_raises_nothing` passed.
+AC 13: pass. `git diff origin/main` touches no cassette and no prompt pin; `pytest` of the LLM replay and the WhatsApp, receptionist and diary cassette files: `43 passed, 5 skipped` (the 5 are the record commands).
+
+Unlisted, both fine: the owner took over and wrote while a retry waited -> only the owner's reply went out, the retry ended `paused`; reconnect with a wrong token -> `token_refused`, the card stays `needs_reconnect`.
+Noticed: (a) a send Meta refuses for the token while the read still says ok hands the chat over with "reconnect WhatsApp first" while the card says connected (seen with a number the fake did not know for sends); (b) the holding line is not shown in the transcript (U4).
+Out of reach here: real Meta, a real mail server, port 54325 after a stack restart.
+
+Definition of done: `ai`: no `make eval`, as no prompt, schema or tool changed and no paid call was approved. The Hebrew wording waits in the inbox (T381-2) and stops nothing.
+
 ---
 
 ## Outcome
+
+- Pull request: #248. A passing fault of the model no longer loses a customer's message, a refused WhatsApp token shows by itself, and one mail says when something stops and when it is back.
+- For the Mac: apply `20270101180000_watch.sql` and `20270101180001_watch_job_grants.sql`; restart the stack once (opens the mailbox's port 54325); copy the `ALERT_*` lines of `.env.example` into `.env`.
+- Added to `BEFORE_PILOT.md`: who is given the mail password and the health key; an empty credentials key raises no alert; the spend of a call cut by the deadline; the fixed lines in the transcript.
+- A real mail account and an outside monitor belong to T382 and need the owner's yes.
+- Docs: ADR-051, `docs/runbooks/alerts.md`, `job-queue.md`, `overview.md`.
