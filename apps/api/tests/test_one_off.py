@@ -163,10 +163,26 @@ def test_a_date_the_owner_did_not_say_is_asked_about(
 
 
 def test_a_quote_that_is_not_the_owners_words_is_only_a_suggestion() -> None:
-    text = "ב-24 בדצמבר נסגור מוקדם, בשעה 14:00"
-    quote = "ב-24 בדצמבר סוגרים ב-14:00"
-    found = read(text, dates=[day("12-24", quote, closes_at="14:00")])
+    text = "ב-24 בדצמבר נפתח ב-9:00 ונסגור מוקדם, בשעה 14:00"
+    quote = "ב-24 בדצמבר 9:00 עד 14:00"
+    item = day("12-24", quote, opens_at="9:00", closes_at="14:00")
+    found = read(text, dates=[item])
     assert not found.dates and len(found.inferred) == 1
+
+
+def test_an_hour_code_cannot_read_is_asked_about() -> None:
+    for text in ("ב-24 בדצמבר סוגרים ב-2", "ב-24 בדצמבר סוגרים בשתיים"):
+        found = read(text, dates=[day("12-24", text, closes_at="14:00")])
+        assert not found.dates and not found.inferred
+        assert found.follow_ups == {CLARIFY_DATE}
+
+
+def test_an_answer_with_no_condition_waits_for_the_owner() -> None:
+    text = "על הצבע, 50 שקל"
+    for quote in (text, "50 שקל"):
+        item = charge("צבע", quote)
+        (extra,) = read(text, extras=[item], answering=CLARIFY_EXTRA).extras
+        assert not extra.sure
 
 
 @pytest.mark.parametrize(
@@ -262,7 +278,7 @@ def test_two_items_of_one_date_are_one_day() -> None:
 def test_the_dates_own_numbers_are_no_time() -> None:
     text = "ב-14 בינואר סוגרים מוקדם"
     found = read(text, dates=[day("01-14", text, closes_at="14:00")])
-    assert not found.dates and len(found.inferred) == 1
+    assert not found.dates and found.follow_ups == {CLARIFY_DATE}
     text = "עד 14 ב-24 בדצמבר"
     assert only(read(text, dates=[day("12-24", text, closes_at="14")])) == {
         "on_date": "2027-12-24",
@@ -393,6 +409,30 @@ def test_a_weekday_that_names_the_wrong_date_is_still_not_the_week() -> None:
         facts=[closed(text, "thursday")],
     )
     assert found.changes == [] and len(found.dates) == 1
+
+
+def test_a_week_said_in_its_own_words_is_kept() -> None:
+    week, once = "בשישי סוגרים ב-14:00", "ב-24 בדצמבר סוגרים ב-14:00"
+    found = read(
+        f"{week}. {once}",
+        dates=[day("12-24", once, closes_at="14:00")],
+        facts=[fact("hours", week, weekday="friday", closes_at="14:00")],
+    )
+    assert len(found.changes) + len(found.inferred) + found.refused == 1
+
+
+def test_hours_of_the_week_are_no_repeat_of_a_closed_day() -> None:
+    text = "ב-24 בדצמבר סגור, ובשישי 9-13"  # a Friday in 2027
+    week = fact("hours", text, weekday="friday", opens_at="9", closes_at="13")
+    closing = closed(text, "friday")
+    once = [day("12-24", text, is_closed=True)]
+    said = ExtractionV10(facts=[week, closing], nones=[], dates=once, extras=[])
+    assert one_off.without_one_offs(said, text, TODAY) == [week]
+    early = day("12-24", "ב-24 בדצמבר עד 12", closes_at="12")
+    said = said.model_copy(update={"facts": [closing], "dates": [early]})
+    other = closing.model_copy(update={"quote": early.quote})
+    said = said.model_copy(update={"facts": [other]})
+    assert one_off.without_one_offs(said, early.quote, TODAY) == [other]
 
 
 def test_a_week_with_other_times_is_kept() -> None:

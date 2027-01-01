@@ -110,7 +110,8 @@ Built by the orchestrator in the project thread (no separate `planner` or `build
 Checked here: `make lint`, `make typecheck`, `make contract-check`, `make imports`; interview, onboarding and owner-change tests; `src/setup` and messages tests;
 `setup.spec.ts` in Chromium (3 passed). Screens: `tasks/evidence/T364/`. The whole gate is CI's.
 Not done yet: any run on the real model (needs the Mac), and `interview.baseline.json`.
-Limits: "January 3" in English and a range of days are asked about, not saved. After "on which treatment?" the owner must say the amount again.
+Limits: "January 3" in English and a range of days are asked about, not saved. After "on which treatment?" the owner must
+say the amount and when again: "בצבע" alone stores nothing and is not asked again. Cancelling an extra in the chat is not read; it is edited by hand.
 
 ---
 
@@ -179,6 +180,22 @@ only a diagnostic list there (`_one_offs_read`), which must be read too.
 ---
 
 ## Verification — written by `verifier` (full track only)
+
+At 59d994c, cloud machine, scripted model, no real model call. pytest on test_one_off, test_interview_one_off, _said, _v2_prompts: 430 passed; test_interview, _evals, test_owner_changes: 201 passed.
+AC1: met. Turn test and probe: one dated row 09:00-14:00, source owner; weekly rows unchanged.
+AC2: met. `test_the_year_is_read_in_the_businesss_own_time_zone` 3 passed; probe at 31.12 23:00 and 1.1 00:30 Israel: both store 2027-01-03, closed.
+AC3: met. `test_a_day_with_nothing_to_complete_it_is_asked_about_once` passed (no week; closed Saturday): no row, `clarify.date`.
+AC4: met. Probe: צבע = "כולל חפיפה. תוספת 50 ש״ח לשיער ארוך", price 250 kept, no service added.
+AC5: met. Probe: extra with two treatments asks `clarify.extra`; "בפסח סגור", "בשלישי הבא סגור" ask `clarify.date`; nothing saved.
+AC6: met. Probe: "אולי ... 24 בדצמבר" saves nothing; "אתמול", "24.12.2025", "24.12.25" save nothing, refused=1.
+AC7: met in code. Add-on stays its own service; "ביום חמישי סוגרים ב-17" is refused=1 here and on main alike. The model's part is AC12.
+AC8: met. Every probe that wrote a change: undo, then the compiled draft equals the one before.
+AC9: met. The two compiler tests in test_interview_one_off passed (`hours.dates`, service description).
+AC10: met. v2 extract and reply requests (text and schema) hash the same as origin/main's; v2 cassette not in the diff.
+AC11: met. `make e2e E2E_ARGS='--trace off setup.spec.ts -g one-off'`: 1 passed; saw the three tasks/evidence/T364 pictures (1280, 375, מוח עסקי).
+AC12: unverified. Not yet run (needs the Mac's key); `interview_first.json` not re-recorded, no new baseline.
+The verifier also found: CI's type check of one test (fixed), Q1 only partly tested (two tests added), and two small defects, both changed after it:
+"ב-24 בדצמבר סוגרים ב-2" is now asked about, and an answer with an amount but no condition waits as a suggestion. Each has a test in `test_one_off.py`.
 
 ---
 

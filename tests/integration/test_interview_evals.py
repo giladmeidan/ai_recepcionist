@@ -327,7 +327,7 @@ def test_what_code_made_of_a_one_off_day_and_an_extra_is_in_the_reading() -> Non
     none = dict.fromkeys(
         ("opens_at", "closes_at", "break_starts_at", "break_ends_at"), None
     )
-    dumped = {
+    dumped: dict[str, Any] = {
         "facts": [],
         "nones": [],
         "dates": [

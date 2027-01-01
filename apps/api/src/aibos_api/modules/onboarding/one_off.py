@@ -8,7 +8,7 @@ A ONE-OFF DAY becomes a dated row of the opening hours, never a weekday's:
   beside the date is that year; a day that is past is refused;
 - the day AND the month must be in the owner's words as one date (`date_shown`), like
   every time (the date's own numbers are no time), and a closed day needs a word of
-  closing. Otherwise it is inferred: a suggestion, when it is a whole day;
+  closing. Otherwise it is inferred: a suggestion when it is a whole day, else asked;
 - the agent asks (`CLARIFY_DATE`) when the message does not say the day and month, says
   nothing of what happens that day, says "closed" with an hour, or says a range of days
   (only its ends would be kept). A weekday's fact that repeats the one-off day is
@@ -333,7 +333,10 @@ def _add_date(
         or not numbers.structured_digits_shown(fields, said)
         or (item.is_closed and not _CLOSED.search(quote.lower()))
     ):
-        out.inferred.append(InferredFact(EntryKind.HOURS, fields))
+        if item.is_closed or ("opens_at" in times and "closes_at" in times):
+            out.inferred.append(InferredFact(EntryKind.HOURS, fields))
+        else:  # "סוגרים ב-2": half a day is no suggestion, so which hours?
+            ask_about(out, CLARIFY_DATE)
         return
     key = fields["on_date"]
     earlier = days.get(key)
@@ -419,7 +422,13 @@ def _add_extra(
         return
     words = _from_the_charge(words, extra.service) if named else _LEAD + words
     out.extras.append(
-        SaidExtra(extra.service, words, extra.quote.strip(), named or asked)
+        # An answer that leaves out WHEN it is charged is not stored as if always.
+        SaidExtra(
+            extra.service,
+            words,
+            extra.quote.strip(),
+            bool(_when(words, extra.service or "")) if asked else named,
+        )
     )
 
 
@@ -526,7 +535,9 @@ def _when(text: str, name: str) -> frozenset[str]:
     """The words of a charge that say when it is charged, prefix letters aside."""
     own = _tokens(name)
     kept = {
-        w for w in _tokens(text) if w not in _PLAIN and not (own and _heard(w, own))
+        w
+        for w in _tokens(text)
+        if w not in _PLAIN and not any(_heard(o, [w]) for o in own)
     }
     return frozenset(w[1:] if len(w) > 3 and w[0] in "בלה" else w for w in kept)
 
