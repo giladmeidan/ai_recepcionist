@@ -27,6 +27,7 @@ import {
   isToday,
   isWebsite,
   notAdded,
+  readingFailure,
   readingOver,
   refusalOfUpload,
   refusalOfWebsite,
@@ -34,6 +35,7 @@ import {
   websiteFailureOf,
   withSource,
   withUploaded,
+  type FailureWords,
   type SourceView,
   type WebsiteRefusal,
 } from "../sources/view";
@@ -217,10 +219,11 @@ function FileIcon() {
 // starts and when it is done, the second says each quarter passed, so the moving percentage is never read out.
 // A refusal or a stop is an alert that the caller may focus. The file's name is in a direction of its own (a rich tag
 // `file`, and the value `name` it holds: they must not share a key). Signed out, the way back in opens in a new tab: the
-// file waits in this one.
+// file waits in this one. A file the reading then refused keeps its reason here (`failure`), as an alert too.
 export function UploadStatus({
   upload,
   over,
+  failure = null,
   signInHref,
   onRetry,
   alertRef,
@@ -228,6 +231,7 @@ export function UploadStatus({
   upload: Upload | null;
   // The uploaded source is done, failed or stuck in the list: the row says the rest, and the line goes.
   over: boolean;
+  failure?: FailureWords | null;
   signInHref: string;
   onRetry: () => void;
   alertRef?: React.Ref<HTMLParagraphElement>;
@@ -238,26 +242,31 @@ export function UploadStatus({
   const sending = upload?.phase === "sending" ? upload : null;
   const quarter = sending === null ? 0 : Math.floor(sending.percent / 25) * 25;
   const problem =
-    upload?.phase === "refused"
-      ? t(`refusal.${refusalOfUpload(upload.code)}`, LIMIT_VALUES)
-      : upload?.phase !== "interrupted"
-        ? null
-        : upload.why === "unavailable"
-          ? t("refusal.unavailable")
-          : t.rich(`interrupted.${upload.why}`, {
-              name: upload.name,
-              file: flowing,
-              link: (text) => (
-                <a
-                  href={signInHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-medium underline underline-offset-4"
-                >
-                  {text}
-                </a>
-              ),
-            });
+    upload?.phase === "done" && failure !== null ? (
+      <>
+        <span className="block">{flowing(upload.name)}</span>
+        {t(failure, LIMIT_VALUES)}
+      </>
+    ) : upload?.phase === "refused" ? (
+      t(`refusal.${refusalOfUpload(upload.code)}`, LIMIT_VALUES)
+    ) : upload?.phase !== "interrupted" ? null : upload.why === "unavailable" ? (
+      t("refusal.unavailable")
+    ) : (
+      t.rich(`interrupted.${upload.why}`, {
+        name: upload.name,
+        file: flowing,
+        link: (text) => (
+          <a
+            href={signInHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium underline underline-offset-4"
+          >
+            {text}
+          </a>
+        ),
+      })
+    );
   // Only "finished" is left to send: the button does not say the file goes up again.
   const stored =
     upload?.phase === "interrupted" && (upload.why === "unstarted" || upload.why === "signedOut");
@@ -370,8 +379,14 @@ export function SourcesPanel({
     seen.current = upload;
     if (upload?.phase === "refused" || upload?.phase === "interrupted") alert.current?.focus();
   }, [upload]);
+  // What the reading of this tab's upload refused, if it did.
+  const failure = upload?.phase === "done" ? readingFailure(upload.source.id, sources ?? []) : null;
+  const saidFailed = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    saidFailed.current = failure !== null ? upload?.source?.id : undefined;
+  });
   // A refusal is over once the screen that showed it is left.
-  useEffect(() => () => uploader.dismiss(businessId), [businessId]);
+  useEffect(() => () => uploader.dismiss(businessId, saidFailed.current), [businessId]);
 
   // The row of the upload, as soon as the server made it and again once it is queued (state taken in the render that
   // sees it, as the setup screen does with its announcements).
@@ -515,6 +530,7 @@ export function SourcesPanel({
         <UploadStatus
           upload={upload}
           over={upload?.phase === "done" && readingOver(upload.source.id, sources ?? [])}
+          failure={failure}
           signInHref={signInHref}
           onRetry={tryAgain}
           alertRef={alert}

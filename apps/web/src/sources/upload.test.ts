@@ -393,4 +393,17 @@ describe("what did not work, and trying again", () => {
     w.uploader.dismiss(BUSINESS);
     expect(w.state()).toMatchObject({ phase: "interrupted" });
   });
+
+  it("an upload whose reading was refused is dropped too, once the screen that showed why is left", async () => {
+    const w = world([started(), finished()]);
+    w.uploader.start(BUSINESS, file(), PATHS);
+    await settle();
+    w.puts[0]!.answer(200);
+    await settle();
+    w.uploader.dismiss(BUSINESS);
+    w.uploader.dismiss(BUSINESS, "another-source");
+    expect(w.state()).toMatchObject({ phase: "done" });
+    w.uploader.dismiss(BUSINESS, ID);
+    expect(w.state()).toBeNull();
+  });
 });

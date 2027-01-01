@@ -173,6 +173,25 @@ describe.each(["he", "en"] as const)("the uploaded documents in %s", (locale) =>
     expect(live(status(done, true))).toEqual(["", ""]);
   });
 
+  it("read and refused: why and what to do stay in the card, as an alert, with the file's name", () => {
+    const done: Upload = { phase: "done", name: "salon.pdf", source: one({ status: "queued" }) };
+    const out = html(
+      locale,
+      <UploadStatus
+        upload={done}
+        over
+        failure="refusal.fileNoText"
+        signInHref="/sign-in"
+        onRetry={() => {}}
+      />,
+    );
+    const alert = /<p role="alert"[^>]*>(.*?)<\/p>/.exec(out)![1]!;
+    expect(alert).toContain(named);
+    expect(alert).toContain(esc(d.refusal.fileNoText));
+    expect(out).not.toContain("<button");
+    expect(live(out)).toEqual(["", ""]);
+  });
+
   it("refused: why, as an alert, with nothing to try again", () => {
     const out = status({ phase: "refused", name: "salon.pdf", code: "upload_limit", source: null });
     expect(out).toMatch(/<p role="alert"[^>]*tabindex="-1"/i);

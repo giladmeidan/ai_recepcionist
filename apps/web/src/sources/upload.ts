@@ -46,8 +46,9 @@ export type Uploader = {
   start(businessId: string, file: File, paths: UploadPaths): void;
   // An interrupted one goes on from the step that did not work.
   retry(businessId: string): void;
-  // Forgets a refusal, once the screen that showed it is left.
-  dismiss(businessId: string): void;
+  // Forgets a refusal, once the screen that showed it is left. `readFailed`: the source whose reading that screen said
+  // was refused; its finished upload is forgotten the same way.
+  dismiss(businessId: string, readFailed?: string): void;
 };
 
 // A connection that has moved nothing for this long is taken as lost.
@@ -271,8 +272,12 @@ export function createUploader(deps: UploadDeps = {}): Uploader {
       });
       void run(businessId, job, upload.source);
     },
-    dismiss(businessId) {
-      if (shown.get(businessId)?.phase !== "refused") return;
+    dismiss(businessId, readFailed) {
+      const upload = shown.get(businessId);
+      const over =
+        upload?.phase === "refused" ||
+        (upload?.phase === "done" && upload.source.id === readFailed);
+      if (!over) return;
       jobs.delete(businessId);
       publish(businessId, null);
     },

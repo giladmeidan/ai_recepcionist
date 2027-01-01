@@ -14,6 +14,7 @@ import {
   notAdded,
   placeOf,
   prefillAddress,
+  readingFailure,
   readingOver,
   refusalOfUpload,
   refusalOfWebsite,
@@ -375,5 +376,17 @@ describe("asking again, reading again, and what a screen reader hears (T207 revi
     }
     // The row that is done is another: this one is not in the list yet.
     expect(readingOver("c", list("done"))).toBe(false);
+  });
+
+  it("a file's reading that ended refused says why; no other ending does", () => {
+    const list = (status: SourceView["status"]) => [
+      source({ id: "a", status: "failed", failure_code: "duplicate" }),
+      source({ id: "b", status, failure_code: "file_encrypted" }),
+    ];
+    expect(readingFailure("b", list("failed"))).toBe("refusal.fileEncrypted");
+    for (const status of ["uploading", "queued", "reading", "done", "stalled"] as const) {
+      expect(readingFailure("b", list(status)), status).toBeNull();
+    }
+    expect(readingFailure("c", list("failed"))).toBeNull();
   });
 });
