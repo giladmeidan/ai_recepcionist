@@ -95,11 +95,14 @@ describe("readSourcesAction", () => {
     session.currentSession.mockResolvedValue({ claims: { sub: "u" }, accessToken: "tok" });
   });
 
-  it.each([{}, { stay: "1" }] as const)("reads with the session's token (%o)", async (fields) => {
-    api.readSources.mockResolvedValue(list);
-    expect(await read(fields)).toEqual(list);
-    expect(api.readSources).toHaveBeenCalledWith("tok", ID);
-  });
+  it.each<[Record<string, string>]>([[{}], [{ stay: "1" }]])(
+    "reads with the session's token (%o)",
+    async (fields) => {
+      api.readSources.mockResolvedValue(list);
+      expect(await read(fields)).toEqual(list);
+      expect(api.readSources).toHaveBeenCalledWith("tok", ID);
+    },
+  );
 
   it("goes to sign-in when the API refuses the token", async () => {
     api.readSources.mockResolvedValue({ status: "unauthenticated" });
