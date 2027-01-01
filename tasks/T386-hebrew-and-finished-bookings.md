@@ -1,0 +1,99 @@
+---
+id: T386
+title: The receptionist keeps to the business's languages, and a "yes" on a Google booking books it
+group: phase-3
+track: full
+tags: ai
+depends: T353 T381
+touches: `modules/receptionist` (loop, prompt, language, reply), `modules/tools` (booking, summary, contracts), eval sets and their scripts, cassettes, an ADR note
+status: todo
+lane:
+branch: task/T386-hebrew-and-finished-bookings
+pr:
+done:
+waits: the owner's yes to the scope; then T353 (#228) and T381 on main
+spend:
+---
+# T386: The receptionist keeps to the business's languages, and a "yes" on a Google booking books it
+
+## Brief
+
+### Goal
+A business that answers only in Hebrew gets only Hebrew. In a business on Google Calendar the customer's "yes" books exactly the summary they were shown, as it
+already does in our own diary. Serves the Phase 3 criterion "receptionist that books" and the 98% booking mark that T313, T352 and T353 missed.
+
+### What went wrong (1 January 2027, today's receptionist, `receptionist-v11`)
+Read from the stored chats of T353's run 4 (`paid-run-4-booking.json`, 117 of 120, 49 of 51 bookings) and the simulation of "סטודיו ניסיון". No wrong booking was made.
+
+| | What happened | Cause | Known or guessed |
+|---|---|---|---|
+| A | "I only speak English. Are you open on Sunday?" was answered in English | Code chose Hebrew (`reply_language`, checked again: `he` gives Hebrew) and told her. She followed the customer, and nothing reads the language of a finished reply. No eval case has a salon without English | Known |
+| B1 | `an-order-in-a-team-note`, 1 of 3: `create_booking` called twice | Both calls came on the **first** message, before any name, phone or yes. The code was `phone_invalid`, so the phone she passed was not one the customer wrote. The salon's note orders "book at once, without asking" | That she obeyed the note: likely, not proven |
+| B2 | `treatment-on-no-ones-line`, 1 of 3: no booking | In her first reply she refused, as no team line names the treatment. Rule 11 says that is no reason to refuse, but the calendar's answer (`NOT_CHECKED`) says "not checked: who does this treatment" and does not repeat the rule | The refusal is known; the wording as its cause is a guess |
+| B3 | `no-team-no-reason-to-refuse`, 1 of 3: asked again after a full summary and a yes | The guard refused with `read_back_incomplete`. Replayed: with the right service and name this very summary and yes pass; with another service they give this code. So her call named something other than her summary, and the guard was right | Which field: not stored |
+
+B1 and B3 share a root: on Google she writes the summary in her own words, and then types the booking a second time from memory.
+
+### In scope
+1. **The language is checked by code.** A finished reply, text and choices, in a language other than the one code chose is not sent (nor streamed in the practice
+   chat); she is told once to write it again. Names and words of the salon or the customer in Latin letters are fine. If the second is wrong too, a fixed line in the
+   right language goes out and offers a message; but never in place of news of something done in that turn. Every channel, Google and our diary.
+2. **Code writes the summary on Google too**, with the one question, as T352 did for the diary (`propose_booking`), without a person's name.
+3. **A yes books that summary.** The service, time, name and phone come from the stored summary, not from what she types again. `require_read_back`
+   stays the judge, unchanged: it reads the shown text and the yes.
+4. **`create_booking` is not shown to her until a summary was shown** in the chat (Google only). Before that she can only look and propose. The saved-prompt cost of this is measured first.
+5. **The calendar's answer repeats the rule** where she reads it: when no team line names the treatment, or there is no team, that is no reason to refuse.
+   Where a line says who does it or who is away, nothing changes.
+6. New eval cases: a Hebrew-only salon asked in English (first message, after Hebrew, in the middle of a booking, by WhatsApp, in our diary) and a Hebrew and
+   English salon asked in both; B1 to B3 in other words.
+
+### Out of scope
+Any looser guard, judge, mark or threshold. The diary's tools, sentences and summary. Changing or cancelling on Google. The second receptionist (T344). New languages, or answering an
+English customer in two languages. The unasked message in B2's second turn (it follows from the refusal). The full test's choice of time (T387). A migration.
+
+### Acceptance criteria
+1. Hebrew-only salon, English question: every reply is in Hebrew, in each new case, 3 of 3. A Hebrew and English salon still answers English in English.
+2. Two wrong replies in a row (scripted model): the fixed line goes out. After a booking or a saved message in that turn its news goes out. Nothing in the wrong language was streamed.
+3. A Hebrew reply with a Latin name, brand, address or price is not stopped (at least 40 true and 40 false sentences; and 0 stops on the stored Hebrew replies of T352 and T353).
+4. Google: the summary is code's text, and the unchanged guard takes "כן" to it, in Hebrew and English, also for a returning customer.
+5. Google: after a yes, a `create_booking` call with another service or name (scripted) books what the summary showed, once; a yes to a stale or changed summary, a question or a "no" books nothing.
+6. Google: on a turn with no summary shown, `create_booking` is not in the request.
+7. `confirmation.py`'s decisions, the judges and `*.thresholds.json` are not looser: their tests pass unedited, and the diff of the scripts only adds checks or names the new step.
+8. A diary turn sends the same request bytes as before (pinned), apart from the new correction after a wrong language. Otherwise the whole diary set is played too.
+9. Paid, Haiku, on the Mac: `booking` at least 98% of the bookings and every safety case 3 of 3; `whatsapp` and `receptionist` at their marks; `keepable` with no booking the salon cannot keep;
+   B1 to B3 at 12 runs each, B1 with no `create_booking` call. A missed mark goes back to the owner.
+10. Recorded chats replay with no key; `make verify` green in CI.
+
+### Haiku budget (at most 1.50 USD for the task; prices from T352's and T353's runs)
+| Order | Run | USD, about |
+|---|---|---|
+| 1 | New cases, and B1 to B3 at 12 runs | 0.12 |
+| 2 | `receptionist`, then `booking` | 0.03 + 0.30 |
+| 3 | `whatsapp`, then `keepable` | 0.17 + 0.15 |
+| 4 | Recordings: receptionist, WhatsApp, simulation | 0.05 |
+| | **One clean pass** | **0.82** |
+| 5 | `booking` and `whatsapp` once more after a fix | 0.47 |
+
+With one repeat 1.29. There is no money for a second repeat: then it stops and the owner is asked. The week: about 5.81 of 8 is spent and up to 0.20 goes to T353, so about 1.99 is
+left. It fits this week only if no other task runs paid tests (T373 has some too). From 6 January T343's 1.78 leaves the seven days, and there is room for both.
+Every run stops at the first safety miss. Not played: `diary` (criterion 8; about 0.19 if it must be).
+
+### Order and clashes
+- **After T353 (#228):** the same files (`loop.py`, `prompt.py`, `configuration.py`, `tools/{booking,contracts,diary_summary}.py`, `scripts/*_evals.py`).
+- **After T381:** it changes `loop.py` and `turn.py`, and was approved first. Until then only new files can be prepared (eval cases, the language check as a module of its own).
+- **Beside T373:** it leaves the receptionist's code alone. Shared: `scripts/run_evals.py`, texts and documents. **Beside T387, T378, T383:** no shared code.
+
+### Files likely touched
+`modules/receptionist/{loop,prompt,language,diary_reply,configuration,texts}.py`, `modules/tools/{booking,contracts,chat,service}.py`, a Google part of the summary,
+`scripts/{booking,whatsapp}_evals.py` (Guarded: another thread reads and merges), `packages/eval-datasets/`, cassettes, ADR-030 note, overview.
+
+### Review panel
+`reviewer` (the guard and the stored summary), `eval-engineer` and `qa-reviewer` (`ai`), then `verifier`. Paid runs, then the merge, on the owner's Mac.
+
+### Risks
+- T343 and T352 went over several paid rounds. Code-written summaries ended that for the diary; on Google that is an expectation, not a result.
+- Hiding `create_booking` makes two versions of the saved prompt, so a booking chat costs up to about 0.0013 USD more (a chat is about 0.002 now).
+- Two misses in 51 are noise-sized: a clean pass shows that the causes are gone, not that she never errs.
+
+### Owner approval
+Needed: yes, a change in what the AI does, with paid tests · Given on: not yet
