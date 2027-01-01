@@ -12,12 +12,14 @@ attempts count toward no limit."""
 
 import asyncio
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 import pytest
 from aibos_api.modules.channels.faults import RetryPolicy
+from aibos_api.modules.integrations.calendar_port import CalendarCode, CalendarError
+from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.llm import (
     AuthenticationFailed,
     InvalidOutput,
@@ -42,9 +44,12 @@ from tests.integration.test_whatsapp_turn import (  # noqa: F401
     LIMITS,
     Chat,
     api_engine,
+    booking,
     chat,
     engine,
+    read_back_of,
     said,
+    with_buttons,
 )
 
 pytestmark = pytest.mark.anyio
@@ -283,22 +288,19 @@ async def test_down_for_over_an_hour_the_chat_waits_for_a_person_once(
 # --- criterion 3: only when safe ------------------------------------------------------
 
 
+LEAVE_A_MESSAGE = ToolCall(
+    id="toolu_m",
+    name="take_message",
+    input={"name": "רוני", "phone": "0501234567", "message": "תגידו לדנה שאאחר"},
+)
+
+
 async def test_a_turn_that_wrote_and_then_failed_is_never_tried_again(
     chat: Chat,
 ) -> None:
     chat.inbound("תגידו לדנה שאאחר, 0501234567")
     chat.model.queue += [
-        asking(
-            ToolCall(
-                id="toolu_m",
-                name="take_message",
-                input={
-                    "name": "רוני",
-                    "phone": "0501234567",
-                    "message": "תגידו לדנה שאאחר",
-                },
-            )
-        ),
+        asking(LEAVE_A_MESSAGE),
         down(),
     ]
     report = await turn(chat)
@@ -385,7 +387,9 @@ async def test_over_the_cap_the_next_try_asks_no_model(chat: Chat) -> None:
     await turn(chat, limits=replace(LIMITS, business_cap_usd=Decimal(0)))
 
     assert chat.asked() == asked
-    assert chat.bodies() == [HOLDING, texts.CAP_REACHED["he"]]
+    assert chat.bodies() == [HOLDING, TEAM]
+    assert endings(chat)[-1] == "budget_exhausted"
+    assert handoffs(chat) == ["receptionist_failed"]
 
 
 # --- the attempts count toward no limit -----------------------------------------------
@@ -468,6 +472,7 @@ async def test_the_owner_reads_one_answered_turn_not_the_tries(
     assert waiting["turns"][0]["greeting"] == chat.greeting
     (row,) = (await rows_of(api))["rows"]
     assert row["counts"]["failed_turns"] == 0
+    assert (row["outcome"], waiting["outcome"]) == ("failed", "failed")
 
     chat.model.queue.append(said("120 שקלים"))
     age(chat, 600)
@@ -479,3 +484,191 @@ async def test_the_owner_reads_one_answered_turn_not_the_tries(
     assert answered["turns"][0]["greeting"] == chat.greeting
     (row,) = (await rows_of(api))["rows"]
     assert row["counts"]["failed_turns"] == 0
+    assert (row["outcome"], answered["outcome"]) == ("answered", "answered")
+
+
+# --- a try that ends in anything but an answer asks a person --------------------------
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        (InvalidOutput("x"), "model_invalid_output"),
+        (SpendLimitReached("x"), "budget_exhausted"),
+    ],
+)
+async def test_a_try_that_fails_another_way_asks_a_person(
+    chat: Chat, error: BaseException, code: str
+) -> None:
+    chat.inbound("כמה עולה תספורת?")
+    await fails(chat, 1)
+    chat.model.queue.append(error)
+
+    report = await turn(chat)
+
+    assert report.deferred_seconds is None
+    assert endings(chat) == ["model_overloaded retry", code]
+    assert handoffs(chat) == ["receptionist_failed"]
+    assert chat.bodies() == [HOLDING, TEAM]
+
+
+async def test_a_platform_cap_reached_while_she_waits_asks_a_person(
+    chat: Chat,
+) -> None:
+    async def reached() -> bool:
+        return True
+
+    chat.inbound(kind="audio", handled="fixed_reply")
+    chat.inbound("היי")
+    await fails(chat, 1)
+
+    await turn(
+        chat,
+        limits=replace(LIMITS, business_cap_usd=Decimal(0)),
+        platform_reached=reached,
+    )
+
+    assert handoffs(chat) == ["receptionist_failed"]
+    assert chat.bodies()[-1] == TEAM
+
+
+async def test_a_message_that_passes_a_day_while_being_tried_asks_a_person(
+    chat: Chat,
+) -> None:
+    chat.inbound("אפשר תור?")
+    await fails(chat, 1)
+    chat.now += timedelta(hours=25)
+    age(chat, 600)
+    asked = chat.asked()
+
+    await turn(chat)
+
+    assert chat.asked() == asked
+    assert handoffs(chat) == ["receptionist_failed"]
+    assert chat.bodies() == [HOLDING]  # the window is closed: nothing can be sent
+
+
+@pytest.mark.parametrize(
+    "error", [InvalidOutput("x"), RequestRejected("x"), SpendLimitReached("x")]
+)
+async def test_a_turn_that_wrote_and_failed_any_way_asks_a_person_at_once(
+    chat: Chat, error: BaseException
+) -> None:
+    chat.inbound("תגידו לדנה שאאחר, 0501234567")
+    chat.model.queue += [asking(LEAVE_A_MESSAGE), error]
+
+    await turn(chat)
+
+    assert chat.number("select count(*) from public.messages_taken") == 1
+    assert handoffs(chat) == ["receptionist_failed"]
+    assert chat.bodies() == [TEAM]
+
+
+# --- a write the deadline cut, and a booking nobody knows the end of ------------------
+
+
+async def test_a_booking_the_real_deadline_cut_is_never_tried_again(
+    chat: Chat,
+) -> None:
+    """The calendar answers after the turn's deadline. The write goes on behind it, so
+    at the turn's end there is no row that shows it."""
+    chat.inbound("אפשר תספורת אישה ביום שלישי בעשר?")
+    chat.model.queue.append(with_buttons(read_back_of(10)))
+    await turn(chat)
+    age(chat, 60)
+    calendar = chat.calendar
+    assert isinstance(calendar, FakeCalendar)
+    done = asyncio.Event()
+
+    async def slow(operation: str) -> None:
+        if operation == "create_event":
+            await asyncio.sleep(3.0)
+            done.set()
+
+    calendar.before_call = slow
+    chat.inbound("כן")
+    chat.model.queue.append(asking(booking()))
+
+    report = await turn(chat, turn_deadline_seconds=1.5)
+
+    assert report.deferred_seconds is None
+    assert endings(chat)[-1] == "turn_timeout"
+    assert handoffs(chat) == ["receptionist_failed"]
+    # the write finishes behind the turn: one booking, and no second try makes another
+    await done.wait()
+    for _ in range(100):
+        if chat.number("select count(*) from public.bookings") == 1:
+            break
+        await asyncio.sleep(0.05)
+    assert chat.number("select count(*) from public.bookings") == 1
+
+
+async def test_a_booking_with_an_unknown_result_then_a_fault_is_never_tried_again(
+    chat: Chat,
+) -> None:
+    chat.inbound("אפשר תספורת אישה ביום שלישי בעשר?")
+    chat.model.queue.append(with_buttons(read_back_of(10)))
+    await turn(chat)
+    age(chat, 60)
+    calendar = chat.calendar
+    assert isinstance(calendar, FakeCalendar)
+    calendar.fail("create_event", CalendarCode.TIMEOUT, after_effect=True)
+
+    async def the_read_back_fails_too(operation: str) -> None:
+        if operation == "get_event" and "create_event" in calendar.calls:
+            raise CalendarError(CalendarCode.TIMEOUT)
+
+    calendar.before_call = the_read_back_fails_too
+    chat.inbound("כן")
+    chat.model.queue += [asking(booking()), down()]
+
+    report = await turn(chat)
+
+    assert report.deferred_seconds is None
+    assert chat.table(
+        "select error_code from public.tool_invocations where business_id = "
+        f"'{chat.business}'"
+    ) == ["booking_unconfirmed"]
+    assert handoffs(chat) == ["receptionist_failed"] and chat.bodies()[-1] == TEAM
+
+
+async def test_taken_over_while_the_model_works_no_retry_and_no_second_handoff(
+    chat: Chat,
+) -> None:
+    chat.inbound("היי")
+    chat.model.queue.append(down())
+    chat.model.hold = True
+    running = asyncio.create_task(turn(chat))
+    await chat.model.entered.wait()
+    (conversation,) = chat.chats()
+    chat.table(
+        "insert into public.handoffs (business_id, conversation_id, reason, summary) "
+        f"values ('{chat.business}', '{conversation}', 'owner_took_over', 'נלקחה')"
+    )
+    chat.model.hold = False
+    chat.model.release.set()
+
+    report = await running
+
+    assert report.deferred_seconds is None
+    assert handoffs(chat) == ["owner_took_over"]
+    assert HOLDING not in chat.bodies()
+
+
+async def test_the_window_closing_while_she_works_on_a_try_asks_a_person(
+    chat: Chat,
+) -> None:
+    chat.inbound("אפשר תור?")
+    await fails(chat, 1)
+    chat.model.queue.append(said("כן, אפשר"))
+    chat.model.entered.clear()
+    chat.model.hold = True
+    running = asyncio.create_task(turn(chat))
+    await chat.model.entered.wait()
+    chat.now += timedelta(hours=25)
+    chat.model.hold = False
+    chat.model.release.set()
+    await running
+
+    assert chat.bodies() == [HOLDING]
+    assert handoffs(chat) == ["receptionist_failed"]

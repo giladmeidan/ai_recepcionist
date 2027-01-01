@@ -9,19 +9,29 @@ a token that reads fine clears the mark; Meta not answering stores nothing; a to
 owner replaced meanwhile is never marked by the old one's result; only the job's own
 business is marked."""
 
+import logging
 import uuid
-from collections.abc import Iterator
+from typing import Any
 
 import pytest
+from aibos_api.modules.channels import turn as turn_module
 from aibos_api.modules.channels.fake_graph import FakeGraph
+from aibos_api.modules.channels.faults import (
+    ACCOUNT_REFUSED_SUMMARY,
+    TOKEN_REFUSED_SUMMARY,
+    UNANSWERED_REFUSED_SUMMARY,
+)
+from aibos_api.modules.channels.jobs import RECOVER_AFTER_SECONDS
+from aibos_api.modules.channels.outbox import SendReport
 
-from tests.integration.test_businesses import AuthUsers, Seed, Target, seed
+from tests.integration.test_businesses import AuthUsers, Seed, seed
 from tests.integration.test_channel_tables import built, throwaway  # noqa: F401
 from tests.integration.test_conversations_inbox import (  # noqa: F401 - fixtures
     OWNER_TEXT,
     Api,
     api,
 )
+from tests.integration.test_receptionist_turn import asking
 from tests.integration.test_whatsapp_graph import (  # noqa: F401 - fixtures
     NUMBER,
     TOKEN,
@@ -33,47 +43,17 @@ from tests.integration.test_whatsapp_graph import (  # noqa: F401 - fixtures
     seal,
     worker,
 )
-from tests.integration.test_whatsapp_pause import handed_off
+from tests.integration.test_whatsapp_pause import HANDOFF, age_all, handed_off
 from tests.integration.test_whatsapp_turn import (  # noqa: F401 - fixtures
     Chat,
     api_engine,
     engine,
     said,
 )
-from tests.support.throwaway_db import JobPrincipal
 
 pytestmark = pytest.mark.anyio
 
 NEW_TOKEN = "EAAB-integration-second-token-1a2b3c"
-
-
-@pytest.fixture(autouse=True)
-def job_may_mark(throwaway: Target, built: tuple[str, JobPrincipal]) -> Iterator[None]:
-    """The grant and the policy of T381's migration, which another branch holds: added
-    here only when this database has them not, and then taken away again."""
-    role = built[1].role
-    (has,) = throwaway.sql(
-        f"select has_column_privilege('{role}', 'public.channel_connections', "
-        "'last_check_code', 'update')"
-    )
-    if has == "t":
-        yield
-        return
-    own = "business_id = (select private.job_business_id())"
-    throwaway.sql(
-        "grant update (last_checked_at, last_check_code, updated_at) on "
-        f"public.channel_connections to {role}; create policy t381_test_job_update "
-        f"on public.channel_connections for update to {role} using ({own}) "
-        f"with check ({own})"
-    )
-    try:
-        yield
-    finally:
-        throwaway.sql(
-            "drop policy t381_test_job_update on public.channel_connections; revoke "
-            "update (last_checked_at, last_check_code, updated_at) on "
-            f"public.channel_connections from {role}"
-        )
 
 
 def mark(world: Chat) -> str:
@@ -106,6 +86,13 @@ def marked_already(world: Chat) -> None:
     )
 
 
+def summaries(world: Chat) -> list[str]:
+    return world.table(
+        "select summary from public.handoffs "
+        f"where business_id = '{world.business}' order by created_at, id"
+    )
+
+
 def token_stops_working(graph: FakeGraph) -> None:
     graph.numbers[NUMBER].token = "no longer this one"
 
@@ -115,8 +102,12 @@ def answers(world: Chat, text: str = "תספורת עולה 120 שקלים") -> 
 
 
 async def test_a_refused_token_marks_the_card_and_asks_a_person_within_the_job(
-    chat: Chat, worker: Worker, graph: FakeGraph
+    chat: Chat,
+    worker: Worker,
+    graph: FakeGraph,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    caplog.set_level(logging.DEBUG)
     chat.inbound("כמה עולה תספורת?")
     answers(chat)
     token_stops_working(graph)
@@ -128,6 +119,9 @@ async def test_a_refused_token_marks_the_card_and_asks_a_person_within_the_job(
     assert mark(chat) == "token_refused"
     assert marks(chat) == ["token_refused"]
     assert handoffs(chat) == ["receptionist_failed"]
+    assert summaries(chat) == [TOKEN_REFUSED_SUMMARY]
+    assert "whatsapp connection needs reconnect" in caplog.text
+    assert TOKEN not in caplog.text
     # the job again sends nothing and records nothing twice
     await worker.run()
     assert graph.calls == ["typing", "send", "read"]
@@ -160,7 +154,7 @@ async def test_an_account_refusal_asks_a_person_and_marks_nothing(
 
     assert delivery_of(chat) == ["1.1:failed:account_refused:"]
     assert "read" not in graph.calls and mark(chat) == "-"
-    assert handoffs(chat) == ["receptionist_failed"]
+    assert summaries(chat) == [ACCOUNT_REFUSED_SUMMARY]
 
 
 async def test_a_refusal_that_the_read_does_not_confirm_marks_nothing(
@@ -203,6 +197,7 @@ async def test_while_marked_a_new_message_makes_no_model_call_and_goes_to_a_pers
     assert chat.model.requests == [] and graph.calls == ["read"]
     assert delivery_of(chat) == []
     assert handoffs(chat) == ["receptionist_failed"]
+    assert summaries(chat) == [UNANSWERED_REFUSED_SUMMARY]
     assert marks(chat) == []  # it was marked already
     # her next message is a record of the paused chat: no model, no second handoff
     chat.inbound("הלו?")
@@ -318,3 +313,67 @@ async def test_the_job_marks_only_its_own_business(
         "select coalesce(last_check_code, '-') from public.channel_connections "
         f"where id = '{other}'"
     ) == ["-"]
+
+
+async def test_a_handoff_the_chat_has_already_does_not_hide_the_refusal(
+    chat: Chat, worker: Worker, graph: FakeGraph
+) -> None:
+    """Her hand-over reply is the one Meta refuses: the owner must read that nothing
+    can be sent, not only what the customer asked for."""
+    chat.inbound("אפשר לדבר עם מישהו?")
+    chat.model.queue += [asking(HANDOFF), said("העברתי לצוות", outcome="handed_off")]
+    token_stops_working(graph)
+
+    await worker.run()
+
+    assert handoffs(chat) == ["customer_requested", "receptionist_failed"]
+    assert summaries(chat)[-1] == TOKEN_REFUSED_SUMMARY
+
+
+async def test_a_recovered_reply_refused_for_the_token_marks_and_asks_a_person(
+    chat: Chat, worker: Worker, graph: FakeGraph, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The process died after the ending and before the send: the next job sends it,
+    and that is the send Meta refuses."""
+    chat.inbound("שלום")
+    answers(chat)
+    real = turn_module.deliver_turn
+
+    async def lost(*args: Any, **kwargs: Any) -> SendReport:
+        return SendReport()
+
+    monkeypatch.setattr(turn_module, "deliver_turn", lost)
+    await worker.run()
+    assert graph.calls == ["typing"]
+    monkeypatch.setattr(turn_module, "deliver_turn", real)
+    age_all(chat, RECOVER_AFTER_SECONDS + 5)
+    token_stops_working(graph)
+
+    await worker.run()
+
+    assert delivery_of(chat) == ["1.1:failed:token_refused:"]
+    assert mark(chat) == "token_refused"
+    assert summaries(chat) == [TOKEN_REFUSED_SUMMARY]
+
+
+async def test_a_marked_connection_is_read_again_in_the_job_s_next_round(
+    chat: Chat, worker: Worker, graph: FakeGraph
+) -> None:
+    """Meta did not answer the first read; a message that came while she worked is
+    taken by the same job, which asks again and clears the mark."""
+    marked_already(chat)
+    graph.fail("read", "server_error")
+    chat.inbound("שלום")
+    answers(chat, "שלום!")
+    answers(chat, "120 שקלים")
+
+    async def she_writes_again(operation: str) -> None:
+        if operation == "send" and len(chat.model.requests) == 1:
+            chat.inbound("וכמה עולה תספורת?")
+
+    graph.before = she_writes_again
+
+    await worker.run()
+
+    assert len(chat.model.requests) == 2
+    assert graph.calls.count("read") == 2 and mark(chat) == "ok"

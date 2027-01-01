@@ -13,12 +13,18 @@ change the diary was asked for, a booking with an unknown result, a writing call
 the deadline), is never tried again.
 
 THEN A PERSON (`hand_to_a_person`), in the transaction of the ending: after
-`for_seconds` of tries, at once when a second try is not safe, and at a second failure
-in a row that is not tried again. The ending says `handoff: true`, which sends the line
-that the team will answer. The chat is paused from there, as any handoff pauses it.
+`for_seconds` of tries; at once when a turn that wrote fails in any way; when a message
+that was tried ends in anything but an answer (a spending limit too, and `turn.py` does
+the same for the endings it writes itself); and at a second failure in a row that is not
+tried again. The ending says `handoff: true`, which sends the line that the team will
+answer. The chat is paused from there, as any handoff pauses it.
 
-A reached spending limit and a blocked contact are as before: the ending and nothing
-else. Nothing here logs a text, a name or a number."""
+A REPLY META REFUSED for the token or the account has summaries of its own
+(`tell_of_refusal`): the owner cannot answer before the connection works.
+
+A spending limit reached by a message that never met a fault, and a blocked contact,
+are as before: the ending and nothing else. Nothing here logs a text, a name or a
+number."""
 
 import hashlib
 import uuid
@@ -38,16 +44,25 @@ from aibos_api.modules.receptionist.conversations import (
     retried_turns,
 )
 from aibos_api.modules.receptionist.loop import wrote_something
-from aibos_api.modules.tools import handed_off_sql, record_code_handoff, turn_wrote
+from aibos_api.modules.tools import (
+    handed_off_sql,
+    read_chat_handoffs,
+    record_code_handoff,
+    turn_wrote,
+)
 
 __all__ = [
+    "ACCOUNT_REFUSED_SUMMARY",
     "FAILED_REASON",
     "FAILED_SUMMARY",
     "JITTER",
+    "TOKEN_REFUSED_SUMMARY",
+    "UNANSWERED_REFUSED_SUMMARY",
     "RetryPolicy",
     "ending_of_failure",
     "gap_seconds",
     "hand_to_a_person",
+    "tell_of_refusal",
     "tries_of",
 ]
 
@@ -57,6 +72,21 @@ FAILED_REASON: Final = "receptionist_failed"
 FAILED_SUMMARY: Final = (
     "המזכירה לא הצליחה לענות בשיחה הזאת בגלל תקלה. כדאי לבדוק אם משהו כבר נקבע או "
     "נשמר, ולענות ללקוח."
+)
+# When WhatsApp refuses the business's messages, the owner cannot answer either: what
+# to do first. Her reply did not arrive (the token, or the account), or nothing was
+# written because the connection was already marked. Drafted here, as the one above.
+TOKEN_REFUSED_SUMMARY: Final = (
+    "התשובה האחרונה לא הגיעה ללקוח, כי וואטסאפ מסרב כרגע לשלוח הודעות. קודם חברו "
+    "מחדש את וואטסאפ ב״חיבורים״, ואז ענו כאן."
+)
+ACCOUNT_REFUSED_SUMMARY: Final = (
+    "התשובה האחרונה לא הגיעה ללקוח, כי וואטסאפ מסרב כרגע לשלוח הודעות מהחשבון. "
+    "קודם צריך לתקן את החשבון ב־Meta, ואז לענות כאן."
+)
+UNANSWERED_REFUSED_SUMMARY: Final = (
+    "ההודעה האחרונה של הלקוח לא נענתה, כי וואטסאפ מסרב כרגע לשלוח הודעות. קודם "
+    "חברו מחדש את וואטסאפ ב״חיבורים״, ואז ענו כאן."
 )
 # A gap is up to this share longer, by the chat and the try, so that all the chats one
 # fault hit do not come back in the same second.
@@ -153,6 +183,26 @@ async def hand_to_a_person(
         )
 
 
+async def tell_of_refusal(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    summary: str,
+) -> None:
+    """Ask a person for the chat with `summary`, one of the refusal ones. Also when it
+    has a handoff already (the line that said so was refused too): the newest summary is
+    the one the owner reads. Nothing when that is already this one."""
+    have = await read_chat_handoffs(session, business_id, conversation_id, 100)
+    if not have or have[-1].summary != summary:
+        await record_code_handoff(
+            session,
+            business_id,
+            conversation_id,
+            reason=FAILED_REASON,
+            summary=summary,
+        )
+
+
 async def ending_of_failure(
     session: AsyncSession,
     rows: list[EventRow],
@@ -166,24 +216,20 @@ async def ending_of_failure(
 ) -> dict[str, object]:
     """What joins the `turn_failed` ending of `turn`, whose chat's rows these are; the
     handoff, when there is one, is written in the same transaction."""
-    if failure.code == "budget_exhausted" or await is_blocked(
-        session, business_id, contact_id
-    ):
+    if await is_blocked(session, business_id, contact_id):
         return {}
+    message = message_of(rows, turn)
+    sources = frozenset(() if message is None else message.payload.get("sources", ()))
+    tries = tries_of(rows, sources)
+    wrote = (
+        failure.doubt
+        or wrote_something(rows, turn)
+        or await turn_wrote(session, business_id, conversation_id, turn)
+    )
     if failure.retriable:
-        message = message_of(rows, turn)
-        sources = frozenset(
-            () if message is None else message.payload.get("sources", ())
-        )
-        tries = tries_of(rows, sources)
         since = max((t.age_seconds for t in tries), default=0.0)
-        safe = (
-            not failure.doubt
-            and not wrote_something(rows, turn)
-            and not await turn_wrote(session, business_id, conversation_id, turn)
-            and not await _handed(session, business_id, conversation_id)
-        )
-        if safe and since < policy.for_seconds:
+        handed = await _handed(session, business_id, conversation_id)
+        if not (wrote or handed) and since < policy.for_seconds:
             told = await session.scalar(
                 _TOLD,
                 {
@@ -193,7 +239,11 @@ async def ending_of_failure(
                 },
             )
             return {"retry": True, "notify": not told}
-    elif not _failed_before(rows, turn):
+    elif not (
+        wrote
+        or tries
+        or (failure.code != "budget_exhausted" and _failed_before(rows, turn))
+    ):
         return {}
     await hand_to_a_person(session, business_id, conversation_id)
     return {"handoff": True}

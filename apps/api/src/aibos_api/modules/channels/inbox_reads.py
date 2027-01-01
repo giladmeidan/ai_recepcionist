@@ -22,8 +22,8 @@ question she could not answer), `failed_turns` (a turn that ended in a failure t
 reached the customer's chat: not the silent records `paused`, `duplicate` and
 `interrupted`, and not a try that is repeated, T381) and `refused_tools` (a tool call
 the code refused). The OUTCOME `failed`
-is either of the last two. Cost is the sum of `llm_calls.cost_usd` of the contact's
-chats, in USD.
+is either of the last two, or a chat whose message waits for its next try. Cost is the
+sum of `llm_calls.cost_usd` of the contact's chats, in USD.
 
 ORDER AND PAGES: those who wait, then the paused ones already answered, then the rest;
 in each the newest message first, then the contact's id (a total order). A page is
@@ -513,6 +513,15 @@ _FAILED = (
     "and x.payload ->> 'retry' is distinct from 'true'"
 )
 
+# T381: the chat's last turn is a try that will be repeated: nothing answered it yet.
+_RETRYING = (
+    "exists (select 1 from public.conversation_events x "
+    "where x.business_id = c.business_id and x.conversation_id = c.id "
+    "and x.kind = 'turn_failed' and x.payload ->> 'retry' = 'true' "
+    "and x.turn = (select max(y.turn) from public.conversation_events y "
+    "where y.business_id = c.business_id and y.conversation_id = c.id))"
+)
+
 # Per chat, one row: the counts, the cost, whether it was given back and how long it has
 # been quiet. `rn` = 1 is the contact's newest chat.
 _STATS = (
@@ -526,6 +535,7 @@ _STATS = (
     " as unanswered, "
     f"{_count('conversation_events', _FAILED)}"
     " as failed_turns, "
+    f"{_RETRYING} as retrying, "
     "(select coalesce(sum(x.cost_usd), 0) from public.llm_calls x "
     "where x.business_id = c.business_id and x.conversation_id = c.id) as cost, "
     "extract(epoch from (now() - coalesce((select max(e.created_at) "
@@ -720,7 +730,7 @@ def _page_sql(filter_: InboxFilter, *, search: bool) -> TextClause:
         "g.rank > 0 as paused, coalesce(p.answered, false) as answered, "
         "n.handoffs as n_handoffs, n.bookings as n_bookings, "
         "n.messages as n_messages, n.leads as n_leads, n.unanswered as n_unanswered, "
-        "n.failed_turns + n.refused_tools as n_failures, "
+        "n.failed_turns + n.refused_tools + n.retrying::int as n_failures, "
         "t.chats, t.handoffs, t.bookings, t.messages, t.leads, t.unanswered, "
         "t.failed_turns, t.refused_tools, t.cost, k.phone, "
         "exists (select 1 from blocked o where o.contact_id = g.contact_id) "
@@ -1149,7 +1159,7 @@ def _chat_outcome(c: Row[Any], state: ChatState) -> Outcome:
         messages_taken=c.messages,
         leads=c.leads,
         unanswered=c.unanswered,
-        failures=c.failed_turns + c.refused_tools,
+        failures=c.failed_turns + c.refused_tools + c.retrying,
     )
 
 

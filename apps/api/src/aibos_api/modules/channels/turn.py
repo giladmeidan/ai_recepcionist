@@ -99,6 +99,11 @@ was refused by the provider is greeted by the next one.
 
 THE PHONE the core is given is the contact's VERIFIED phone, only (`contact_for_core`).
 
+A TRIED MESSAGE IS NEVER DROPPED (T381 part A; the rules are `faults.py`). One that
+was tried and now ends with no answer, in a turn this module closes itself or because
+the window closed while she worked, asks a person, with the team's line where one can
+be sent.
+
 A REFUSED TOKEN OR ACCOUNT (T381 part B). Meta refusing the token on any send, the
 owner's replies included, makes the job confirm it with the free read of the number and
 mark the card (`reconnect.ConnectionWatch`). A reply of hers that Meta refused for the
@@ -142,10 +147,14 @@ from aibos_api.modules.billing.entitlements import (
 )
 from aibos_api.modules.channels.blocks import CONTACT_BLOCKED, is_blocked
 from aibos_api.modules.channels.faults import (
+    ACCOUNT_REFUSED_SUMMARY,
+    TOKEN_REFUSED_SUMMARY,
+    UNANSWERED_REFUSED_SUMMARY,
     RetryPolicy,
     ending_of_failure,
     gap_seconds,
     hand_to_a_person,
+    tell_of_refusal,
     tries_of,
 )
 from aibos_api.modules.channels.inbox import (
@@ -366,14 +375,13 @@ async def _rounds(
     report: TurnReport,
     checked: list[Destination],
 ) -> None:
-    refused: bool | None = None  # T381: a marked connection, read once a job
     for _ in range(MAX_ROUNDS):
         waited = await _staff_round(deps, business_id, payload, report)
         if waited is not None:
             report.deferred_seconds = waited.seconds
             await deps.defer(waited.seconds)
             return
-        claim = await _claim(deps, business_id, payload, refused)
+        claim = await _claim(deps, business_id, payload, None)
         if isinstance(claim, _Recheck):
             assert deps.connection is not None
             refused = await deps.connection.confirm(clear=True)
@@ -395,6 +403,13 @@ async def _rounds(
             sent = await deliver_turn(deps, claim.destination, report)
             _add(report.sent, sent)
             await _after_refusal(deps, claim.destination, sent, hers=True)
+        if claim.again and report.skipped > skipped_before:
+            # T381: the window closed while she worked on a message that was tried.
+            async with deps.side() as session:
+                await lock_conversation(session, claim.destination.conversation_id)
+                await hand_to_a_person(
+                    session, business_id, claim.destination.conversation_id
+                )
         # A reply the window kept back was never sent: it is no turn the customer had.
         if claim.begun is not None and report.skipped == skipped_before:
             checked.append(claim.destination)
@@ -426,8 +441,13 @@ async def _after_refusal(
     if hers:
         async with deps.side() as session:
             await lock_conversation(session, destination.conversation_id)
-            await hand_to_a_person(
-                session, destination.business_id, destination.conversation_id
+            await tell_of_refusal(
+                session,
+                destination.business_id,
+                destination.conversation_id,
+                TOKEN_REFUSED_SUMMARY
+                if MessagingCode.TOKEN_REFUSED in sent.refused
+                else ACCOUNT_REFUSED_SUMMARY,
             )
     if deps.connection is not None and MessagingCode.TOKEN_REFUSED in sent.refused:
         await deps.connection.confirm(clear=False)
@@ -1102,7 +1122,20 @@ async def _claim(
             *,
             silent: bool = False,
             max_turns: int = MAX_TURNS,
+            own_line: bool = False,
         ) -> _Claim | None:
+            # T381: a message that was tried and now ends with no answer goes to a
+            # person, with the team's line where one can be sent. A paused chat has its
+            # person, and her own limit's line hands over itself (`own_line`).
+            gave_up = (
+                bool(tries)
+                and kind == "turn_failed"
+                and ending.get("code") != PAUSED
+                and not own_line
+            )
+            if gave_up and "skipped" not in ending:
+                ending = {**ending, "notify": True, "handoff": True}
+                silent = False
             inbound = Inbound(
                 conversation_id=conversation,
                 channel=CHANNEL,
@@ -1123,6 +1156,8 @@ async def _claim(
                 ending,
                 max_turns=max_turns,
             )
+            if gave_up:
+                await hand_to_a_person(session, business_id, conversation)
             if begun is None:
                 return None
             return _Claim(_with_turn(destination, begun.turn), None, None, silent)
@@ -1164,7 +1199,9 @@ async def _claim(
                 silent=True,
                 max_turns=MAX_LOGGED_TURNS,
             )
-            await hand_to_a_person(session, business_id, conversation)
+            await tell_of_refusal(
+                session, business_id, conversation, UNANSWERED_REFUSED_SUMMARY
+            )
             return stuck
         if deps.faults is not None and tries:
             # T381: a message being tried again waits its gap, however the job was
@@ -1209,6 +1246,7 @@ async def _claim(
                 "turn_failed",
                 {"code": decision.code, "notify": decision.notify},
                 silent=not decision.notify,
+                own_line=decision.notify and decision.code in CONTACT_CODES,
             )
             if (
                 stopped is not None
