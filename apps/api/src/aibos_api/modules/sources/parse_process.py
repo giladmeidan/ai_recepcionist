@@ -225,6 +225,10 @@ async def _end(process: asyncio.subprocess.Process) -> None:
     """Killed, not asked, with whatever it started (it has a process group of its own),
     and waited for. What left that group can hold the output open or keep writing to
     it: the drain ends by time and by size, and the pipe is then closed on it."""
+    # Also when the child has ended and been waited for: what it started may still be
+    # in its group, and while it is, nothing else is given the group's number. With the
+    # group empty, the signal finds nothing; for it to reach a stranger, the number
+    # would have to be given out again, to a group's leader, in the moment since.
     # PermissionError: macOS answers it for a group whose processes have all ended.
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(process.pid, signal.SIGKILL)
