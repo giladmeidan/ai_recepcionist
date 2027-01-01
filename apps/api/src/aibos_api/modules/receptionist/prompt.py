@@ -51,6 +51,17 @@ sends v11's request.
 it, in every language, and what to do with the salon's questions is said only beside
 them.
 
+`receptionist-diary-change-v2` (T353) is a diary turn about an appointment the customer
+has (`change_sentences`): while one is ahead and she may book, one place of rule 6 is
+another sentence, the permissions block has a line for `propose_change`, that tool is
+shown, and `<customer_appointments>` (the diary's list, as it stands now) takes the
+place of `<earlier_bookings>` in the last message. Where nothing of this chat's is ahead
+any more, the last message says so instead. `RULES` itself and every other turn's
+request are unchanged. `-change-v3` (paid run 1): `propose_change` requires `start`
+and `person`, its hint for a move with no time says to call again with it, a call
+refused the same way twice is told so, and a hand-over is held once where the
+appointment cannot be changed here.
+
 The prompt version is bumped, and the evals re-run, whenever any sentence here changes
 once it is released (`.claude/rules/ai.md`). `receptionist-v1` is T105's prompt, the one
 T108's first full eval run judged. `receptionist-v2` (T108 round 1: notes for the team
@@ -112,7 +123,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from aibos_api.modules.llm import Message, SystemBlock, ToolSpec
-from aibos_api.modules.receptionist import texts
+from aibos_api.modules.receptionist import change_sentences, texts
 from aibos_api.modules.receptionist.configuration import render_configuration
 from aibos_api.modules.receptionist.diary_sentences import (
     DIARY_PROMPT_VERSION,
@@ -143,8 +154,10 @@ from aibos_api.modules.tools import (
     CalendarPort,
     EarlierBooking,
     PeopleRules,
+    PresentAppointment,
     business_zone,
     chat_tools,
+    describe_change_tool,
     is_open_now,
     knows_people,
 )
@@ -312,6 +325,16 @@ Never offer a time or a booking you cannot make.
 - "facts": the keys, copied exactly, of every <salon_data> entry your reply states \
 (for example "services/2" or "location"), at most {MAX_FACTS}; an empty list when your \
 reply states none."""
+
+
+def _with_change_rule(rules: str) -> str:
+    """`RULES` for a turn that may move or cancel: one place of rule 6 is another."""
+    before = change_sentences.RULE_6_BEFORE
+    assert rules.count(before) == 1
+    return rules.replace(before, change_sentences.RULE_6_AFTER)
+
+
+RULES_WITH_CHANGE = _with_change_rule(RULES)
 
 WISHES_HEADER = (
     "The owner's wishes (tone, topics to avoid, when to hand over to a person; "
@@ -743,6 +766,52 @@ def earlier_block(
     )
 
 
+def appointments_block(
+    appointments: Sequence[PresentAppointment],
+    time_zone: str,
+    *,
+    more: bool = False,
+    others: Sequence[EarlierBooking] = (),
+) -> str:
+    """The customer's appointments as our diary has them now (T353), numbered for
+    `propose_change`; `others` are bookings of another calendar, which cannot be changed
+    here. Every value a customer typed or the salon wrote is escaped and quoted."""
+    zone = business_zone(time_zone)
+
+    def when(start: datetime) -> str:
+        local = start.astimezone(zone)
+        return f"{WEEKDAYS[local.weekday()]} {local:%Y-%m-%d} {local:%H:%M}"
+
+    lines = [
+        f"{a.number}. service: {_quoted(a.service)} | {when(a.start)} | "
+        f"with {_quoted(a.person)} | name: {_quoted(a.name)} | "
+        + (
+            change_sentences.CHANGEABLE
+            if a.changeable
+            else change_sentences.NOT_CHANGEABLE
+        )
+        for a in appointments
+    ]
+    lines += [
+        f"- service: {_quoted(b.service_name)} | {when(b.start)} | "
+        f"name: {_quoted(b.customer_name)} | {change_sentences.NOT_CHANGEABLE}"
+        for b in others
+    ]
+    lines.append(
+        change_sentences.APPOINTMENTS_MORE
+        if more
+        else change_sentences.APPOINTMENTS_ALL
+    )
+    return "\n".join(
+        [
+            "<customer_appointments>",
+            change_sentences.APPOINTMENTS_HEAD,
+            *lines,
+            "</customer_appointments>",
+        ]
+    )
+
+
 def diary_block(people: PeopleRules) -> str:
     """What this salon's booking rules add to the last message: its questions, and that
     customers do not choose who. Empty when it has neither."""
@@ -800,14 +869,21 @@ def history_messages(history: Sequence[TurnView]) -> list[Message]:
 
 
 def tool_specs(
-    document: SnapshotDocument, calendar: CalendarPort | None
+    document: SnapshotDocument,
+    calendar: CalendarPort | None,
+    *,
+    change: bool = False,
 ) -> tuple[ToolSpec, ...]:
     """The tools this chat shows the model: the same for every turn of a chat (they are
     the first thing the cache prefix holds), because the pinned version and the calendar
-    do not change under it."""
+    do not change under it. On our own diary `change` adds `propose_change` (T353), by
+    name among the others."""
+    tools = list(chat_tools(document, calendar))
+    if change:
+        tools = sorted([*tools, describe_change_tool()], key=lambda t: t.name)
     return tuple(
         ToolSpec(name=t.name, description=t.description, input_schema=t.input_schema)
-        for t in chat_tools(document, calendar)
+        for t in tools
     )
 
 
@@ -833,6 +909,9 @@ def build_prompt(
     more_earlier: bool = False,
     people: PeopleRules | None = None,
     agreed: str | None = None,
+    appointments: Sequence[PresentAppointment] = (),
+    more_appointments: bool = False,
+    gone: bool = False,
 ) -> Prompt:
     """The whole request body of one turn. `history` is the turns before this one. A
     turn that failed leaves its customer message and no reply; a running turn (which
@@ -843,13 +922,17 @@ def build_prompt(
     from other chats, as code read and checked them (`earlier_block` goes in the last
     message when there is one; `more_earlier`: more exist than are listed). `people`:
     the salon's own booking rules, where `calendar` is its diary, and `agreed` what code
-    says of a yes there (T352)."""
+    says of a yes there (T352). `appointments`: the customer's, as the diary has them
+    now, where she may move or cancel (T353): the change tool, its sentences and the
+    list, with `earlier` (bookings of another calendar) inside it. `gone`: none is ahead
+    and an appointment of this chat's no longer stands."""
     diary = knows_people(calendar)
+    change = bool(appointments)
     permissions = render_configuration(
-        document, calendar=calendar is not None, diary=diary
+        document, calendar=calendar is not None, diary=diary, change=change
     )
     system = (
-        SystemBlock(text=RULES),
+        SystemBlock(text=RULES_WITH_CHANGE if change else RULES),
         SystemBlock(text=permissions),
         SystemBlock(text=render_wishes(document)),
         SystemBlock(text=render_data(document), cache=True),
@@ -871,7 +954,14 @@ def build_prompt(
         wishes.languages if wishes is not None else [HEBREW],
     )
     known = f"{PHONE_KNOWN}\n" if phone_known else ""
-    booked = earlier_block(earlier, document.business.time_zone, more=more_earlier)
+    zone = document.business.time_zone
+    booked = (
+        appointments_block(appointments, zone, more=more_appointments, others=earlier)
+        if change
+        else earlier_block(earlier, zone, more=more_earlier)
+    )
+    if gone and not change:
+        booked = "\n".join(filter(None, [booked, change_sentences.APPOINTMENT_GONE]))
     if booked:
         known += f"{booked}\n"
     asked = "" if people is None else diary_block(people)
@@ -889,12 +979,15 @@ def build_prompt(
         )
     )
     index = entry_index(document)
+    version = DIARY_PROMPT_VERSION if diary else PROMPT_VERSION
+    if change or gone:
+        version = change_sentences.DIARY_CHANGE_PROMPT_VERSION
     return Prompt(
         system=system,
         messages=tuple(messages),
-        tools=tool_specs(document, calendar),
+        tools=tool_specs(document, calendar, change=change),
         index=index,
-        version=DIARY_PROMPT_VERSION if diary else PROMPT_VERSION,
+        version=version,
     )
 
 

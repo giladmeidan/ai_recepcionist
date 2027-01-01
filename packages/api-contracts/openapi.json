@@ -300,6 +300,16 @@
             "title": "Answers",
             "type": "array"
           },
+          "customer_change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CustomerChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "customer_name": {
             "title": "Customer Name",
             "type": "string"
@@ -351,7 +361,8 @@
           "customer_name",
           "phone",
           "status",
-          "answers"
+          "answers",
+          "customer_change"
         ],
         "title": "AppointmentView",
         "type": "object"
@@ -1929,6 +1940,15 @@
         ],
         "title": "CreateBusinessRequest",
         "type": "object"
+      },
+      "CustomerChange": {
+        "description": "What the customer themself did to an appointment through the receptionist\n(T353). A change at the desk clears it.",
+        "enum": [
+          "moved",
+          "cancelled"
+        ],
+        "title": "CustomerChange",
+        "type": "string"
       },
       "DateKind": {
         "description": "What `source_date` is: the document's own date, or the day it was read.",
@@ -18969,7 +18989,7 @@
     },
     "/v1/businesses/{business_id}/diary/free-times": {
       "get": {
-        "description": "The free starts of every active person who does the treatment, for at most 14\nlocal days. Empty for a treatment with no length. Any member.",
+        "description": "The free starts of every active person who does the treatment, for at most 14\nlocal days. Empty for a treatment with no length, unless an appointment is being\nmoved. Any member.",
         "operationId": "list_diary_free_times",
         "parameters": [
           {
@@ -19039,6 +19059,25 @@
               "description": "True: the shortest notice and the last bookable day hold, as for a customer. False: for the desk, only the past is left out.",
               "title": "For Customer",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "The appointment being moved: its own time counts as free, and the times are for its own length.",
+            "in": "query",
+            "name": "moving",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The appointment being moved: its own time counts as free, and the times are for its own length.",
+              "title": "Moving"
             }
           }
         ],

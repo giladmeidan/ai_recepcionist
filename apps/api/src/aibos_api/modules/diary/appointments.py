@@ -110,10 +110,12 @@ async def free_times(
     *,
     staff_id: uuid.UUID | None = None,
     for_customer: bool = True,
+    moving: uuid.UUID | None = None,
 ) -> FreeTimes:
     """The free starts of each active person who does the treatment. For a customer the
     shortest notice and the last bookable day hold; for the desk, only the past is
-    left out."""
+    left out. `moving` names the appointment being moved: its own time counts as free,
+    and the times are for its own length."""
     await require_role(session, business_id, MEMBERS)
     service = (await read_services(session, business_id)).get(service_id)
     if service is None:
@@ -132,6 +134,9 @@ async def free_times(
         and staff_id in (None, person.id)
     ]
     duration = service.duration_minutes
+    if moving is not None:
+        moved = await find_appointment(session, business_id, "id", moving) or _missing()
+        duration = (moved.ends_at - moved.starts_at) // timedelta(minutes=1)
     found: list[StaffFreeTimes] = []
     if duration is not None and first_day <= last_day:
         found = [
@@ -146,6 +151,7 @@ async def free_times(
                 earliest=earliest,
                 first_day=first_day,
                 last_day=last_day,
+                without=moving,
             )
         ]
     else:
@@ -175,9 +181,10 @@ async def people_starts(
     earliest: datetime,
     first_day: date,
     last_day: date,
+    without: uuid.UUID | None = None,
 ) -> list[tuple[StaffView, PersonDay, list[datetime]]]:
     """Each of `people` with what is known of them over the days and their free starts,
-    in the order given. It checks no role."""
+    in the order given; the appointment `without` holds no time. It checks no role."""
     midnight = datetime.min.time()
     days = await _person_days(
         session,
@@ -185,6 +192,7 @@ async def people_starts(
         people,
         datetime.combine(first_day, midnight, tzinfo=zone),
         datetime.combine(last_day + _DAY, midnight, tzinfo=zone),
+        without=without,
     )
 
     def starts_of(person: StaffView) -> list[datetime]:
@@ -242,15 +250,22 @@ def _missing() -> AppointmentView:
 
 
 async def find_appointment(
-    session: AsyncSession, business_id: uuid.UUID, column: str, value: uuid.UUID
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    column: str,
+    value: uuid.UUID,
+    *,
+    receptionist_s: bool = False,
 ) -> AppointmentView | None:
-    """By `id` or `request_key` (never a caller's text). It checks no role."""
+    """By `id` or `request_key` (never a caller's text); `receptionist_s`: only one the
+    receptionist booked. It checks no role."""
     row = (
         (
             await session.execute(
                 text(
                     f"select {APPOINTMENT_COLUMNS} from public.diary_appointments "
                     f"where business_id = :b and {column} = :v"
+                    + (" and by_receptionist" if receptionist_s else "")
                 ),
                 {"b": business_id, "v": value},
             )
@@ -361,14 +376,18 @@ async def insert_appointment(
     )
 
 
-async def _write(
+async def write_appointment(
     session: AsyncSession, sql: str, values: Mapping[str, Any]
-) -> AppointmentView:
+) -> AppointmentView | None:
     """One INSERT or UPDATE of one row, in a savepoint: a lost overlap is `time_taken`
-    and leaves the transaction usable."""
+    and leaves the transaction usable. None: it touched no row."""
     try:
         async with session.begin_nested():
-            row = (await session.execute(text(sql), dict(values))).mappings().one()
+            row = (
+                (await session.execute(text(sql), dict(values)))
+                .mappings()
+                .one_or_none()
+            )
     except IntegrityError as error:
         if not is_overlap(error):
             raise
@@ -378,7 +397,17 @@ async def _write(
         raise invalid(
             "appointment", "value", "a value the diary cannot store"
         ) from None
-    return appointment_view(row)
+    return None if row is None else appointment_view(row)
+
+
+async def _write(
+    session: AsyncSession, sql: str, values: Mapping[str, Any]
+) -> AppointmentView:
+    """A write at the desk. One that touches no row is a refusal, never a success."""
+    written = await write_appointment(session, sql, values)
+    if written is None:
+        raise _wrong_state("changed")
+    return written
 
 
 async def audit_appointment(
@@ -519,7 +548,7 @@ async def move_appointment(
     moved = await _write(
         session,
         "update public.diary_appointments set staff_id = :staff, starts_at = :start, "
-        "ends_at = :end, updated_at = now() "
+        "ends_at = :end, customer_change = null, updated_at = now() "
         "where business_id = :b and id = :id and status = 'booked' "
         f"returning {APPOINTMENT_COLUMNS}",
         {
@@ -552,7 +581,8 @@ async def _set_status(
 ) -> AppointmentView:
     changed = await _write(
         session,
-        "update public.diary_appointments set status = :status, updated_at = now() "
+        "update public.diary_appointments set status = :status, "
+        "customer_change = null, updated_at = now() "
         "where business_id = :b and id = :id and status = :before "
         f"returning {APPOINTMENT_COLUMNS}",
         {

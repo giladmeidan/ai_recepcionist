@@ -9,7 +9,8 @@ route; 8 the same key; 9 no name or phone in the audit or a log; 10 the mode.
 Criterion 6 is the tenant-isolation suite's, and one HTTP case here.
 
 The last part is what a customer's booking asks of the diary (T352): the look and the
-write, run as the worker's job principal and as a member."""
+write, run as the worker's job principal and as a member. After it, a customer's move
+and cancel (T353), at dates years ahead."""
 
 import asyncio
 import json
@@ -17,7 +18,7 @@ import logging
 import traceback
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -28,23 +29,37 @@ from aibos_api.core.db import create_engine, create_session_factory
 from aibos_api.core.errors import AppError
 from aibos_api.core.jobs.business import JobScope, business_scope
 from aibos_api.core.settings import Settings
-from aibos_api.modules.diary.appointments import insert_appointment
+from aibos_api.modules.diary.appointments import insert_appointment, mark_no_show
+from aibos_api.modules.diary.calendar_adapter import DiaryCalendar
 from aibos_api.modules.diary.customer import (
     DiaryRefused,
     Look,
     Refusal,
+    Standing,
     Treatment,
     appointment_by_key,
     customer_book,
+    customer_cancel,
     customer_look,
+    customer_move,
+    customer_upcoming,
 )
 from aibos_api.modules.diary.models import (
     AppointmentAnswer,
     AppointmentStatus,
     AppointmentView,
     CustomerBooking,
+    CustomerChange,
 )
 from aibos_api.modules.identity.service import UserContext, user_session_scope
+from aibos_api.modules.integrations.calendar_port import (
+    CalendarCode,
+    CalendarError,
+    PeopleCode,
+    PeopleRefused,
+    PersonAnswer,
+    TreatmentAsk,
+)
 from aibos_api.modules.llm import SinkBinder
 from sqlalchemy import Engine, event, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
@@ -212,8 +227,9 @@ async def serve(
     target: Target,
     users: AuthUsers,
     llm: SinkBinder | None = None,
+    now: datetime = NOW,
 ) -> AsyncIterator[Diary]:
-    app = create_app(settings, clock=lambda: NOW, llm=llm)
+    app = create_app(settings, clock=lambda: now, llm=llm)
     engine = create_engine(settings)
     factory = create_session_factory(engine)
     app.state.session_factory = factory
@@ -1673,3 +1689,720 @@ async def test_two_times_that_meet_only_through_the_gap_never_both_book(
             "delete from public.diary_appointments "
             f"where business_id = '{diary.business}'"
         )
+
+
+# --- T353: a customer moves or cancels an appointment she booked ---------------------
+
+# Years ahead: the job's UPDATE policy asks the database's clock, not the app's.
+LATER = datetime(2037, 1, 11, 6, 0, tzinfo=UTC)  # 08:00 in Israel
+
+
+def ahead(hour: str, day: int = 12) -> str:
+    return f"2037-01-{day:02}T{hour}:00+02:00"
+
+
+def when(at: str) -> datetime:
+    return datetime.fromisoformat(at)
+
+
+@pytest.fixture
+async def later(throwaway: Target, auth_users: AuthUsers) -> AsyncIterator[Diary]:  # noqa: F811
+    """The desk's app with its clock years ahead."""
+    settings = throwaway.settings.model_copy(update={"app_env": "local"})
+    async for made in serve(settings, throwaway, auth_users, now=LATER):
+        yield made
+
+
+@pytest.fixture
+async def door(
+    later: Diary,
+    built: tuple[str, JobPrincipal],  # noqa: F811
+) -> AsyncIterator[JobScope]:
+    database, principal = built
+    engine = worker_engine(later.target.settings, database, principal)
+    try:
+        yield business_scope(engine, job_role=principal.role)
+    finally:
+        await engine.dispose()
+
+
+class Salon:
+    """Our diary with נועה and דנה on whole hours, and the receptionist's own door:
+    every booking, move and cancellation here is made as the worker's job."""
+
+    def __init__(self, diary: Diary, job: JobScope) -> None:
+        self.diary, self.job, self.business = diary, job, diary.business
+        self.noa = self.dana = ""
+
+    async def open(self, **rules: Any) -> "Salon":
+        await self.diary.own()
+        self.noa, self.dana = (
+            await self.diary.person(),
+            await self.diary.person("דנה"),
+        )
+        await self.rules(**rules)
+        return self
+
+    async def rules(self, **rules: Any) -> None:
+        await self.diary.ok("PUT", "/settings", {"step_minutes": 60, **rules})
+
+    async def book(
+        self, staff: str, at: str, *, now: datetime = LATER, **over: Any
+    ) -> tuple[uuid.UUID, AppointmentView]:
+        booking = asked(staff, at, **over)
+        async with self.job(self.business) as session:
+            made, new = await customer_book(
+                session,
+                self.business,
+                pinned(self.diary),
+                booking,
+                now,
+                verified_phone=VERIFIED,
+                as_job=True,
+            )
+        assert new
+        return booking.request_key, made
+
+    async def move(
+        self,
+        key: uuid.UUID,
+        shown: AppointmentView,
+        staff: str,
+        at: str,
+        *,
+        now: datetime = LATER,
+        **treatment: Any,
+    ) -> tuple[AppointmentView, bool]:
+        async with self.job(self.business) as session:
+            return await customer_move(
+                session,
+                self.business,
+                pinned(self.diary, **treatment),
+                key,
+                Standing(shown.staff_id, shown.starts_at),
+                uuid.UUID(staff),
+                when(at),
+                now,
+                verified_phone=VERIFIED,
+                as_job=True,
+            )
+
+    async def cancel(
+        self, key: uuid.UUID, shown: AppointmentView, *, now: datetime = LATER
+    ) -> tuple[AppointmentView, bool]:
+        async with self.job(self.business) as session:
+            return await customer_cancel(
+                session,
+                self.business,
+                key,
+                Standing(shown.staff_id, shown.starts_at),
+                now,
+                as_job=True,
+            )
+
+    async def starts(
+        self,
+        key: uuid.UUID | None,
+        day: int = 12,
+        *,
+        now: datetime = LATER,
+    ) -> dict[str, list[str]]:
+        """A customer's look of one day, for moving the appointment of `key`."""
+        async with self.job(self.business) as session:
+            found = await customer_look(
+                session,
+                self.business,
+                pinned(self.diary),
+                date(2037, 1, day),
+                date(2037, 1, day),
+                now,
+                verified_phone=VERIFIED,
+                as_job=True,
+                moving=key,
+            )
+        return {str(p.staff_id): [f"{s:%H:%M}" for s in p.starts] for p in found.people}
+
+    async def changeable(
+        self, *keys: uuid.UUID, now: datetime = LATER
+    ) -> list[tuple[uuid.UUID, bool]]:
+        async with self.job(self.business) as session:
+            found = await customer_upcoming(
+                session, self.business, keys, now, as_job=True
+            )
+        return [(one.request_key, one.changeable) for one in found]
+
+    def stored(self) -> list[str]:
+        """`<day> <time> <person> <status> <customer's change>` of each."""
+        return self.diary.target.sql(
+            "select to_char(a.starts_at at time zone 'Asia/Jerusalem', 'DD HH24:MI') "
+            "|| ' ' || s.name || ' ' || a.status || ' ' "
+            "|| coalesce(a.customer_change, '-') "
+            "from public.diary_appointments a join public.diary_staff s "
+            "on s.business_id = a.business_id and s.id = a.staff_id "
+            f"where a.business_id = '{self.business}' order by a.starts_at, s.name"
+        )
+
+    def changes(self) -> list[tuple[str, Json]]:
+        return [
+            one
+            for one in self.diary.audits()
+            if one[0] in ("diary_appointment.moved", "diary_appointment.cancelled")
+        ]
+
+
+@pytest.fixture
+async def salon(later: Diary, door: JobScope) -> Salon:
+    return await Salon(later, door).open()
+
+
+async def test_a_customer_moves_her_appointment_and_cancels_it(salon: Salon) -> None:
+    noa, dana = salon.noa, salon.dana
+    answer = AppointmentAnswer(question="מה אורך השיער?", answer="ארוך")
+    key, made = await salon.book(noa, ahead("10:00"), answers=[answer])
+    assert made.customer_change is None
+    # The published length changed since: the appointment keeps its own.
+    moved, new = await salon.move(key, made, noa, ahead("14:00"), duration_minutes=90)
+    assert new and (moved.id, moved.status) == (made.id, AppointmentStatus.BOOKED)
+    assert (moved.answers, moved.customer_change) == ([answer], CustomerChange.MOVED)
+    assert moved.ends_at - moved.starts_at == timedelta(minutes=60)
+    # The same yes again: the same answer, nothing written.
+    assert await salon.move(key, made, noa, ahead("14:00")) == (moved, False)
+    # Another person, on another day.
+    other, new = await salon.move(key, moved, dana, ahead("11:00", 13))
+    assert new and str(other.staff_id) == dana
+    assert salon.stored() == ["13 11:00 דנה booked moved"]
+
+    gone, new = await salon.cancel(key, other)
+    assert new and (gone.status, gone.customer_change) == (
+        AppointmentStatus.CANCELLED,
+        CustomerChange.CANCELLED,
+    )
+    assert await salon.cancel(key, other) == (gone, False)
+    shown = await salon.diary.ok("GET", f"/appointments/{made.id}")
+    assert shown["customer_change"] == "cancelled"
+    # Its time is free for others.
+    await salon.book(dana, ahead("11:00", 13))
+    assert sorted(salon.stored()) == [
+        "13 11:00 דנה booked -",
+        "13 11:00 דנה cancelled cancelled",
+    ]
+    assert salon.changes() == [
+        (
+            "diary_appointment.moved",
+            {"staff_id": noa, "from_staff_id": noa, "by": "customer"},
+        ),
+        (
+            "diary_appointment.moved",
+            {"staff_id": dana, "from_staff_id": noa, "by": "customer"},
+        ),
+        ("diary_appointment.cancelled", {"staff_id": dana, "by": "customer"}),
+    ]
+
+
+async def test_only_what_the_receptionist_booked_can_be_changed(
+    salon: Salon, auth_users: AuthUsers
+) -> None:
+    noa, target = salon.noa, salon.diary.target
+    mine, _ = await salon.book(noa, ahead("09:00"))
+    # The desk's, and one from before the migration (the desk's by the column).
+    desk = await salon.diary.book(noa, ahead("10:00"))
+    desk_key = uuid.UUID(
+        target.sql(
+            "select request_key from public.diary_appointments "
+            f"where id = '{desk['id']}'"
+        )[0]
+    )
+    old, _ = await salon.book(noa, ahead("11:00"))
+    target.sql(
+        "update public.diary_appointments set by_receptionist = false "
+        f"where request_key = '{old}'"
+    )
+    assert target.sql(
+        "select attmissingval::text from pg_attribute where attname = "
+        "'by_receptionist' and attrelid = 'public.diary_appointments'::regclass"
+    ) == ["{f}"]
+    # Another business's, though the receptionist there booked it.
+    (other,) = seed(target, Seed(auth_users[1].id, "B"))
+    theirs = uuid.uuid4()
+    target.sql(
+        "insert into public.diary_staff (id, business_id, name) values "
+        f"('{other}', '{other}', 'x'); "
+        "insert into public.diary_appointments (business_id, staff_id, service_id, "
+        "service_name, starts_at, ends_at, customer_name, phone, request_key, "
+        f"by_receptionist) values ('{other}', '{other}', '{other}', 'S', "
+        f"'{ahead('10:00')}', '{ahead('11:00')}', 'N', '{VERIFIED}', '{theirs}', true)"
+    )
+    before = salon.stored()
+
+    assert await salon.changeable(mine, desk_key, old, theirs, uuid.uuid4()) == [
+        (mine, True),
+        (desk_key, False),
+        (old, False),
+    ]
+    view = AppointmentView.model_validate(desk)
+    for key in (desk_key, old, theirs, uuid.uuid4()):
+        assert await refusal(salon.cancel(key, view)) is Refusal.NOT_CHANGEABLE
+        move = salon.move(key, view, noa, ahead("15:00"))
+        assert await refusal(move) is Refusal.NOT_CHANGEABLE
+        look = salon.starts(key)
+        assert await refusal(look) is Refusal.NOT_CHANGEABLE
+    assert salon.stored() == before and salon.changes() == []
+    assert target.sql(
+        "select status || ' ' || coalesce(customer_change, '-') "
+        f"from public.diary_appointments where request_key = '{theirs}'"
+    ) == ["booked -"]
+
+
+async def test_after_the_desk_s_change_the_summary_is_stale(salon: Salon) -> None:
+    noa = salon.noa
+    key, made = await salon.book(noa, ahead("10:00"))
+    moved, _ = await salon.move(key, made, noa, ahead("11:00"))
+
+    async def stale(shown: AppointmentView, stands: str) -> None:
+        assert await refusal(salon.cancel(key, shown)) is Refusal.CHANGED
+        move = salon.move(key, shown, noa, ahead("15:00"))
+        assert await refusal(move) is Refusal.CHANGED
+        assert salon.stored() == [stands]
+
+    # Moved at the desk: the mark goes.
+    path = f"/appointments/{made.id}"
+    shown = await salon.diary.ok("POST", f"{path}/move", {"starts_at": ahead("12:00")})
+    assert shown["customer_change"] is None
+    await stale(moved, "12 12:00 נועה booked -")
+    at_noon = AppointmentView.model_validate(shown)
+    # Marked at the desk as not come, and back.
+    await salon.move(key, at_noon, noa, ahead("13:00"))
+    me = UserContext(user_id=salon.diary.users[0].id)
+    for no_show, stands in (
+        (True, "12 13:00 נועה no_show -"),
+        (False, "12 13:00 נועה booked -"),
+    ):
+        async with user_session_scope(salon.diary.factory, me) as session:
+            marked = await mark_no_show(
+                session,
+                salon.business,
+                made.id,
+                no_show,
+                LATER + timedelta(days=2),
+            )
+        assert marked.customer_change is None and salon.stored() == [stands]
+    at_one = marked
+    # Cancelled at the desk, after the customer had moved it.
+    again, _ = await salon.move(key, at_one, noa, ahead("14:00"))
+    cancelled = await salon.diary.ok("POST", f"{path}/cancel")
+    assert cancelled["customer_change"] is None
+    await stale(again, "12 14:00 נועה cancelled -")
+
+
+async def test_a_diary_switched_off_between_changes_nothing(salon: Salon) -> None:
+    key, made = await salon.book(salon.noa, ahead("10:00"))
+    await salon.diary.ok("PUT", "/mode", {"mode": "google"})
+    assert await refusal(salon.cancel(key, made)) is Refusal.DIARY_OFF
+    move = salon.move(key, made, salon.noa, ahead("15:00"))
+    assert await refusal(move) is Refusal.DIARY_OFF
+    assert await salon.changeable(key) == [(key, False)]
+    assert salon.stored() == ["12 10:00 נועה booked -"]
+
+
+async def test_a_move_the_rules_refuse_keeps_the_old_time(salon: Salon) -> None:
+    diary, noa, dana = salon.diary, salon.noa, salon.dana
+    split = [
+        {"weekday": day, "starts_at": start, "ends_at": end}
+        for day in range(7)
+        for start, end in (("09:00", "13:00"), ("14:00", "17:00"))
+    ]
+    await diary.ok(
+        "PUT",
+        f"/staff/{noa}",
+        {"name": "נועה", "service_ids": [str(diary.cut)], "hours": split},
+    )
+    idle = await diary.person("לא עובדת", is_active=False)
+    other_work = await diary.person("בלי הטיפול", service_ids=[])
+    await salon.rules(horizon_days=10, gap_minutes=30)
+    await diary.ok(
+        "POST",
+        "/time-off",
+        {"staff_id": noa, "starts_at": ahead("15:00"), "ends_at": ahead("17:00")},
+    )
+    diary.target.sql(
+        "insert into public.business_hours (business_id, on_date, is_closed) "
+        f"values ('{diary.business}', '2037-01-13', true)"
+    )
+    key, made = await salon.book(noa, ahead("09:00"))
+    await salon.book(noa, ahead("11:00"))
+    before = salon.stored()
+
+    refused = {
+        "notice": (noa, ahead("09:00", 11), Refusal.NOT_FREE),
+        "horizon": (noa, ahead("09:00", 25), Refusal.NOT_FREE),
+        "step": (noa, ahead("09:30"), Refusal.NOT_FREE),
+        "break": (noa, ahead("13:00"), Refusal.NOT_FREE),
+        "time off": (noa, ahead("15:00"), Refusal.NOT_FREE),
+        "closed date": (noa, ahead("10:00", 13), Refusal.NOT_FREE),
+        "gap": (noa, ahead("12:00"), Refusal.TAKEN),
+        "inactive": (idle, ahead("14:00"), Refusal.NOT_FREE),
+        "does not do it": (other_work, ahead("14:00"), Refusal.NOT_FREE),
+        # Where it stands already: nothing to mark as moved.
+        "no change": (noa, ahead("09:00"), Refusal.NOT_FREE),
+    }
+    for why, (staff, at, reason) in refused.items():
+        assert await refusal(salon.move(key, made, staff, at)) is reason, why
+    # A treatment that is not the appointment's, or that the Brain no longer has.
+    unpublished = salon.move(key, made, noa, ahead("14:00"), service_id=diary.color)
+    assert await refusal(unpublished) is Refusal.NOT_BOOKABLE
+    zone = salon.move(key, made, noa, ahead("14:00"), time_zone="Europe/London")
+    assert await refusal(zone) is Refusal.TIME_ZONE
+    await salon.rules(horizon_days=10, customer_picks_staff=False)
+    person = salon.move(key, made, dana, ahead("14:00"))
+    assert await refusal(person) is Refusal.NOT_FREE
+    assert set(await salon.starts(key)) == {noa}
+    diary.target.sql(
+        f"delete from public.services where business_id = '{diary.business}' "
+        f"and id = '{diary.cut}'"
+    )
+    deleted = salon.move(key, made, noa, ahead("14:00"))
+    assert await refusal(deleted) is Refusal.NOT_BOOKABLE
+    assert salon.stored() == before and salon.changes() == []
+
+
+async def test_a_move_may_overlap_the_appointment_s_own_old_time(
+    salon: Salon,
+) -> None:
+    noa, dana = salon.noa, salon.dana
+    await salon.rules(step_minutes=15, gap_minutes=10)
+    key, made = await salon.book(noa, ahead("10:00"))
+    plain = (await salon.starts(None))[noa]
+    assert "10:15" not in plain and "09:00" not in plain
+    mine = await salon.starts(key)
+    assert {"09:00", "09:45", "10:15", "10:30"} <= set(mine[noa])
+    # Where it stands is never offered to her; another person at that time is.
+    assert "10:00" not in mine[noa] and "10:00" in mine[dana]
+    # The desk's times for a move count its own time as free, with its own length.
+    found = await salon.diary.free(date(2037, 1, 12), for_customer=False)
+    assert "10:15" not in found[noa]
+    moving = await salon.diary.free(
+        date(2037, 1, 12), for_customer=False, moving=str(made.id)
+    )
+    assert {"10:00", "10:15"} <= set(moving[noa])
+    unknown = await salon.diary.call(
+        "GET",
+        "/free-times",
+        service_id=str(salon.diary.cut),
+        first_day="2037-01-12",
+        last_day="2037-01-12",
+        moving=str(uuid.uuid4()),
+    )
+    assert unknown.status_code == 404
+    _, new = await salon.move(key, made, noa, ahead("10:15"))
+    assert new and salon.stored() == ["12 10:15 נועה booked moved"]
+
+
+async def test_the_times_for_a_desk_move_are_for_the_appointment_s_own_length(
+    salon: Salon,
+) -> None:
+    """T353 review Q5: the treatment takes 60 minutes, this appointment 90."""
+    noa = salon.noa
+    await salon.rules(step_minutes=15, gap_minutes=10)
+    made = await salon.diary.book(noa, ahead("10:00"), duration_minutes=90)
+    await salon.diary.book(noa, ahead("13:00"))
+    found = await salon.diary.ok(
+        "GET",
+        "/free-times",
+        service_id=str(salon.diary.cut),
+        first_day="2037-01-12",
+        last_day="2037-01-12",
+        for_customer=False,
+        moving=made["id"],
+    )
+    assert found["duration_minutes"] == 90
+    starts = (
+        await salon.diary.free(date(2037, 1, 12), for_customer=False, moving=made["id"])
+    )[noa]
+    # 11:15 ends at 12:45, ten minutes before the next one; 11:30 would not.
+    assert "11:15" in starts and "11:30" not in starts
+
+
+async def answered(change: Any, done: str) -> str:
+    """`done`, or the code of the diary's refusal."""
+    try:
+        await change
+    except DiaryRefused as refused:
+        return refused.reason.value
+    return done
+
+
+async def test_a_new_time_taken_meanwhile_leaves_the_old_one(salon: Salon) -> None:
+    """Twenty rounds of a move against another customer's booking of the same time:
+    exactly one of the two gets it."""
+    noa = salon.noa
+    for day in range(12, 32):
+        key, made = await salon.book(noa, ahead("09:00", day))
+
+        outcome = tuple(
+            await asyncio.gather(
+                answered(salon.move(key, made, noa, ahead("12:00", day)), "moved"),
+                answered(salon.book(noa, ahead("12:00", day)), "booked"),
+            )
+        )
+        assert outcome in (("moved", "time_taken"), ("time_taken", "booked")), day
+        on_day = [row for row in salon.stored() if row.startswith(f"{day} ")]
+        assert on_day == (
+            [f"{day} 12:00 נועה booked moved"]
+            if outcome[0] == "moved"
+            else [f"{day} 09:00 נועה booked -", f"{day} 12:00 נועה booked -"]
+        )
+
+
+async def test_the_limit_is_before_the_appointment_s_present_start(
+    salon: Salon,
+) -> None:
+    noa = salon.noa
+    key, made = await salon.book(noa, ahead("10:00"))
+    at_limit = when(ahead("10:00", 11))  # 24 hours before, the default
+    inside = at_limit + timedelta(minutes=1)
+    assert await salon.changeable(key, now=at_limit) == [(key, True)]
+    assert await salon.changeable(key, now=inside) == [(key, False)]
+    for refused in (
+        salon.cancel(key, made, now=inside),
+        salon.move(key, made, noa, ahead("14:00", 15), now=inside),
+        salon.starts(key, 15, now=inside),
+    ):
+        assert await refusal(refused) is Refusal.TOO_LATE
+    assert salon.stored() == ["12 10:00 נועה booked -"]
+    moved, _ = await salon.move(key, made, noa, ahead("11:00"), now=at_limit)
+    # No limit: until the start itself.
+    await salon.rules(cancel_until_minutes=0)
+    start = when(ahead("11:00"))
+    assert await refusal(salon.cancel(key, moved, now=start)) is Refusal.TOO_LATE
+    _, new = await salon.cancel(key, moved, now=start - timedelta(minutes=1))
+    assert new
+
+
+@pytest.mark.parametrize("approval", ["always", "first_visit"])
+async def test_a_salon_that_approves_bookings_lets_her_cancel_not_move(
+    salon: Salon, approval: str
+) -> None:
+    noa = salon.noa
+    key, made = await salon.book(noa, ahead("10:00"))
+    await salon.rules(approval=approval)
+    move = salon.move(key, made, noa, ahead("14:00"))
+    assert await refusal(move) is Refusal.APPROVAL_NEEDED
+    assert await refusal(salon.starts(key)) is Refusal.APPROVAL_NEEDED
+    if approval == "first_visit":
+        # A visit that has ended: this number has been here.
+        salon.diary.target.sql(
+            "insert into public.diary_appointments (business_id, staff_id, "
+            "service_id, service_name, starts_at, ends_at, customer_name, phone, "
+            f"request_key) values ('{salon.business}', '{noa}', '{salon.diary.cut}', "
+            "'S', '2036-05-01 08:00+00', '2036-05-01 09:00+00', 'N', "
+            f"'{VERIFIED}', gen_random_uuid())"
+        )
+        made, new = await salon.move(key, made, noa, ahead("14:00"))
+        assert new
+    _, new = await salon.cancel(key, made)
+    assert new
+
+
+async def test_changes_made_together_are_at_most_one(salon: Salon) -> None:
+    noa, dana = salon.noa, salon.dana
+    key, made = await salon.book(noa, ahead("10:00"))
+    # One yes sent twice.
+    twice = await asyncio.gather(
+        *(salon.move(key, made, noa, ahead("11:00")) for _ in range(2))
+    )
+    assert sorted(new for _, new in twice) == [False, True]
+    moved = twice[0][0]
+
+    def to(staff: str) -> Any:
+        return answered(salon.move(key, moved, staff, ahead("15:00")), "moved")
+
+    # Two chats of one contact, two answers to the same present time.
+    both = await asyncio.gather(to(noa), to(dana))
+    assert sorted(both) == ["appointment_changed", "moved"]
+    assert len(salon.changes()) == 2
+
+    # The desk at the same moment.
+    path = f"/appointments/{made.id}"
+    now = AppointmentView.model_validate(await salon.diary.ok("GET", path))
+
+    desk_body = {"starts_at": ahead("16:00")}
+    said, desk = await asyncio.gather(
+        answered(salon.cancel(key, now), "cancelled"),
+        salon.diary.call("POST", f"{path}/move", desk_body),
+    )
+    (row,) = salon.stored()
+    if said == "cancelled":
+        assert desk.status_code == 409 and row.endswith("cancelled cancelled")
+    else:
+        assert (said, desk.status_code) == ("appointment_changed", 200)
+        assert row.startswith("12 16:00 ") and row.endswith("booked -")
+
+
+async def test_a_change_that_touches_no_row_is_refused(salon: Salon) -> None:
+    """The code's clock says the appointment is ahead and the database's says it is
+    not: the job's UPDATE finds no row, and that is no success."""
+    noa, then = salon.noa, datetime(2021, 1, 10, 6, 0, tzinfo=UTC)
+    key, made = await salon.book(noa, "2021-01-12T10:00:00+02:00", now=then)
+    cancel = salon.cancel(key, made, now=then)
+    assert await refusal(cancel) is Refusal.CHANGED
+    move = salon.move(key, made, noa, "2021-01-12T14:00:00+02:00", now=then)
+    assert await refusal(move) is Refusal.CHANGED
+    assert salon.stored() == ["12 10:00 נועה booked -"] and salon.changes() == []
+
+
+def calendar_of(salon: Salon) -> DiaryCalendar:
+    return DiaryCalendar(lambda: salon.job(salon.business), salon.business, as_job=True)
+
+
+def treatment_ask(salon: Salon) -> TreatmentAsk:
+    return TreatmentAsk(salon.diary.cut, "תספורת", 60, ZONE)
+
+
+async def test_the_calendar_moves_and_cancels_by_the_event_id(
+    salon: Salon,
+) -> None:
+    noa = uuid.UUID(salon.noa)
+    calendar, ask, event_id = calendar_of(salon), treatment_ask(salon), "a" * 20
+    start, new_start = when(ahead("10:00")), when(ahead("14:00"))
+    await calendar.book(
+        ask,
+        event_id=event_id,
+        person_id=noa,
+        start=start,
+        customer_name=NAME,
+        phone=VERIFIED,
+        answers=[],
+        now=LATER,
+        verified_phone=VERIFIED,
+    )
+    (one,) = await calendar.upcoming([event_id, "b" * 20], now=LATER)
+    assert (one.event_id, one.person_id, one.person_name) == (event_id, noa, "נועה")
+    assert (one.service_id, one.service_name) == (salon.diary.cut, "תספורת")
+    assert (one.start, one.end, one.changeable) == (
+        start,
+        start + timedelta(hours=1),
+        True,
+    )
+    # Nothing to list: no call of the database is needed, and past ones are gone.
+    assert await calendar.upcoming([], now=LATER) == ()
+    assert await calendar.upcoming([event_id], now=when(ahead("10:00"))) == ()
+
+    look = await calendar.look(
+        ask,
+        date(2037, 1, 12),
+        date(2037, 1, 12),
+        now=LATER,
+        verified_phone=VERIFIED,
+        moving=event_id,
+    )
+    mine = next(p for p in look.people if p.person_id == noa)
+    assert start not in mine.starts and new_start in mine.starts
+
+    async def move(
+        shown: datetime, to: datetime, event: str = event_id, now: datetime = LATER
+    ) -> Any:
+        return await calendar.move(
+            ask,
+            event_id=event,
+            shown_person_id=noa,
+            shown_start=shown,
+            person_id=noa,
+            start=to,
+            now=now,
+            verified_phone=VERIFIED,
+        )
+
+    done = await move(start, new_start)
+    assert (done.start, done.booked, done.customer_change) == (new_start, True, "moved")
+    assert await calendar.read_booking(event_id) == done
+    with pytest.raises(PeopleRefused) as stale:
+        await move(start, when(ahead("15:00")))
+    assert stale.value.code is PeopleCode.CHANGED
+    with pytest.raises(CalendarError) as not_free:
+        await move(new_start, when(ahead("23:00")))
+    assert not_free.value.code is CalendarCode.SLOT_TAKEN
+    with pytest.raises(PeopleRefused) as late:
+        await move(new_start, start, now=new_start)
+    assert late.value.code is PeopleCode.TOO_LATE
+    with pytest.raises(PeopleRefused) as unknown:
+        await move(start, new_start, event="b" * 20)
+    assert unknown.value.code is PeopleCode.NOT_CHANGEABLE
+
+    async def cancel(shown: datetime) -> Any:
+        return await calendar.cancel(
+            event_id=event_id,
+            shown_person_id=noa,
+            shown_start=shown,
+            now=LATER,
+        )
+
+    gone = await cancel(new_start)
+    assert (gone.booked, gone.customer_change) == (False, "cancelled")
+    assert await cancel(new_start) == gone
+    assert await calendar.upcoming([event_id], now=LATER) == ()
+
+
+async def test_a_change_leaves_no_customer_text_in_the_audit_a_log_or_an_error(
+    salon: Salon, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    noa = uuid.UUID(salon.noa)
+    calendar, ask, event_id = calendar_of(salon), treatment_ask(salon), "c" * 20
+    start = when(ahead("10:00"))
+    await calendar.book(
+        ask,
+        event_id=event_id,
+        person_id=noa,
+        start=start,
+        customer_name=f"{MARK}-name",
+        phone=VERIFIED,
+        answers=[PersonAnswer(f"{MARK}-question?", f"{MARK}-answer")],
+        now=LATER,
+        verified_phone=VERIFIED,
+    )
+    # A database error that quotes the whole row it refused.
+    target = salon.diary.target
+    target.sql(
+        "create function public.t353_fail() returns trigger language plpgsql as "
+        "$$ begin raise exception '%', old::text; end $$"
+    )
+    target.sql(
+        "create trigger t353_fail before update on public.diary_appointments "
+        "for each row execute function public.t353_fail()"
+    )
+    raised: list[CalendarError] = []
+    try:
+        with pytest.raises(CalendarError) as cancelled:
+            await calendar.cancel(
+                event_id=event_id,
+                shown_person_id=noa,
+                shown_start=start,
+                now=LATER,
+            )
+        raised.append(cancelled.value)
+        with pytest.raises(CalendarError) as moved:
+            await calendar.move(
+                ask,
+                event_id=event_id,
+                shown_person_id=noa,
+                shown_start=start,
+                person_id=noa,
+                start=when(ahead("14:00")),
+                now=LATER,
+                verified_phone=VERIFIED,
+            )
+        raised.append(moved.value)
+    finally:
+        target.sql("drop trigger t353_fail on public.diary_appointments")
+        target.sql("drop function public.t353_fail()")
+    assert [e.code for e in raised] == [CalendarCode.UNAVAILABLE] * 2
+    assert salon.stored() == ["12 10:00 נועה booked -"]
+    await calendar.cancel(
+        event_id=event_id, shown_person_id=noa, shown_start=start, now=LATER
+    )
+    written = (
+        "".join("".join(traceback.format_exception(e)) for e in raised)
+        + json.dumps(salon.diary.audits())
+        + caplog.text
+    )
+    assert MARK not in written and VERIFIED not in written

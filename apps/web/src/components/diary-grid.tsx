@@ -7,12 +7,14 @@ import type { AppointmentView } from "../api/diary";
 import type { GridAppointment, Layout } from "../business/diary-day";
 import { MIN_MINUTES } from "../business/diary-day";
 import { clockOf } from "../business/diary-time";
-import { Times, useWhen } from "./diary-text";
+import { Times, useCustomerMark, useWhen } from "./diary-text";
 
 // The day from `md`: a column per person, the hours down its side. Each column is a list in the order of the day, and
 // each entry says its times in words; the hour lines are decoration. Many people scroll inside the grid's own box.
 
 const PX = 1.4; // a minute
+// From this height the customer's mark has a third line of its own.
+const MARK_LINE = 66;
 const HEAD = "flex h-14 flex-col justify-center border-b px-3";
 
 function Appointment({
@@ -30,8 +32,13 @@ function Appointment({
   const [from, to] = [clockOf(one.starts_at, timeZone), clockOf(one.ends_at, timeZone)];
   const height = Math.max(item.height, MIN_MINUTES) * PX;
   const noShow = one.status === "no_show";
+  const mark = useCustomerMark()(one);
+  const ownLine = mark !== null && height >= MARK_LINE;
+  // A cancelled one is never drawn here, so where space lacks the short word is "moved".
+  const shortMark = mark !== null && !ownLine ? t("movedShort") : null;
   const notes = [
     noShow ? t("noShow") : null,
+    mark,
     item.before ? t("fromBefore") : null,
     item.after ? t("toAfter") : null,
   ].filter((note) => note !== null);
@@ -63,21 +70,36 @@ function Appointment({
           height >= 44 ? "justify-start py-1" : "justify-center",
         )}
       >
-        <span className="max-w-full truncate font-semibold">
-          {noShow && <span className="text-warning">{t("noShow")} · </span>}
-          <bdi>{one.customer_name}</bdi>
-          {height < 40 && (
-            <>
-              {" · "}
-              <bdi dir="ltr" className="tabular-nums">
-                {from}
-              </bdi>
-            </>
-          )}
+        {/* The name first, at its full width up to the line's: what follows it is cut, never the name. */}
+        <span className="flex max-w-full">
+          <span className="max-w-full shrink-0 truncate font-semibold">
+            <bdi>{one.customer_name}</bdi>
+          </span>
+          <span className="min-w-0 truncate font-semibold">
+            {height < 40 && (
+              <>
+                &nbsp;·{" "}
+                <bdi dir="ltr" className="tabular-nums">
+                  {from}
+                </bdi>
+              </>
+            )}
+            {noShow && <span className="text-warning">&nbsp;· {t("noShow")}</span>}
+            {shortMark !== null && (
+              <span className="text-brand" data-mark="short">
+                &nbsp;· {shortMark}
+              </span>
+            )}
+          </span>
         </span>
         {height >= 40 && (
           <span className="max-w-full truncate">
             <Times from={from} to={to} /> · <bdi>{one.service_name}</bdi>
+          </span>
+        )}
+        {ownLine && (
+          <span className="max-w-full truncate font-semibold text-brand" data-mark="line">
+            {mark}
           </span>
         )}
       </button>

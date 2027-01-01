@@ -5,6 +5,8 @@ const KNOWN = {
   handed_off: "handed_off",
   booked: "booked",
   lead_captured: "lead_captured",
+  moved: "moved",
+  cancelled: "cancelled",
 } as const;
 export type ActionWords = (typeof KNOWN)[keyof typeof KNOWN] | "other";
 

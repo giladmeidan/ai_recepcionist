@@ -15,7 +15,7 @@ upselling off, outside hours as usual, and the two hand-overs she always had (a 
 asked for, a complaint). A chat on such a version works as in Phase 2.
 """
 
-from aibos_api.modules.receptionist import diary_sentences
+from aibos_api.modules.receptionist import change_sentences, diary_sentences
 from aibos_api.modules.snapshots.document import (
     Configuration,
     HandoffCondition,
@@ -135,11 +135,16 @@ def _rule(rule: HandoffRule, *, handoff: bool) -> str:
 
 
 def render_configuration(
-    document: SnapshotDocument, *, calendar: bool, diary: bool = False
+    document: SnapshotDocument,
+    *,
+    calendar: bool,
+    diary: bool = False,
+    change: bool = False,
 ) -> str:
     """The block of what she may do, for this version and this calendar. `calendar` is
     whether a calendar is there (`tools.chat_permissions` decides the tools the same
-    way); `diary` whether it is the salon's own diary, which knows people (T352)."""
+    way); `diary` whether it is the salon's own diary, which knows people (T352);
+    `change` whether this customer has an appointment she may move or cancel (T353)."""
     configuration = configuration_of(document)
     lines = [HEADER, "<receptionist_permissions>", TAKE_MESSAGE]
     lines.append(HANDOFF_ON if configuration.handoff else HANDOFF_OFF)
@@ -148,6 +153,8 @@ def render_configuration(
     else:
         booking = diary_sentences.BOOKING_ON_DIARY if diary else BOOKING_ON
         lines.append(booking if calendar else BOOKING_NO_CALENDAR)
+        if change:
+            lines.append(change_sentences.CHANGE_ON)
     lines.append(LEAD_ON if configuration.capture_lead else LEAD_OFF)
     lines.append(UPSELL_ON if configuration.upselling else UPSELL_OFF)
     lines.append(

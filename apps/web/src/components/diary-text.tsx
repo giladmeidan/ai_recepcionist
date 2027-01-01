@@ -2,6 +2,7 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 import { cn } from "@aibos/ui";
+import type { AppointmentView } from "../api/diary";
 import { clockOf, localDay } from "../business/diary-time";
 import { formatPhone } from "../business/phone-format";
 
@@ -29,6 +30,15 @@ export function useWhen(timeZone: string) {
       from: clockOf(starts_at, timeZone),
       to: clockOf(ends_at, timeZone),
     });
+}
+
+// That the customer themself moved or cancelled it, through the receptionist (T353); null once the desk changed it.
+export function useCustomerMark() {
+  const t = useTranslations("Diary.day");
+  return ({ customer_change }: Pick<AppointmentView, "customer_change">) =>
+    customer_change === null
+      ? null
+      : t(customer_change === "moved" ? "movedByCustomer" : "cancelledByCustomer");
 }
 
 // Left to right, so the earlier time is read first.
