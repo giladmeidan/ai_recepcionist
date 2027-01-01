@@ -5,7 +5,7 @@ group: phase-3
 track: full
 tags: schema security ui
 depends: T206
-touches: `apps/api/src/aibos_api/modules/sources`, `core/storage.py`, `core/settings.py`, `apps/workers`, `apps/web/src/sources`, a migration on `knowledge_sources`, `scripts/stack.sh`, `.github/workflows/ci.yml`, a new ADR
+touches: `modules/sources`, `core/storage*.py`, `app.py`, `aibos_workers/extract.py`, `apps/web/src/sources`, a migration on `knowledge_sources`, `scripts/stack.sh`, `ci-images`, `cloud-setup.sh`, ADR-049
 status: planned
 lane: project thread
 branch: task/T378-safer-file-reading
@@ -18,61 +18,141 @@ spend:
 
 The repository is public: say what the feature does, never how to build a file that abuses the weakness, in the code, the tests, the pull request and this file.
 
-## Proposed scope, third version (orchestrator; the planner writes the full brief after the owner's yes)
-
-The owner on 2027-01-01: "Need to build it as a prod base / File uploads can’t be uploaded on server memory / Something like s3 etc", then "It’s not necessarily will be aws / I didn’t plan a
-deployment vendor / So build the base not for a specific vendor". Versions one (read beside the API) and two (Supabase's own API now, AWS later) are replaced by this.
+## Brief, written by `planner` (2027-01-01, from the scope the owner approved)
 
 ### Goal
-A document goes from the browser straight to private file storage of any vendor that speaks the S3 protocol. No server of ours receives the upload. The worker reads it from there in a limited
-process, so a damaged file harms only itself. Choosing or changing the vendor is a change of settings.
+A document goes from the browser straight to private file storage of any vendor that speaks the S3 protocol; no server of ours receives the upload. The worker reads it from there in a limited
+process, so a damaged file harms only itself. Another vendor is a change of settings. No exit criterion of Phase 3 needs it: the owner took it early, as the base for production.
 
 ### In scope
-1. The API checks the role, the daily limit, the name, the type and the size, writes the source as `uploading`, and signs an address for one path, type and exact size, valid 10 minutes.
-2. The browser uploads with progress. A signed S3 `PUT`, not a form `POST`: Cloudflare R2, for one, has no form `POST`.
-3. The worker checks the stored size, copies the file in small pieces to a temporary file on disk, hashes it, and reads it in a separate process (20 s, 512 MB on Linux, empty environment, checked
-   answer). Only then does the model see text, as today.
-4. The screen: uploading with a percentage, being read, ready with its counts, or failed with the reason. A refused file is deleted from storage at once.
-5. **One storage part behind `StoragePort`** (sign an upload, size, read in pieces, delete), with a fake and one S3 adapter. Address, region, bucket and keys come from settings; two key pairs, so that a
-   vendor that can limit keys gives the API only writing and the worker only reading and deleting. No vendor's name or own feature in the code.
-6. **Locally a small free S3 server of our own in `make up`** (Versity S3 Gateway, Apache 2.0), with keys made per machine. Not Supabase's S3 door: its local keys are public constants with full
-   rights, and T020 closed it for that. Supabase keeps the database and sign-in, and stays possible as a storage vendor.
-7. Migration on `knowledge_sources` only: the `uploading` status, type, size and hash filled in later, the worker's right to write them. It also closes the old upload policy of Supabase's `documents` bucket.
-   Originals already there stay where they are; nothing reads them.
-8. An ADR: the signed address replaces "Storage with the caller's own token" (ADR-026 decision 5). The API's role check then decides alone; the database's second check on the file itself goes.
+1. The API checks role, daily limit, name, type and size, writes the source as `uploading` and signs a `PUT` for one path, type and exact size, valid 10 minutes. The browser uploads with progress.
+2. The worker checks the stored size, copies to disk in pieces, hashes, and reads in a separate process. A refused file is deleted from storage at once. Only then does the model see text, as today.
+3. One `StoragePort` (sign an upload, size, read in pieces, delete), its fake, one S3 adapter. Address, region, bucket and two key pairs come from settings. No vendor's name or own feature in the code.
+4. Our own small S3 server in `make up` (Versity S3 Gateway, Apache 2.0), keys made per machine. Supabase's S3 door stays closed (T020), and `supabase/config.jsonc` does not change, so no restart.
+5. A migration, which also closes Supabase's old upload policy (originals already there stay, nothing reads them). ADR-049, which replaces ADR-026 decision 5.
 
-### What the common base cannot promise, and what we do
+### Out of scope
+- Step 2 (own yes): deleting a document; cleaning unfinished uploads after 24 hours and files nothing names. Step 3, with hosting: the vendor, its account, keys and cost; a malware scan.
+- Opening an original. Reading web pages in a separate process. Another system user or no network for the reading process. A limit per person. Any prompt or model change, or paid run.
+- **T379 owns how many jobs run at once.** No pool, lane or gate here; `sources/jobs.py`, `worker.py` and `scripts/start.sh` do not change. Until T379 lands, a customer's message can wait behind a document, as now.
+- `core/settings.py` and `.env.example` (T373), `Makefile` (T353), and every other code file of T353, T368, T369, T373 and T376. T353 and T379 also edit the lists of job rights: change only entries of your own tables.
+
+### What the common base cannot promise (the ADR keeps this table)
 | Limit | At upload | In our code, for every vendor |
 |---|---|---|
-| Size | The exact size is signed; both servers tried refused another | The worker checks the size first and stops copying at 10 MB |
-| Type | The declared type is signed | The worker decides by the bytes |
-| One write only | Asked for; Garage ignored it | The address ends after 10 minutes, points at one path of one business, and a source is read once |
-| Who may read | Private bucket | No address for reading is ever made |
-| Deletion after a time | Differs by vendor | Our own cleanup (step 2), no vendor rule |
+| Size, type | Signed; both servers tried refused another | The worker measures first, stops at 10 MB, and decides the type by the bytes |
+| One write only | Asked for (`If-None-Match: *`); Garage ignored it. After a delete the address works again until it ends | One path, 10 minutes, and a source is read once. What is written later is read by nobody (step 2 cleans it) |
+| Who may read; deletion by age | Private bucket; differs by vendor | No address for reading is ever made; our own cleanup (step 2) |
 
-### The split with T379 (the worker's two lanes, planned in another thread)
-T378 owns one reading, from storage to its result. T379 owns how many jobs run at once and that customers' messages have a lane of their own; T378 builds no pool or lane. Today the worker does one job at
-a time (`WORKER_CONCURRENCY`), so until T379 lands a customer's message can wait behind a document, as it can now. "A customer's message is answered meanwhile" in criterion 6 is tested by whichever lands second.
+### Who moves a source
+| State | Moved by |
+|---|---|
+| `uploading` | The start route, in one transaction: an advisory lock per business, the cap, the row (type, size, hash empty), the audit event, the signed address |
+| `queued` | The "finished" route, compare-and-set from `uploading`, with the job in the same transaction. Sent twice or late: 200 with the source as it is, no second job. Accepted at any age |
+| never finished | Nothing stored moves it. After 15 minutes the list shows `failed`, `upload_unfinished` (computed, as `stalled` is). It blocks no other upload |
+| `reading` | The worker. First it claims the hash, then stores type, size, counts and pages in one side transaction. A later attempt that finds pages stored neither fetches nor parses |
+| `done` | The worker, as today, with the suggestions |
+| `failed` | The worker. A `Refusal` code, `duplicate` and `upload_missing` are final at once: mark it, then delete the file. `storage_unavailable` gets the second attempt. A model failure keeps the file |
 
-### Later steps (each its own yes)
-- Step 2: the owner deletes a document; a cleanup of unfinished uploads after 24 hours and of files whose business or document is gone. No route deletes a business today.
-- Step 3, with hosting: choose the vendor, its account, keys and cost; a malware scan.
+- **The same bytes:** unique on `(business_id, sha256)` only where `status <> 'failed'`. If a live or done source holds the hash, the new one ends `failed`, `duplicate`. A holder stalled for 15 minutes is marked `timed_out` first, and
+  the new one is read. So a failed or stuck document is read again by uploading it again, as a **new** row; `queue_again` stays for websites only.
+- **Time:** storage 60 s (connect 3 s, silence 20 s), reading 20 s, then the model's 300 s as today. Two attempts and the 10 s wait are 770 s at most, under the 15 minutes of `stalled`.
+- **Restart:** the queue's sweep gives the second attempt. Killed in that one too, it shows `stalled` after 15 minutes (as today) and the same file can be uploaded again. A run that finds a refused source only deletes its file again.
+- **The cap** already counts rows made today, so a refused, unfinished or duplicate upload counts. The lock makes 50 exact for simultaneous starts. **`UploadGate` and `ParseGate` go**: the API holds no bytes; the screen still sends one at a time.
 
-### Acceptance criteria
-1. The browser's upload goes to storage; the upload routes of the web app and the API no longer take a file's bytes.
-2. Another business's member, a viewer and a stranger get no address; an address works for one path, type and size, for 10 minutes; nobody can read a file back with one.
-3. Over 10 MB or a wrong type is refused on the screen before the upload, and by storage or the worker if the screen is passed by.
-4. **The same storage tests pass against two different S3 servers run locally (Versity and Garage), with only settings changed.** A check fails if a vendor's name or own API appears in the code.
-5. Every document read today gives the same text and suggestions.
-6. A reading that never ends or needs too much memory ends `failed` with its reason; its file is deleted, the next document is read, and a customer's message is answered meanwhile.
-7. Closing the browser, a repeated "finished", a second write and a worker restart leave no stuck document and no second reading.
-8. Every started upload counts in the 50 a day, a refused one too.
-9. The storage keys are in no browser, API response, log or reading process.
-10. Hebrew and English states at phone and desktop width.
+### Design (signing, keys, cross-origin rule, digests and the migration were tried on this machine on 2027-01-01; a real browser, CI and a Mac were not)
+- **Signing: botocore** (1.45.11, Apache 2.0), imported in one file; 1 ms and no network. Hand-written signing rejected: we would own security code for every vendor. Path-style addresses, `s3v4`, checksums `when_required`, explicit
+  keys, nothing from the machine's own vendor configuration. Its blocking calls run in a thread, its loggers stay above DEBUG, and our logs hold an exception's class, never an address.
+- **Settings** are a class of their own, `core/storage_settings.py`: `STORAGE_ENDPOINT_URL` (http only on loopback), `STORAGE_REGION`, `STORAGE_BUCKET`, `STORAGE_UPLOAD_KEY_ID|SECRET` (loaded by the API only) and `STORAGE_READ_KEY_ID|SECRET` (the worker
+  only, at its first document, as its model port is). Missing: the API answers 503 `unavailable`, the worker fails the source `storage_unavailable`. The webhook listener never loads them.
+- **Local server:** container `aibos_storage_<project_id>` on `127.0.0.1:54328`, two named volumes, region `us-east-1` (making the bucket failed with an invented one). Two users and a bucket policy: the API's key could only write, the worker's
+  only read and delete. Cross-origin rule: `PUT` from `http://127.0.0.1:*` and `http://localhost:*` with `content-type` and `if-none-match`; it covers both ways the app is opened and the e2e ports, and refused another host.
+- **Keys** in `~/.config/aibos/storage-<project_id>.env` (mode 600, made once), masked, written by `put_env_value`. Never on a command line: users, bucket, policy and rule are made with `curl --aws-sigv4`, its config on stdin (tried; CI's image job has no Python).
+  `make up` starts ours before the health report and never restarts Supabase for it; `make down` keeps the data.
+- **Images by digest, in one list** read by `make up`, CI, the cloud script and the tests: Versity v1.12.0 `versity/versitygw@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158` (the same digest on `ghcr.io`, tried first, and on
+  Docker Hub); Garage v2.1.0 `dxflrs/garage@sha256:4c9b34c113e61358466e83fd6e7d66e6d18657ede14b776eb78a93ee8da7cf6a` (Docker Hub, tests only). Both have arm64. CI's cache saves both; the list is part of the cache key's hash, not its prefix, so this pull request still gets the Supabase images and pulls only the two.
+- **The file name decides only the signed type** (`.pdf`, `.docx`, `.txt`, `.csv`, any case; else `file_type_unsupported`); the API returns the headers to send. `XMLHttpRequest`, because `fetch` reports no upload progress. No cookies go to storage.
+- **The reading process** is started by the worker with the open file as its input: an unnamed temporary file, so no path, and nothing left after a crash. `python -I`, empty environment, neutral folder, no settings, database or storage import.
+  It sets its own limits before reading a byte: processor time a little over 20 s, and on Linux `RLIMIT_AS` 512 MB (macOS enforces none; 285 MB was the most an ordinary file needed). No `ru_maxrss` watch (it starts at the parent's peak), no `preexec_fn`.
+  Killed, not asked, at 20 s, on cancel and on stop, and waited for. Its answer is read up to a fixed size and checked by a strict schema. Too long, broken, crashed or out of memory is `file_unreadable`; not started is a fault of ours (second attempt). One log line: reason, exit status, duration. Tests pass a stand-in command to the constructor.
+- **The migration** creates the partial unique index (the old name kept), alters `knowledge_sources`: status list with `uploading`; `knowledge_sources_file_check` (type, size, hash and at least one page and character asked of a file only when `done`; a website never
+  has them nor `uploading`); drops the full unique constraint; grants `aibos_job` UPDATE of `file_type, size_bytes, sha256`; drops `documents_objects_insert` on `storage.objects`; and grants INSERT of `documents.page_number` (question 1). Run as `postgres` and rolled back: it works. Older code's rows still pass.
 
-### Tried on 2027-01-01 (this cloud machine, one script, only the settings differed)
-Versity S3 Gateway and Garage 2.1.0 both took the signed upload, refused a longer body, another type and another path (403), refused reading with no key and with the upload address, answered the browser's
-cross-origin question, and read and deleted with the key. A second write: Versity refused it (412), Garage took it. No hosted vendor was tried.
+### Steps (each ends green, one builder each; merged once, after the last)
+1. **Storage part.** `core/storage.py` (port, fake with a clock), new `core/storage_s3.py` and `core/storage_settings.py`, `apps/api/pyproject.toml`, `uv.lock`, `scripts/storage-images.txt`, `tests/support/s3_servers.py`, `tests/integration/test_storage_contract.py`, `apps/api/tests/test_storage.py`. The old `put` stays until step 5.
+2. **Local server.** New `scripts/storage.sh`, called by `scripts/stack.sh` (up, status, down); `scripts/ci-images.sh`, `.github/workflows/ci-images.yml`, `scripts/cloud-setup.sh`; `test_stack_script.py`, `test_cloud_setup.py`, `test_ci_workflow.py`. `ci.yml` only if a step needs it.
+3. **Migration and API.** `supabase/migrations/*_direct_uploads.sql`; `sources/{router,service,schemas,limits}.py`, `app.py`; new `POST .../sources/uploads` and `.../sources/uploads/{source_id}/finished` beside the old route; contracts; `tests/integration/test_sources_uploads.py`, `test_job_role.py`, `tests/tenant-isolation/`. `security-reviewer` reads this step when ready.
+4. **Worker.** `sources/extract.py`, new `sources/intake.py` (measure, copy, hash, claim, store) and `sources/parse_process.py`, `parsing.py`, `aibos_workers/extract.py`, `apps/workers/tests/test_extract_binding.py`, `apps/api/tests/documents/`, `tests/integration/test_extraction.py`, `test_document_cassettes.py`. Sources queued by older code still work.
+5. **Web, and the old way out.** `apps/web/src/sources/`, `api/sources.ts`, `setup/view.ts`, `components/{sources-panel,setup-screen,source-bubble}.tsx`, `messages/{he,en}.json`, `tests/e2e/{documents.spec.ts,playwright.config.ts}`, `tests/e2e/support/{chat_api,e2e_worker}.py`. Remove the relay and its route, the API's old route, `put`,
+   `SupabaseStorage`, both gates, `UserTokenDep`, the code `upload_in_progress`, the exemption in `core/body_limit.py`, and their tests. A failed row is not "a source" for the setup step's "ממשיכים".
+6. **Docs.** ADR-049 (T379 has 047, T380 has 048) and dated notes in ADR-026; new `docs/references/object-storage.md`; `document-parsing.md`, `github-actions.md`; `overview.md`; `docs/security/README.md`; runbooks `upload-documents`, `local-stack`, `cloud-sessions`; `testing.md`; `docs/design/README.md` (as built);
+   `BEFORE_PILOT.md` "Uploaded documents": (1) out, (2) becomes step 2, added: web pages read in such a process, and the process as a user with no files and no network.
 
-### Landing
-It changes `scripts/stack.sh` and CI, so it is Guarded: another thread reads and merges it. T373 also changes `core/settings.py`: whoever lands later brings main in. New free library for signing (`botocore`, Apache 2.0).
+### Acceptance criteria (the owner's ten, same numbers)
+1. In the browser test the file's `PUT` goes to the storage address, and no request to the web app or the API holds it. The old relay and route are 404; both new routes are JSON under the ordinary 256 KB body limit.
+2. Another business's member and a stranger get 404, a viewer and an operator 403, signed out 401, on both routes, with no row and no address. The address fails for another path, type, a longer or shorter body, and once expired; its life is 600 s. `GET` and `HEAD` with it, or with no key, fail.
+3. Over 10 MB, empty or another type: refused on the screen with no request, and with 413, 422 or 415 by the start route. Put past both, it ends `failed` with its code, the worker having read at most 10 MB and a piece, and the file is gone.
+4. `test_storage_contract.py` passes for the fake, Versity and Garage, with only settings changed, and can be pointed at any other server. A test fails on a vendor's name or own API in `apps/*/src`, or botocore outside its one file (one old comment on the WhatsApp tunnel is excepted).
+5. Every fixture and refusal case gives the same pages or code through the worker's process as `parse_document` gives directly. The document cassettes replay unchanged, with no new recording.
+6. A reading that never ends, and on Linux one that asks for over 512 MB: `failed` with its reason, process gone, file deleted, next document read. Nothing of the file, its name or the process's errors is in a log. "A customer's message is answered meanwhile" is tested by whichever of T378 and T379 lands second.
+7. Tested one by one: browser closed before and after the `PUT`; "finished" never, twice, and twice at the same moment; a second write; "finished" with no file; the same bytes again and at the same moment; a worker killed in each phase. One job per source, one set of suggestions, and no source stays `uploading`, `queued` or `reading` in the list for ever.
+8. The 51st start of a day is 429 `upload_limit`, whatever became of the 50 (refused, unfinished, duplicate); two starts at the same moment at 49 give one.
+9. Planted marker keys are in no page, response, log (at DEBUG too) or environment of the reading process. The API never loads the worker's pair, nor the worker the API's. With the local server, the API's key cannot read or delete and the worker's cannot write.
+10. Hebrew and English at 375 and 1280 px: uploading with a percentage (also for a screen reader), connection lost, waiting, being read, ready with counts, each failure in words, unfinished. Screenshots of the main ones in `tasks/evidence/T378/`.
+
+### Tests
+Unit: settings, signing, process (criterion 6 skips its memory part by name on macOS), words. Integration: routes, worker with the fake on a throwaway database, contract on two servers the test starts on free ports. Isolation: both routes, the new job columns, the closed policy.
+E2E: `make up`'s own server. Wait for conditions, not sleeps. **No test holds a file made to abuse a parser.** Verifier: criteria 1, 3, 6, 7 and 9 under `make start`, watching the process list.
+
+### Review panel
+`reviewer` · `security-reviewer` (uploads, keys, grants, hostile files) · `qa-reviewer` (`schema`, `security`; races and restarts) · `ux-reviewer` (`ui`), then `verifier`. Not `eval-engineer`: no prompt, tool or model call changes, and criterion 5 proves it.
+
+### Risks, invariants and what to read first
+- Invariants 1, 2, 3, 5 and 10 (`overview.md` section 6): only the API's role check now guards a file, so the path comes from the server alone. A signed address is a secret for 10 minutes: never logged, `Cache-Control: no-store`.
+- **Amazon S3 and Cloudflare R2 by settings alone** (owner, 08:43 UTC; documentation read 2027-01-01, no account, so nothing ran there). Both: signed `PUT` with a signed type, `If-None-Match: *` (412 when the file is there), an address that works until it ends, a cross-origin rule set on the bucket. R2: no form `POST`, region `auto` (`us-east-1` means the same), no custom domain for signed addresses, and **no key that only writes**, so there the API's key could also read. Neither page promises that a signed size is enforced; on R2 one outside test saw other lengths refused and one case cut to the signed size. The worker measures in any case. ADR-049 keeps this, and that some vendors answer 403 for a missing file (shown as `storage_unavailable`). Guarded: another thread reads and merges it.
+- Read: ADR-016, 020, 026, 044; `document-parsing.md`; `gotchas.md`; `.claude/rules/`; the `db-migration` skill; `docs/design/README.md` (no artboard draws the upload or its list; keep what is built) and `docs/design-system.md`.
+
+### Questions for the owner
+1. **May the worker also write the page numbers of a document's text (INSERT of one column, `documents.page_number`)?** The approved scope says "migration on `knowledge_sources` only", but the API wrote the pages until now and the worker must. *Recommendation: yes.* Steps 1 and 2 start without it.
+
+### Owner approval
+Needed: yes (`schema`, `security`). Given on: 2027-01-01, 08:43 UTC, "Yes, build step 1", for the third version's scope and its ten criteria (`tasks/inbox/T378-5-may-step-1-of-the.md`). Question 1 is not covered by it.
+
+---
+
+## Build log — written by `builder`
+
+What was built · decisions and deviations from the brief · commands run and their result lines · not
+done and open questions.
+
+---
+
+## Review — one round
+
+One heading per reviewer. The orchestrator fills Status after the fix pass (`fixed in <commit>`, `not
+fixed`, `before pilot` or `dropped`).
+
+<!-- `flow.py land` reads rows under Severity and Status (blocker, major, minor, nit, note) or the line `No findings.`; a blocker or major closes
+only as `fixed in <commit>` or `dropped (<answered decision id>)`. Full track: `AC 3: ...` for every criterion, nothing "not run" or "unverified". -->
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Verification — written by `verifier` (full track only)
+
+Per acceptance criterion: the command or steps, and the output lines that prove it.
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request:
+- Added to `BEFORE_PILOT.md`:
+- Docs, rules or skills changed because of what we learned:
