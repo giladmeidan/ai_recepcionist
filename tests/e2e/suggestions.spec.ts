@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { callApi } from "./support/api";
 import { field, newBusiness } from "./support/details";
 import { he } from "./support/messages";
 import { webDownUrl, webUrl } from "./support/ports";
-import { completeCriticalFacts, simulateDraft } from "./support/publish";
+import { completeCriticalFacts, publishDraft, simulateDraft } from "./support/publish";
 import { suggestFacts, type SuggestedFact } from "./support/suggestions";
 
 const t = (key: string, values?: Record<string, string>) => he(`Suggestions.${key}`, values);
@@ -61,41 +61,83 @@ const FACTS: SuggestedFact[] = [
   },
 ];
 
-// T201 criterion 13, with 16 and the width of 17; T213: the suggestions fold, the facts are a tab of their own.
-test("suggestions: the owner approves, edits, rejects and approves a group, publishes, and the rest waits", async ({
-  page,
-}) => {
-  const id = await newBusiness(page, "suggestions");
-  const details = `${webUrl}/businesses/${id}/details`;
+// The salon both journeys start from: a service and a day the owner gave, and eight suggestions that wait.
+const NOURISHING = { ...price("טיפול הזנה", "150"), duration_minutes: 30 };
+async function salonWithSuggestions(page: Page, user: string) {
+  const id = await newBusiness(page, user);
   const api = `/v1/businesses/${id}`;
-  const known = { ...price("טיפול הזנה", "150"), duration_minutes: 30 };
-  const service = await callApi<{ id: string }>(page, "POST", `${api}/brain/services`, known);
+  const service = await callApi<{ id: string }>(page, "POST", `${api}/brain/services`, NOURISHING);
   await callApi(page, "PUT", `${api}/brain/weekly-hours`, {
     days: [{ weekday: 0, is_closed: false, opens_at: "09:00", closes_at: "18:00" }],
   });
   await suggestFacts(page, id, FACTS);
+  return { id, api, details: `${webUrl}/businesses/${id}/details`, service };
+}
 
+// The places on the screen that both journeys use.
+function places(page: Page, details: string) {
   const main = page.locator("main");
   const waiting = main.getByRole("region", { name: t("title") });
-  const button = (key: string, name: string) =>
-    waiting.getByRole("button", { name: t(key, { name }), exact: true });
-  const hidden = { includeHidden: true } as const;
-  const rejects = waiting.getByRole("button", { name: new RegExp(`^${t("reject")}`), ...hidden });
-  const boxes = waiting.getByRole("checkbox", hidden);
   // A folded line, or a folded group, opened as a person does it: by its line. One that is open stays open.
   const open = async (text: string) => {
     const summary = waiting.locator("summary").filter({ hasText: text }).first();
     const shut = await summary.evaluate((one) => !(one.parentElement as HTMLDetailsElement).open);
     if (shut) await summary.click();
   };
-  // The facts of one section, on their tab.
+  return {
+    main,
+    waiting,
+    open,
+    // The facts of one section, on their tab.
+    section: (name: string) => page.goto(`${details}?view=facts&section=${name}`),
+    said: page.locator(":focus"),
+    badge: page
+      .getByRole("navigation", { name: he("Sidebar.navLabel") })
+      .getByRole("link", { name: he("Sidebar.details") }),
+    tabs: main.getByRole("navigation", { name: he("Details.tabsLabel") }),
+    chosen: waiting.getByRole("button", { name: t("approveChosen") }),
+    save: main.getByRole("button", { name: t("save") }),
+  };
+}
+
+type Waiting = {
+  id: string;
+  suggested: { name?: string; topic?: string };
+  before: { updated_at: string } | null;
+};
+
+// Through the API, what the first journey decides on the screen before it publishes: five of the eight are decided
+// and a version is live, so the two of "קראטין" and the question about parking are what still waits.
+async function decideAndPublish(page: Page, id: string, api: string): Promise<void> {
+  const { waiting } = await callApi<{ waiting: Waiting[] }>(page, "GET", `${api}/proposals`);
+  const decide = async (what: string, action: "approve" | "reject") => {
+    const one = waiting.find((w) => w.suggested.name === what || w.suggested.topic === what);
+    if (!one) throw new Error(`no suggestion waits for ${what}`);
+    const seen = encodeURIComponent(one.before?.updated_at ?? "none");
+    const query = action === "approve" ? `?seen_updated_at=${seen}` : "";
+    await callApi(page, "POST", `${api}/proposals/${one.id}/${action}${query}`);
+  };
+  for (const what of ["טיפול הזנה", "קיצוץ קצוות", "pets", "deposit"]) {
+    await decide(what, "approve");
+  }
+  await decide("תספורת פעוטות", "reject");
+  await completeCriticalFacts(page, id);
+  await publishDraft(page, id);
+}
+
+// T201 criterion 13; T213: the suggestions fold, the facts are a tab of their own. Two journeys since T376: one test
+// of both ran out of its 30 seconds on a slow machine.
+test("suggestions: the owner approves, edits, rejects and approves a group, publishes, and the rest waits", async ({
+  page,
+}) => {
+  const { id, api, details, service } = await salonWithSuggestions(page, "suggestions");
+  const { main, waiting, open, section, said, badge, tabs, chosen, save } = places(page, details);
+  const button = (key: string, name: string) =>
+    waiting.getByRole("button", { name: t(key, { name }), exact: true });
+  const hidden = { includeHidden: true } as const;
+  const rejects = waiting.getByRole("button", { name: new RegExp(`^${t("reject")}`), ...hidden });
+  const boxes = waiting.getByRole("checkbox", hidden);
   const facts = main.getByRole("row");
-  const section = (name: string) => page.goto(`${details}?view=facts&section=${name}`);
-  const said = page.locator(":focus");
-  const badge = page
-    .getByRole("navigation", { name: he("Sidebar.navLabel") })
-    .getByRole("link", { name: he("Sidebar.details") });
-  const tabs = main.getByRole("navigation", { name: he("Details.tabsLabel") });
 
   // Eight wait. The two prices that differ are a card, and the price that replaces the Brain's another (T209): a card
   // is decided by its radios and has no line, so five lines are left. Only the five that may go in bulk can be chosen,
@@ -123,7 +165,7 @@ test("suggestions: the owner approves, edits, rejects and approves a group, publ
   await expect(approveRaised).toBeDisabled();
   await raised.getByRole("radio", { name: /170/ }).check();
   await callApi(page, "PUT", `${api}/brain/services/${service.id}`, {
-    ...known,
+    ...NOURISHING,
     price_amount: "155",
   });
   await approveRaised.click();
@@ -157,7 +199,6 @@ test("suggestions: the owner approves, edits, rejects and approves a group, publ
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("קיצוץ קצוות");
   await expect(main).toContainText("קיצוץ קצוות – 70 ₪");
   await expect(field(page, "services.priceAmount")).toHaveValue("70");
-  const save = main.getByRole("button", { name: t("save") });
   await field(page, "services.priceAmount").fill("הרבה");
   await save.click();
   await expect(field(page, "services.priceAmount")).toBeFocused();
@@ -182,7 +223,6 @@ test("suggestions: the owner approves, edits, rejects and approves a group, publ
 
   // The API fails every write: what was chosen is still chosen. Then two, with the keyboard.
   const everything = waiting.getByRole("checkbox", { name: t("selectEvery", { count: "3" }) });
-  const chosen = waiting.getByRole("button", { name: t("approveChosen") });
   await page.goto(`${webDownUrl}/businesses/${id}/details`);
   await everything.check();
   await chosen.click();
@@ -234,10 +274,20 @@ test("suggestions: the owner approves, edits, rejects and approves a group, publ
   await expect(nourishing.getByRole("blockquote")).toBeHidden();
   await nourishing.locator("summary").click();
   await expect(nourishing.getByRole("blockquote")).toHaveText("טיפול הזנה ........ 170 ₪");
+});
+
+// T201 criteria 16 and 17 (the width), and what changes while the owner is looking.
+test("suggestions: what waits is text that fits a phone, and a change meanwhile is said", async ({
+  page,
+}) => {
+  const { id, api, details } = await salonWithSuggestions(page, "suggestionsopen");
+  await decideAndPublish(page, id, api);
+  const { main, waiting, open, said, badge, tabs, chosen, save } = places(page, details);
 
   // What a page says is text, and nothing is wider than the screen: the list with everything opened, and the
   // suggestion's own page.
   await page.goto(details);
+  await expect(badge).toContainText("3");
   await open(t("groups.rest"));
   await open("איפה חונים?");
   await expect(waiting.getByRole("blockquote").filter({ hasText: LONG })).toHaveText(MARKUP);
