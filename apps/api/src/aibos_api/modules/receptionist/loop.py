@@ -1291,6 +1291,8 @@ class DiaryLooks:
                 self.world.appointments,
                 zone,
                 [t.start for t in self.looked[self.looked_before :]],
+                shown_text(answer.output.text),
+                self.world.clock().astimezone(zone).date(),
             )
             output = answer.output.model_copy(update={"choices": choices})
             answer = replace(answer, output=output)

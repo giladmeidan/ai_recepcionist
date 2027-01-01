@@ -1,18 +1,20 @@
 """The choices with which she asks WHICH of the customer's appointments is meant (T353).
 
 One number may hold appointments for more than one person (a mother and her daughter),
-so a choice that says only a day, a time and who does it does not say whose it is. Where
-she wrote such choices code writes them: the name it was made for, the date and the
-time, from the diary. It only ever renames: a choice that is anything else (a free time,
-an answer, a move) is as she wrote it."""
+so a choice that says only a day, a time and who does it does not say whose it is. Code
+writes every such choice in one form: the name it was made for, the date and the time,
+from the diary. It only ever renames: a choice that is anything else (a free time,
+an answer, the time a move is to) is as she wrote it, and so is every one that code is
+not certain of."""
 
 import datetime
 import re
 from collections.abc import Sequence
-from typing import Final
+from typing import Final, NamedTuple
 from zoneinfo import ZoneInfo
 
 from aibos_api.modules.tools.confirmation import (
+    NEVER_OWN_WORDS,
     _Booking,
     _changes_nothing,
     _message,
@@ -21,7 +23,10 @@ from aibos_api.modules.tools.confirmation import (
 )
 from aibos_api.modules.tools.diary_change import PresentAppointment
 from aibos_api.modules.tools.diary_change_words import (
+    _CANCEL_VERB,
     _DAY_NAMES,
+    _MOVE_VERB,
+    _p,
     _w,
     _without_details,
 )
@@ -30,33 +35,133 @@ from aibos_api.modules.tools.diary_summary import _value
 __all__ = ["named_choices"]
 
 _CLOCK: Final = re.compile(r"(?<![0-9:])[0-9]{1,2}:[0-9]{2}(?![0-9:])")
-# What may stand in such a choice beside the appointment's details. No word that offers,
-# refuses or moves ("ל").
+# What may stand in such a choice beside the appointment's details. No word that offers
+# or refuses.
 _BESIDE: Final = _w("תור התור ה ב אצל עם של על שם יום שעה with at on the for")
 # A weekday as a choice writes it, with no "יום" before it.
 _DAY: Final = normalised("יום")
+_WEEKDAY: Final = re.compile(rf"(?:{_DAY_NAMES})")
 _BARE_DAY: Final = re.compile(rf"(?<![א-ת])(?<!{_DAY} )(?=(?:{_DAY_NAMES})(?![א-ת]))")
+# "the appointment for Tuesday" is an appointment; any other "to" is where a move goes.
+_APPOINTMENT_FOR: Final = re.compile(
+    rf"(?<![א-ת])(ה?תור)\s+ל(?=\s*-?\s*(?:{_DAY}|{_DAY_NAMES}|[0-9]))"
+)
+_TO: Final = re.compile(
+    rf"(?<![א-ת])ו?[למ](?=\s*-?\s*(?:{_DAY}|{_DAY_NAMES}|{normalised('שעה')}|[0-9]))"
+    r"|(?<![a-z])(?:to|from)(?![a-z])"
+)
+# What a choice may say is done with the appointment it names.
+_ACTIONS: Final = {
+    "cancel": _p(rf"(?:{_CANCEL_VERB}\s+את|ביטול(?:\s+של)?)", r"cancel"),
+    "move": _p(rf"(?:{_MOVE_VERB}\s+את|(?:העברת|הזזת))", r"(?:move|reschedule)"),
+}
+# The same, anywhere in what she wrote.
+_SPOKEN: Final = {
+    "cancel": re.compile(r"בטל|ביטול|cancel"),
+    "move": re.compile(
+        r"להעביר|תעביר|העבר|להזיז|תזיז|הזז|לשנות|שינוי|לדחות|להקדים|move|reschedul|change"
+    ),
+}
+_FREE: Final = re.compile(r"פנוי|מתפנ|\b(?:free|available|openings?)\b")
+# She may be booking a new one.
+_BOOKS: Final = re.compile(r"לקבוע|קביע|להזמינ|לשריינ|\bbook")
+# Beside one choice alone: it may be a time she proposes.
+_PROPOSED: Final = re.compile(
+    rf"{normalised('זמן')}|שעה|שעות|מועד|{_DAY}|ימימ|אחר|מתאימ|נוח|\b(?:times?|days?|other|another|works?|suits?)\b"
+)
 # A longer choice would be dropped (`receptionist.models.MAX_CHOICE_CHARS`).
 _LONGEST: Final = 40
 
 
-def _has(text: str, value: str) -> bool:
-    return normalised(_value(value)) in text
+class _Named(NamedTuple):
+    item: PresentAppointment
+    action: str | None
+    whose: bool  # the customer or the person who does it is in it
 
 
-def _is_only(label: str, item: PresentAppointment, zone: ZoneInfo) -> bool:
-    """Does `label` name this appointment, with its time, and say nothing else?"""
+def _own_words(value: str) -> list[str]:
+    """The words of a name that stand for it by themselves: never one that is a weekday
+    too ("שני"), and never one that refuses."""
+    return [
+        w
+        for w in _words(normalised(_value(value)))
+        if len(w) > 1 and w not in NEVER_OWN_WORDS and not _WEEKDAY.fullmatch(w)
+    ]
+
+
+def _without(text: str, value: str) -> str:
+    """`text` without the name `value`, whole or some of its words."""
+    words = _own_words(value)
+    whole = normalised(_value(value))
+    runs = [re.escape(w) for w in words]
+    if words and len(whole.split()) > 1:
+        runs.insert(0, re.escape(whole))
+    if not runs:
+        return text
+    return re.sub(rf"(?<![^\W_])(?:{'|'.join(runs)})(?![^\W_])", " ", text)
+
+
+def _read(
+    label: str, item: PresentAppointment, zone: ZoneInfo, today: datetime.date | None
+) -> _Named | None:
+    """`label` as the name of this appointment, by its time; None when it says anything
+    else."""
     rest = _message(label)
-    if len(_CLOCK.findall(rest)) != 1:
-        return False
-    for own in (item.name, item.service, item.person):
-        rest = rest.replace(normalised(_value(own)), " ") if _value(own) else rest
+    if len(_CLOCK.findall(rest)) != 1 or _FREE.search(rest):
+        return None
+    action = None
+    for kind, pattern in _ACTIONS.items():
+        rest, found = pattern.subn(" ", rest)
+        if found:
+            if found > 1 or action is not None:
+                return None
+            action = kind
+    less = _without(_without(rest, item.name), item.person)
+    whose = less != rest
+    rest = _APPOINTMENT_FOR.sub(r"\1 ", _without(less, item.service))
+    if _TO.search(rest):
+        return None
     rest = _BARE_DAY.sub(f"{_DAY} ", rest)
     start = item.start.astimezone(zone)
-    booking = _Booking(start, start.date())
+    booking = _Booking(start, today or start.date())
+    if _changes_nothing(rest, booking, lambda _: True) and (
+        set(_words(_without_details(rest, booking))) <= _BESIDE
+    ):
+        return _Named(item, action, whose)
+    return None
+
+
+def _certain(
+    labels: Sequence[str], named: dict[int, _Named], asks: str, several: bool
+) -> bool:
+    """Is a choice of `named` the customer's own appointment, and is nothing lost when
+    only its name, date and time are left of it?"""
+    said = _message(asks)
+    others = [_message(x) for i, x in enumerate(labels) if i not in named]
+    if any(_FREE.search(text) for text in (said, *others)):
+        return False
+    actions = {n.action for n in named.values()}
+    if len(actions) > 1:
+        return False
+    (action,) = actions
+    if action is not None:
+        # Her words have to say it, and nothing else may be on the table.
+        if not _SPOKEN[action].search(said):
+            return False
+        rest = [p for kind, p in _SPOKEN.items() if kind != action]
+        if any(p.search(said) for p in rest) or any(
+            p.search(text) for p in _SPOKEN.values() for text in others
+        ):
+            return False
+    spoken = {kind for kind, p in _SPOKEN.items() if p.search(said)}
+    if several:
+        return bool(spoken) or not _BOOKS.search(said)
+    # One alone could be a time she proposes: her words have to be about cancelling.
     return (
-        _changes_nothing(rest, booking, lambda _: True)
-        and set(_words(_without_details(rest, booking))) <= _BESIDE
+        spoken == {"cancel"}
+        and not _BOOKS.search(said)
+        and all(n.whose for n in named.values())
+        and not any(_PROPOSED.search(text) for text in others)
     )
 
 
@@ -65,26 +170,34 @@ def named_choices(
     appointments: Sequence[PresentAppointment],
     zone: ZoneInfo,
     offered: Sequence[datetime.datetime] = (),
+    asks: str = "",
+    today: datetime.date | None = None,
 ) -> list[str]:
-    """`labels`, where those that name the customer's `appointments` by their time say
-    whose each is. As they are, unless every one with a time names one appointment, at
-    least two are named, and one of them lacks its name. `offered`: the free times this
-    turn's looks returned: one at an appointment's own time is another person's, so the
-    choice may be an offer."""
-    named: dict[int, PresentAppointment] = {}
+    """`labels`, where those that name the customer's `appointments` by their time are
+    written as the customer's name, the date and the time. As they are, unless every
+    one with a time names exactly one appointment, no two the same, and it cannot be a
+    time on offer: at least two are named, or she asks about cancelling and the one says
+    whose it is or who does it. `offered`: the free times this turn's looks
+    returned: one at an appointment's own time is another person's. `asks`: her words
+    above the choices; `today`: for "מחר", the salon's day."""
+    named: dict[int, _Named] = {}
     for index, label in enumerate(labels):
         if not _CLOCK.search(_message(label)):
             continue
-        fits = [a for a in appointments if _is_only(label, a, zone)]
-        if len(fits) != 1 or fits[0].start in offered:
+        fits = [
+            n for a in appointments if (n := _read(label, a, zone, today)) is not None
+        ]
+        if len(fits) != 1 or fits[0].item.start in offered:
             return list(labels)
         named[index] = fits[0]
-    if len({a.number for a in named.values()}) < max(2, len(named)) or all(
-        _has(_message(labels[i]), a.name) for i, a in named.items()
+    if (
+        not named
+        or len({n.item.number for n in named.values()}) != len(named)
+        or not _certain(labels, named, asks, len(named) > 1)
     ):
         return list(labels)
     written = list(labels)
-    for index, item in named.items():
+    for index, (item, _, _) in named.items():
         at = item.start.astimezone(zone)
         name = _value(item.name)
         if not name:
