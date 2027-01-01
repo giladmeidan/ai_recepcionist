@@ -42,6 +42,8 @@ T387, 1 January 2027: **a full run does the same for its one booking** ("קבי�
 No check, mark or gate changed, and the generator is still `scenarios-v2`: the lines are made the same way, and the cassettes (a salon with no diary) replay unedited.
 - The choice is frozen in the name, `scenarios-v2-team-<code>`; a short name is never read as a full one, nor the other way.
 - The gate makes such a run's scenarios again: one whose name holds a booking the draft does not offer counts for nothing, and no older or short run takes its place.
+  Nor is it the base of a short test or a newest passing run.
+- The diary chooses the time, she answers by the team's notes. Where they disagree the run fails as it should, and the screen says to make them agree (`team_notes`).
 - Nobody works at any open time of the booking horizon: the run asks as with no team, under the plain name. It still counts (a lower bar was rejected), and the
   screen says why it may fail (`nobody_works` on the overview). A business on Google: nothing changed.
 
