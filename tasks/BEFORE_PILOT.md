@@ -214,10 +214,11 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 - **T384: turn deletion of old data on** `security` `owner` · *before real customers*
 
-  Built and off (ADR-053, `docs/runbooks/keeping-data.md`). Each database needs the owner's yes and a backup first. Not tried
-  on a real file storage. Erasing a customer is a command for the database's owner, not a screen. Kept for ever still: the
-  file of a reading that failed, and old suggestions of a fact that is still in the Brain. When T373's gift is live, visits
-  older than 24 months stop counting.
+  Built and off (ADR-053, `docs/runbooks/keeping-data.md`). Each database needs the owner's yes and a backup first.
+  Not tried on a real file storage. Erasing a customer is a command for the database's owner, not a screen. Kept for
+  ever still: the file of a reading that failed, and old suggestions of a fact that is still in the Brain. When T373's
+  gift is live, visits older than 24 months stop counting. With yearly billing, keep chats 396 days, not 365: the
+  close's comparison needs them.
 
 - **Deleted details in old versions** `security` `owner` · *partly answered by T384, once it is on: old versions, drafts and suggestions go*
 
