@@ -31,6 +31,10 @@ well under a cent per answer (two calls, or one on the v2 path when nothing need
   on this step, and the interview never asks again whether you have a website.
 - **The interview (the four question chapters).** The agent asks only what the sources did not answer, and what is still missing, one chapter at a time. While the agent works on an answer the chat shows where it is: "קורא את התשובה", "רשמתי N פרטים", "מכין את השאלה הבאה". Answer freely, in Hebrew, a few
   details at a time ("א׳–ה׳ 9–19, ו׳ 9–13", "תספורת נשים 120 ש״ח", "אין מקדמה", "אין לנו אתר").
+- **One day, or one extra charge (T364).** "ב-24 בדצמבר סוגרים ב-14:00" and "ב-3 בינואר סגור" are kept as special days: the week does not
+  change, a year you did not say is the next time the date comes, and an opening time you did not say is the regular one. "בצבע יש תוספת 50 ש״ח
+  לשיער ארוך" goes into that treatment's description, beside its price; something a customer can order by itself stays a treatment. When the date
+  or the treatment is not clear ("בערב פסח", "שלישי הבא") the agent asks once, with a fixed question and no "לא עכשיו". The v2 agent does not do this yet.
 - **Under each answer**, "נרשם במוח העסקי": what the answer recorded, each with your own words and a "ביטול". This
   list comes from what was written to the Brain, never from the model's words. A detail the agent understood but you
   did not say in so many words waits for you in "מוח עסקי" (a count and a link); a detail that could not be recorded

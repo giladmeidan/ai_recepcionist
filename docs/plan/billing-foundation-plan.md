@@ -177,6 +177,10 @@ the same call. `ChargeResult` is `succeeded`, `failed(reason)` or `unknown`. The
 decline, time out after charging (the dangerous case), time out before charging, and answer `find_charge` either way.
 The port is shaped for gateways. A merchant of record (Paddle) is not an adapter swap; the assessment §6 says why.
 
+Card setup is built on the fake (T460, ADR-041 note), ahead of the adapter: the owner or an administrator agrees to the
+automatic charge, the API calls `start_card_setup`, and the job `billing.save_card` calls `complete_card_setup` after the
+browser is back. The demo gateway's card page is the app's own marked test page.
+
 ### 3.8 Entitlements and limits, in shadow mode
 
 Built in T458 (ADR-038 note, 2026-12-16). `billing/entitlements.py` reads the subscription, its items and the open

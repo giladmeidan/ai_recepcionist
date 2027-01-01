@@ -21,6 +21,7 @@ import {
   readBillingCard,
   readBillingPreview,
   readBillingStatements,
+  readCardSetupState,
 } from "../api/billing";
 import { readInbox } from "../api/conversations";
 import { readIntegrations } from "../api/integrations";
@@ -100,6 +101,10 @@ export const loadBillingStatements = cache((locale: AppLocale, id: string) =>
 // The card on file (T457), its own read: a failure is the card's own error, never the page's.
 export const loadBillingCard = cache((locale: AppLocale, id: string) =>
   load(locale, id, readBillingCard),
+);
+// Where one card setup stands (T460), after the owner came back from the card page.
+export const loadCardSetupState = cache((locale: AppLocale, id: string, attemptId: string) =>
+  load(locale, id, (token, business) => readCardSetupState(token, business, attemptId)),
 );
 export const loadLiveVersion = cache((locale: AppLocale, id: string) =>
   load(locale, id, readLiveVersion),

@@ -275,7 +275,7 @@ class Unreadable(ValueError):
     """A value in the model's format that is not one the Brain can hold."""
 
 
-def _clock(value: str) -> str:
+def clock_of(value: str) -> str:
     found = _CLOCK.match(value.strip())
     if found is None:
         raise Unreadable("time")
@@ -293,7 +293,7 @@ def _value(name: str, raw: str) -> Any:
             raise Unreadable(name)
         return value.lower() == "true"
     if name in _TIMES:
-        return _clock(value)
+        return clock_of(value)
     if name == "duration_minutes":
         if not value.isascii() or not value.isdigit():
             raise Unreadable(name)
@@ -343,6 +343,17 @@ class OwnerFact:
     kind: EntryKind
     fields: dict[str, Any]
     quote: str
+
+
+@dataclass(frozen=True)
+class SaidExtra:
+    """An extra charge the owner said (T364): the treatment as the model names it, and
+    the owner's words, which go into its description as they are."""
+
+    service: str | None
+    words: str
+    quote: str
+    sure: bool = True
 
 
 @dataclass(frozen=True)
@@ -401,6 +412,15 @@ class Plan:
     # the weekdays `plan` was told something about and did not take whole: a fact that
     # was unsure, inferred, unreadable or had a field left out (T236 A2: never copied)
     unsettled_days: set[int] = field(default_factory=set)
+    # filled by `one_off.add` (T364, v1 only): the dated days and the extra charges the
+    # owner said, and what of them the next question must ask about
+    dates: list[OwnerFact] = field(default_factory=list)
+    extras: list[SaidExtra] = field(default_factory=list)
+    follow_ups: set[str] = field(default_factory=set)
+    # the follow-up the owner is answering in this message: never asked twice in a row
+    answering: str | None = None
+    # what a treatment's name is looked for in: this message and the open question
+    heard: str = ""
 
 
 def _key(kind: EntryKind, fields: Mapping[str, Any]) -> tuple[EntryKind, str | None]:

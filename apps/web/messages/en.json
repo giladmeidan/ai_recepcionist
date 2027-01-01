@@ -1696,6 +1696,18 @@
         "why": "So she sounds like your business.",
         "label": "Tone of voice"
       }
+    },
+    "clarify": {
+      "date": {
+        "hint": "Which day and month is it, and what are the hours that day (or is it closed)?",
+        "why": "So it is kept as a special day, and the regular opening hours stay as they are.",
+        "label": "Special day"
+      },
+      "extra": {
+        "hint": "Which treatment has the extra charge, how much is it, and when do you charge it?",
+        "why": "The extra is kept in the treatment's details, and the receptionist answers customers from there.",
+        "label": "Extra charge"
+      }
     }
   },
   "Documents": {
@@ -2560,9 +2572,20 @@
         "none": "Nothing to do right now.",
         "trialing": "Nothing to do right now.",
         "active": "Nothing to do right now.",
-        "past_due": "The last payment did not go through. We will try again on our own. To change the card, contact us.",
-        "suspended": "The subscription is suspended because we could not charge it. To bring it back, contact us to change the card.",
+        "past_due": "A payment has not gone through yet.",
+        "suspended": "The subscription is suspended because a payment did not go through.",
         "canceled": "The subscription was canceled. You can contact us to start again."
+      },
+      "step": {
+        "add": "To settle it, add a card.",
+        "replace": "To settle it, replace the card.",
+        "contactCard": "To add or change the card, contact us.",
+        "details": "To settle it, fill in the <link>tax invoice details</link>.",
+        "detailsExhausted": "Fill in the <link>tax invoice details</link>, then contact us.",
+        "noTries": "No automatic tries are left. Contact us.",
+        "newCard": "The new card is saved, and we will try the payment again soon.",
+        "ourSide": "There is nothing for you to do, we are looking into it.",
+        "checking": "We are waiting for the card company's answer."
       }
     },
     "usage": {
@@ -2628,7 +2651,7 @@
       },
       "card": {
         "title": "Payment method",
-        "lead": "The card the subscription is charged to after each period closes. We keep only its last four digits and expiry.",
+        "lead": "The card the subscription is charged to after each period closes. Of the card we keep the last four digits, the expiry and the provider's code that lets us charge it, never the number.",
         "none": "No card is saved, so nothing can be charged.",
         "ending": "Card ending in {last}",
         "expires": "Expires {month}/{year}",
@@ -2637,7 +2660,9 @@
         "error": "Try refreshing the page in a moment. The rest of the page is fine.",
         "saved": "Card saved",
         "update": "Update payment method",
-        "add": "Add a card"
+        "add": "Add a card",
+        "replace": "Replace card",
+        "noTries": "A charge has no automatic tries left, and a new card will not charge it. Contact us."
       },
       "payment": {
         "paidOn": "Paid on {date}.",
@@ -2679,7 +2704,8 @@
             "retrying": "The last charge did not go through",
             "exhausted": "We could not charge you, and there are no more tries",
             "refused": "The charge stopped because of a problem on our side",
-            "held": "One charge is waiting for our approval"
+            "held": "One charge is waiting for our approval",
+            "newCard": "We will try the payment again"
           },
           "retryingAt": "{range}: {reason}. We will try again on {date}.",
           "retrying": "{range}: {reason}. We will try again soon.",
@@ -2689,8 +2715,13 @@
           "nextCard": "To change the card, contact us. You cannot change it on this screen yet. As soon as we save a new card we charge it.",
           "nextDetails": "Fill in the <link>tax invoice details</link> at the bottom of the page. We will charge again on the next try.",
           "nextDetailsExhausted": "Fill in the <link>tax invoice details</link> at the bottom of the page, then contact us so we charge again.",
-          "more": "{count, plural, one {One more charge needs attention} other {# more charges need attention}}. The detail of each is below."
-        }
+          "more": "{count, plural, one {One more charge needs attention} other {# more charges need attention}}. The detail of each is below.",
+          "nextCardHere": "As soon as a new card is saved we charge it.",
+          "newCard": "{range}: the new card is saved, and we will try the payment again soon.",
+          "nextNoTries": "We will not try again on our own, even with a new card. Contact us."
+        },
+        "noTries": "Did not go through ({reason}), and we will not try again on our own. Contact us.",
+        "newCard": "The new card is saved, and we will charge it soon."
       }
     },
     "account": {
@@ -2745,7 +2776,86 @@
       "then": "From {date} the plan is charged, for the days left in the period.",
       "price": "The plan's price: {amount} {per}, before VAT.",
       "needCard": "We need a saved card to charge. You cannot add one on this screen yet, so contact us.",
-      "ready": "A card is saved, and there is nothing to do."
+      "ready": "A card is saved, and there is nothing to do.",
+      "needCardHere": "We need a saved card to charge. Nothing is charged during the trial."
+    },
+    "cardSetup": {
+      "pageTitle": "Card for charging – AI Business OS",
+      "addTitle": "Add a card for charging",
+      "replaceTitle": "Replace the card",
+      "lead": "Before you enter a card, this is how charging works.",
+      "howTitle": "What is charged, and when",
+      "charge": "After each billing period closes, the card is charged automatically for the plan and for usage above it, plus VAT.",
+      "trial": "The trial's days and the usage in them are not charged.",
+      "unpaid": "A charge that did not go through, and that still has automatic tries left, is tried on the new card at once.",
+      "replaced": "The previous card is replaced and is not charged again.",
+      "provider": "Card details are typed only at the payment provider. Of the card we keep the last four digits, the expiry and the provider's code that lets us charge it. We never keep the card number.",
+      "consent": "We agree that the card is charged automatically after each billing period, for the plan and for usage above it, plus VAT.",
+      "continue": "Continue to the card details",
+      "continuing": "Continuing…",
+      "back": "Back to billing",
+      "problems": {
+        "consent_missing": "To continue, agree to the automatic charge.",
+        "forbidden": "Only owners and administrators can add a card.",
+        "gone": "The business was not found.",
+        "unavailable": "We can't start right now. Try again in a moment.",
+        "error": "Something went wrong and nothing was started. Try again."
+      }
+    },
+    "testCard": {
+      "pageTitle": "Test page – AI Business OS",
+      "title": "Test page: an example card",
+      "warningTitle": "This is a test page, not a real payment page",
+      "warning": "There is no payment provider yet. No card details are typed here and no money is taken.",
+      "choose": "Which example card should be saved?",
+      "approve": "A card that works",
+      "decline": "A card that is declined",
+      "insufficient": "A card without enough funds",
+      "cancel": "Cancel"
+    },
+    "cardNotice": {
+      "saving": {
+        "title": "Saving the card",
+        "text": "This takes a few seconds, and the page updates on its own.",
+        "slow": "This is taking longer than usual. Refresh the page in a few minutes."
+      },
+      "saved": {
+        "title": "The card is saved",
+        "text": "From now on this card is charged."
+      },
+      "failed": {
+        "title": "We couldn't save the card",
+        "text": "Nothing changed. You can try again."
+      },
+      "cancelled": {
+        "title": "You cancelled",
+        "text": "No new card was saved and nothing changed."
+      },
+      "expired": {
+        "title": "Too much time passed",
+        "text": "No card was saved. You can start again."
+      },
+      "invalid": {
+        "title": "We couldn't recognise the request",
+        "text": "No card was saved. You can start again."
+      },
+      "unavailable": {
+        "title": "We got no answer",
+        "text": "It is not known whether the card was saved. Refresh the page in a moment, and if it is not there, try again."
+      },
+      "superseded": {
+        "title": "Another card was saved in the meantime",
+        "text": "Charges go to the card on file now, as the page shows it."
+      },
+      "closed": {
+        "title": "This request is no longer open",
+        "text": "If you saved a card, the page shows it. If not, you can start again."
+      },
+      "unanswered": {
+        "title": "We got no answer",
+        "text": "It is not known whether the card was saved. You can try again.",
+        "retry": "Try again"
+      }
     }
   },
   "Conversations": {

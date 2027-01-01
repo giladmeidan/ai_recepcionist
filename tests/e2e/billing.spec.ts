@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { addMember, closeFirstPeriod, emailOf, startTrial } from "./support/admin-sql";
 import { callApi } from "./support/api";
-import { signUp } from "./support/auth";
+import { randomPassword, signIn, signUp } from "./support/auth";
 import { newBusiness } from "./support/details";
 import { msg, type Locale } from "./support/messages";
 import { webUrl } from "./support/ports";
@@ -252,4 +252,131 @@ test("חיוב: an operator reads the plan and has no form", async ({ page, brow
   await expect(operator.locator("main form")).toHaveCount(0);
   await expect(operator.locator("main").getByRole("button")).toHaveCount(0);
   await other.close();
+});
+
+// The texts and controls of a statement that reach outside their card.
+const outsideItsCard = (page: Page) =>
+  page.locator("[data-statements]").evaluate((card) => {
+    const box = card.getBoundingClientRect();
+    return Array.from(card.querySelectorAll("[data-statement] *"))
+      .filter((element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && (rect.left < box.left - 0.5 || rect.right > box.right + 0.5);
+      })
+      .map((element) => element.textContent);
+  });
+
+// T460: the owner adds a card with no script, on the demo's marked test page: a card that is declined, then a working
+// one in its place, which the worker's next billing tick charges.
+test("חיוב: the owner adds a declined card, replaces it, and the new one pays", async ({
+  page,
+}) => {
+  const password = randomPassword();
+  const id = await newBusiness(page, "billingcard", password);
+  startTrial(id);
+  await callApi(page, "PUT", `/v1/businesses/${id}/billing/account`, {
+    legal_name: "דנה בע״מ",
+    tax_number: "123456789",
+    address: "הרצל 1, תל אביב",
+    billing_email: "billing@example.com",
+  });
+  closeFirstPeriod(id);
+  await page.goto(page_(id));
+  const tile = page.locator("[data-card]");
+  await expect(tile.locator("[data-card-none]")).toBeVisible();
+
+  // The consent step, by keyboard: without the tick the browser keeps the form here; Space ticks, Enter goes on.
+  await tile.getByRole("link", { name: b("money.card.add") }).click();
+  await page.waitForURL(`${webUrl}${page_(id)}/card`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(b("cardSetup.addTitle"));
+  await expect(page.locator("[data-point='charge']")).toHaveText(b("cardSetup.charge"));
+  const consent = page.getByRole("checkbox", { name: b("cardSetup.consent") });
+  const proceed = page.getByRole("button", { name: b("cardSetup.continue") });
+  await proceed.click();
+  await expect(consent).not.toBeChecked();
+  await expect(page).toHaveURL(`${webUrl}${page_(id)}/card`);
+  await noSidewaysScroll(page);
+  await shot(page, "card-consent-he-1280");
+  await consent.focus();
+  await page.keyboard.press("Space");
+  await expect(consent).toBeChecked();
+  await page.keyboard.press("Tab");
+  await expect(proceed).toBeFocused();
+  await page.keyboard.press("Enter");
+
+  // The test page says what it is and has nothing to type a card into.
+  await page.waitForURL(`${webUrl}${page_(id)}/test-card`);
+  await expect(page.locator("[data-test-card-warning]")).toContainText(b("testCard.warningTitle"));
+  await expect(page.locator("main input:not([type=hidden])")).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 900 });
+  await noSidewaysScroll(page);
+  await shot(page, "card-test-page-he-390");
+  await page.getByRole("button", { name: b("testCard.decline") }).click();
+
+  // Saved: its last four and expiry, and no attempt left in the browser. The notice has the focus, so that it is
+  // read: it is on the page as it loads.
+  await expect(page.locator('[data-card-notice="saved"]')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-card-notice="saved"]')).toBeFocused();
+  await expect(tile.locator('[data-card-last-four="0002"]')).toContainText("/");
+  await noSidewaysScroll(page);
+  await shot(page, "card-saved-he-390");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  expect((await page.context().cookies()).map((c) => c.name)).not.toContain("billing-card-setup");
+
+  // The worker charges it, and it is declined: the page says so and offers to replace the card.
+  await page.goto(page_(id));
+  const statement = page.locator("[data-statement='0'] [data-payment]");
+  await expect(async () => {
+    await page.reload();
+    await expect(statement).toHaveAttribute("data-payment", "retrying", { timeout: 1000 });
+  }).toPass({ timeout: 60_000 });
+  const alert = page.locator('[data-payment-alert="retrying"]');
+  await shot(page, "card-declined-he-1280");
+  await page.setViewportSize({ width: 390, height: 900 });
+  await noSidewaysScroll(page);
+  expect(await outsideItsCard(page)).toEqual([]);
+  await shot(page, "card-declined-he-390");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await alert.getByRole("link", { name: b("money.card.replace") }).click();
+
+  // Replacing, in English: cancel on the test page leaves the card as it was.
+  await page.waitForURL(`${webUrl}${page_(id)}/card`);
+  await page.goto(`${page_(id, "en")}/card`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    b("cardSetup.replaceTitle", "en"),
+  );
+  const agree = async (locale: Locale) => {
+    await page.getByRole("checkbox", { name: b("cardSetup.consent", locale) }).check();
+    await page.getByRole("button", { name: b("cardSetup.continue", locale) }).click();
+    await page.waitForURL(`${webUrl}${page_(id, locale)}/test-card`);
+  };
+  await agree("en");
+  await shot(page, "card-test-page-en-1280");
+  await page.getByRole("button", { name: b("testCard.cancel", "en") }).click();
+  await expect(page.locator('[data-card-notice="cancelled"]')).toBeVisible();
+  await expect(tile.locator('[data-card-last-four="0002"]')).toBeVisible();
+
+  // Signed out on the way back: sign-in leads to the return address again, which finishes. Nothing was chosen on the
+  // test page, so the provider knows of no card and the one on file stays.
+  await page.goto(`${page_(id)}/card`);
+  await agree("he");
+  const held = await page.context().cookies();
+  await page.context().clearCookies();
+  await page.context().addCookies(held.filter((cookie) => cookie.name === "billing-card-setup"));
+  await page.goto("/auth/billing-card");
+  await page.waitForURL(/\/sign-in\?next=%2Fauth%2Fbilling-card$/);
+  await signIn(page, emailOf("billingcard"), password);
+  await expect(page.locator('[data-card-notice="failed"]')).toBeVisible({ timeout: 30_000 });
+  await expect(tile.locator('[data-card-last-four="0002"]')).toBeVisible();
+
+  // A working card: saved, and the next tick pays the statement.
+  await page.goto(`${page_(id)}/card`);
+  await agree("he");
+  await page.getByRole("button", { name: b("testCard.approve") }).click();
+  await expect(page.locator('[data-card-notice="saved"]')).toBeVisible({ timeout: 30_000 });
+  await expect(tile.locator('[data-card-last-four="4242"]')).toBeVisible();
+  // The page draws itself again until the payment settles: no reload.
+  await expect(statement).toHaveAttribute("data-payment", "paid", { timeout: 60_000 });
+  await expect(page.locator("[data-payment-alert]")).toHaveCount(0);
+  await shot(page, "card-paid-he-1280");
 });

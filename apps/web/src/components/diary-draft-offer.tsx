@@ -11,6 +11,7 @@ import {
 } from "../business/diary-draft-actions";
 import { diaryDraftPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
+import { useStillHere } from "./business-navigation";
 import { MakeDraft, WRAPS } from "./diary-draft-make";
 import { DiaryStatus, useActionForm, useDiaryAction, useFocusBack } from "./diary-staff-status";
 
@@ -42,6 +43,8 @@ export function OfferCard({ businessId }: { businessId: string }) {
   const t = useTranslations("Diary.draft.offer");
   const locale = useLocale();
   const router = useRouter();
+  // The draft can take a minute: who has moved to another page meanwhile stays there.
+  const stillHere = useStillHere();
   const form = useActionForm(businessId);
   const [state, decline, declining] = useDiaryAction<DraftActionState>(declineDraftAction);
   const stayed = useRef<HTMLParagraphElement>(null);
@@ -96,7 +99,7 @@ export function OfferCard({ businessId }: { businessId: string }) {
         businessId={businessId}
         label={t("show")}
         variant="secondary"
-        onMade={() => router.push(href)}
+        onMade={() => stillHere() && router.push(href)}
         other={(making) => (
           <Button
             type="button"
