@@ -95,28 +95,20 @@ class Gift(Diary):
 
     async def day(self, first: int = -14, last: int = 40, **kw: Any) -> Json:
         """The appointments from `last` days ago to `-first` days ahead."""
-        return await self.ok(
-            "GET",
-            "/appointments",
-            **{
-                "from": (NOW - timedelta(days=last)).isoformat(),
-                "to": (NOW - timedelta(days=first)).isoformat(),
-            },
-            **kw,
-        )
+        span: Json = {
+            "from": (NOW - timedelta(days=last)).isoformat(),
+            "to": (NOW - timedelta(days=first)).isoformat(),
+        }
+        return await self.ok("GET", "/appointments", **span, **kw)
 
     async def today(self, **kw: Any) -> Json:
         """What "סקירה" reads."""
         midnight = datetime.combine(self.now.date(), datetime.min.time(), ZONE)
-        return await self.ok(
-            "GET",
-            "/appointments",
-            **{
-                "from": midnight.isoformat(),
-                "to": (midnight + timedelta(days=1)).isoformat(),
-            },
-            **kw,
-        )
+        span: Json = {
+            "from": midnight.isoformat(),
+            "to": (midnight + timedelta(days=1)).isoformat(),
+        }
+        return await self.ok("GET", "/appointments", **span, **kw)
 
     async def marks(self) -> dict[str, tuple[int, bool, bool, str | None]]:
         gift = (await self.day())["gift"]
@@ -695,7 +687,7 @@ async def test_one_press_is_one_call_with_no_customer_and_no_transaction(
         await gift.give(gift.visit(0, "06:00", phone=OTHER_PHONE), False)
         said = "\n".join(f"{r.getMessage()} {r.__dict__}" for r in caplog.records)
         said += json.dumps(gift.audits(), ensure_ascii=False)
-        for planted in (GIFT, GOOD["gift"], PHONE, OTHER_PHONE, NAME):
+        for planted in (GIFT, str(GOOD["gift"]), PHONE, OTHER_PHONE, NAME):
             assert planted not in said, planted
 
 
