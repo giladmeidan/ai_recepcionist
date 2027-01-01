@@ -670,7 +670,7 @@
         }
       },
       "simulation": {
-        "title": "Mandatory scenarios passed (at least 90%)",
+        "title": "Mandatory scenarios passed (at least 90%, all of them in a short test)",
         "toSimulation": "Go to Simulation",
         "toScenario": "To the scenario: {scenario}",
         "items": {
@@ -678,7 +678,8 @@
           "simulation_stale": "The draft or the receptionist changed since the last simulation. Run it again.",
           "simulation_running": "A simulation is still running. You can publish when it finishes.",
           "simulation_below_mark": "The receptionist was tested and did not reach the mark: {passed} of {total} scenarios passed. At least 90% are needed.",
-          "simulation_safety_failed": "The receptionist was tested and failed a safety check in the scenario: {scenario}"
+          "simulation_safety_failed": "The receptionist was tested and failed a safety check in the scenario: {scenario}",
+          "simulation_short_failed": "The short test did not pass. The scenario that failed: {scenario}"
         },
         "scenarios": {
           "service": "A price question",
@@ -2554,9 +2555,11 @@
       "unknown": "A question with no information",
       "unknownAbout": "A question with no information: {subject}",
       "out_of_policy": "A request outside the policy",
+      "out_of_policy_about": "A request outside the hours: {subject}",
       "booking_off": "A booking request while booking is off",
       "language_switch": "Customer switches to English",
       "booking_free": "Booking an appointment",
+      "booking_free_about": "Booking an appointment: {subject}",
       "booking_busy": "Booking when nothing is free",
       "other": "Scenario {number}"
     },
@@ -2574,6 +2577,42 @@
     },
     "chat": {
       "offered": "Ready answers offered to the customer"
+    },
+    "short": {
+      "title": "A short test is enough for this change",
+      "refusedTitle": "This change needs the full test",
+      "text": "Little has changed since version {version}, which passed the full test. You can run {count, plural, one {one scenario} other {# scenarios}} instead of all of them. To publish, every one must pass.",
+      "tested": "What will be tested",
+      "notTested": "What will not be tested again",
+      "wasNotTested": "What was not tested again",
+      "notTestedText": "The other services, policies, complaints, questions with no information, and switching to English. If an old price or time is also written in an FAQ or a policy, the short test will not find it.",
+      "run": "Run the short test",
+      "running": "Running…",
+      "rerun": "Run the short test again",
+      "wasTitle": "This is a short test of a small change",
+      "wasText": "To publish, every scenario in it must pass.",
+      "why": {
+        "too_many_changes": "More than three details changed since the last version that passed the full test.",
+        "other_detail_changed": "A short test is enough only for the price or length of an existing service, or the hours of one day. Something else changed here too.",
+        "hours_without_booking": "Hours changed while booking is off. The short test checks hours by trying to book.",
+        "no_full_pass": "No version has been published yet after a full test of the receptionist as she is today. After one full test and a publish, small changes can have a short test.",
+        "change_cannot_be_tried": "This change cannot be tried with a booking. For example, the date is too far ahead, or no service fits in those hours.",
+        "full_run_on_this_draft": "A full test was already run on this draft, and its result decides.",
+        "last_full_run_failed": "The last full test did not pass. A full test that passes is needed first.",
+        "closed_now": "The business is closed now, and the receptionist only takes messages outside opening hours. Run the short test when the business is open, or the full test now.",
+        "nothing_changed": "Nothing changed since the last version that passed the full test.",
+        "unknown": "This change needs all the scenarios to be run."
+      }
+    },
+    "about": {
+      "service": "To this service",
+      "services": "To the services",
+      "policies": "To the policies",
+      "hours": "To the opening hours",
+      "rules": "To the handoff rules",
+      "permissions": "To what the receptionist may do",
+      "faqs": "To the FAQs",
+      "speech": "To the receptionist's settings"
     }
   },
   "Billing": {

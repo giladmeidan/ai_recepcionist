@@ -26,7 +26,10 @@ const api = vi.hoisted(() => ({
 vi.mock("../../../../../api/businesses", () => ({ getBusiness: api.getBusiness }));
 vi.mock("../../../../../api/snapshots", () => ({ readPublishView: api.readPublishView }));
 vi.mock("../../../../../api/simulation", () => ({ readOverview: api.readOverview }));
-vi.mock("../../../../../simulation/actions", () => ({ readRunAction: vi.fn() }));
+vi.mock("../../../../../simulation/actions", () => ({
+  readRunAction: vi.fn(),
+  startRunAction: "START_RUN",
+}));
 vi.mock("next/navigation", async (original) => ({
   ...(await original<typeof import("next/navigation")>()),
   useRouter: () => ({ refresh: vi.fn() }),
@@ -212,6 +215,38 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
     expect(out).toContain(esc(m.Publish.action.submit.replace("{version}", "3")));
     expect(out).toContain(at("/playground"));
     expect(out).toContain(`>${esc(m.Publish.action.try)}</a>`);
+  });
+
+  it("offers the short test of a small change, or says why not, while the simulation's condition is not met (T369)", async () => {
+    const untested = [
+      ...PASSED.slice(0, 6),
+      gate("simulation", { passed: false, items: ["simulation_stale"] }),
+    ];
+    const short = (why_not: string | null) =>
+      api.readOverview.mockResolvedValue({
+        status: "ok",
+        overview: {
+          latest_on_draft: null,
+          can_run: true,
+          short: { why_not, base_version: 2, scenarios: [] },
+        },
+      });
+    shows({ gates: untested });
+    short(null);
+    expect(await draw(locale)).toContain(esc(m.Simulation.short.run));
+    short("too_many_changes");
+    const refused = await draw(locale);
+    expect(refused).toContain(esc(m.Simulation.short.why.too_many_changes));
+    expect(refused).not.toContain(esc(m.Simulation.short.run));
+    // Nothing was published: there is no change to speak of.
+    shows({ gates: untested, live: null, changes: null, history: [], next_version: 1 });
+    expect(await draw(locale)).not.toContain('id="short-test"');
+    // The condition is met: the simulation is not even read.
+    vi.clearAllMocks();
+    session.requireUser.mockResolvedValue({ claims: { sub: "u" }, accessToken: "tok" });
+    shows();
+    expect(await draw(locale)).not.toContain('id="short-test"');
+    expect(api.readOverview).not.toHaveBeenCalled();
   });
 
   it("never published: no table to compare with, the first version's words, an empty history", async () => {
@@ -575,6 +610,24 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
     expect(out).toContain(esc(words));
     expect(out).toContain(`href="${prefix}/businesses/${ID}/simulation"`);
     expect(out).not.toContain(item);
+  });
+
+  it("a failed scenario of a short test is named and linked (T369)", async () => {
+    shows({
+      gates: [
+        gate("simulation", {
+          passed: false,
+          items: ["simulation_short_failed:booking_free.sunday"],
+        }),
+      ],
+    });
+    const out = await draw(locale);
+    const { items, scenarios } = m.Publish.gates.simulation;
+    expect(out).toContain(
+      esc(items.simulation_short_failed.replace("{scenario}", scenarios.booking_free)),
+    );
+    expect(out).toContain(`/businesses/${ID}/simulation?scenario=booking_free.sunday`);
+    expect(out).not.toContain(esc(m.Publish.gates.unknownItem));
   });
 
   it("a below-the-mark run and a failed safety check say she was tested and failed", async () => {

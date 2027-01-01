@@ -33,10 +33,22 @@ beforeEach(() => {
 });
 
 describe("startRunAction", () => {
+  it("passes the short test on only when the form says so exactly (T369)", async () => {
+    api.startRun.mockResolvedValue({ status: "ok", run: { id: RUN } });
+    for (const [scope, sent] of [
+      ["short", "short"],
+      ["full", "full"],
+      ["SHORT", "full"],
+    ] as const) {
+      await startRunAction({ status: "idle" }, form({ mode: "text", scope }));
+      expect(api.startRun).toHaveBeenLastCalledWith("tok", ID, "text", sent);
+    }
+  });
+
   it("starts the run in the mode of the form, for its business, with the session's token, and draws the page again", async () => {
     api.startRun.mockResolvedValue({ status: "ok", run: { id: RUN } });
     expect(await start("whatsapp")).toEqual({ status: "started" });
-    expect(api.startRun).toHaveBeenCalledWith("tok", ID, "whatsapp");
+    expect(api.startRun).toHaveBeenCalledWith("tok", ID, "whatsapp", "full");
     expect(cache.refresh).toHaveBeenCalledTimes(1);
   });
 

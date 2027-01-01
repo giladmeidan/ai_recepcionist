@@ -24,7 +24,7 @@ const HANDOFF_CODES = ["handoff_off", "no_handoff_rule"] as const;
 const CALENDAR_CODES = ["calendar_needs_reconnect"] as const;
 const WHATSAPP_CODES = ["whatsapp_needs_reconnect"] as const;
 // The simulation gate's items (T306 D7): a code, and after a colon what it is about (the passed/total of a run below
-// the mark; the key of a scenario in which a safety check failed). A scenario is named by what kind it is, which the key
+// the mark; the key of a scenario in which a safety check failed, or that failed in a short test). A scenario is named by what kind it is, which the key
 // starts with (`service.<id>`, `handoff.<condition>`, or the whole key for the others): no name of the draft is in it.
 const SIMULATION_CODES = [
   "simulation_missing",
@@ -32,7 +32,10 @@ const SIMULATION_CODES = [
   "simulation_running",
   "simulation_below_mark",
   "simulation_safety_failed",
+  "simulation_short_failed",
 ] as const;
+// The items that name a scenario: one with a failed safety check, and one that failed in a short test (T369).
+const NAMES_SCENARIO = ["simulation_safety_failed", "simulation_short_failed"];
 // A scenario key is a code that goes into an address: only its plain characters are linked.
 const KEY_PATTERN = /^[A-Za-z0-9._-]{1,120}$/;
 const SCENARIO_KINDS = [
@@ -109,10 +112,10 @@ export function useItemNames(gate: GateId) {
               })
             : t("unknownItem");
         }
-        if (code === "simulation_safety_failed") {
+        if (code === "simulation_safety_failed" || code === "simulation_short_failed") {
           const kind = SCENARIO_KINDS.find((known) => known === about.split(".")[0]);
           return kind
-            ? t("simulation.items.simulation_safety_failed", {
+            ? t(`simulation.items.${code}`, {
                 scenario: t(`simulation.scenarios.${kind}`),
               })
             : t("unknownItem");
@@ -203,12 +206,12 @@ function GateRow({ gate, businessId }: { gate: Gate; businessId: string }) {
           label: t("simulation.toSimulation"),
           href: href(simulationPath(businessId)),
         });
-        // A failed safety check names its scenario: its own link, since the kind alone does not say which
+        // A failed safety check, or a failed scenario of a short test, names its scenario: its own link, since the kind alone does not say which
         // service or policy it was (the key is the scenario's, a code, never a name).
         for (const item of gate.items.slice(0, SHOWN)) {
           const [code, key] = [item.slice(0, item.indexOf(":")), item.slice(item.indexOf(":") + 1)];
           const kind = SCENARIO_KINDS.find((known) => known === key.split(".")[0]);
-          if (code === "simulation_safety_failed" && kind && KEY_PATTERN.test(key)) {
+          if (NAMES_SCENARIO.includes(code) && kind && KEY_PATTERN.test(key)) {
             fixes.push({
               label: t("simulation.toScenario", { scenario: t(`simulation.scenarios.${kind}`) }),
               href: href(scenarioPath(businessId, key)),

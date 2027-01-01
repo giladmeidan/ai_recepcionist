@@ -44,7 +44,11 @@ from aibos_api.modules.llm import SinkBinder
 from aibos_api.modules.receptionist import SIMPLE_PROMPT_VERSION, SimpleSettings
 from aibos_api.modules.simulation.checks import Check, check, stored_checks
 from aibos_api.modules.simulation.runner import chat_id, play
-from aibos_api.modules.simulation.scenarios import GENERATOR_VERSION, generate
+from aibos_api.modules.simulation.short import (
+    base_id,
+    base_version_of,
+    scenarios_of_run,
+)
 from aibos_api.modules.snapshots.service import get_snapshot_for_job
 
 __all__ = [
@@ -197,9 +201,20 @@ async def run_scenario(
         if run is None:
             raise PermanentJobError("the simulation run is not there")
         snapshot = await get_snapshot_for_job(session, business_id, run.snapshot_id)
-    scenarios = generate(snapshot.document, run.clock_at)
+        # T369: a short run is made from its draft and the version it is compared with.
+        base = None
+        if (version := base_version_of(run.generator_version)) is not None:
+            found = await base_id(session, business_id, version)
+            if found is not None:
+                base = await get_snapshot_for_job(session, business_id, found)
+    scenarios = scenarios_of_run(
+        run.generator_version,
+        snapshot.document,
+        run.clock_at,
+        None if base is None else base.document,
+    )
     if (
-        run.generator_version != GENERATOR_VERSION
+        scenarios is None
         or len(scenarios) != run.scenario_count
         or not 1 <= payload.index <= len(scenarios)
     ):
