@@ -807,7 +807,7 @@ _JOINING = frozenset(
     {"ב", "ה", "ו", "אצל", "עם", "יום", "ביום", "בשעה", "שעה", "תור", "התור"}
     | {"של", "על", "שם"}
 )
-_CLOCK = re.compile(r"(?<![\d:])(\d{1,2}):(\d\d)(?![\d:])")
+_LABEL_CLOCK = re.compile(r"(?<![\d:])(\d{1,2}):(\d\d)(?![\d:])")
 _DAY_MONTH = re.compile(r"(?<![\d./])(\d{1,2})[./](\d{1,2})(?![\d./])")
 
 
@@ -816,12 +816,12 @@ def _names_one(label: str, name: str, service: str, person: str, start: str) -> 
     alone) and time, its customer's name or its treatment and person, and joining
     words? Any other word or number, and it is not."""
     at = datetime.fromisoformat(start)
-    clocks, days = _CLOCK.findall(label), _DAY_MONTH.findall(label)
+    clocks, days = _LABEL_CLOCK.findall(label), _DAY_MONTH.findall(label)
     if [(int(h), int(m)) for h, m in clocks] != [(at.hour, at.minute)]:
         return False
     if [(int(d), int(m)) for d, m in days] != [(at.day, at.month)]:
         return False
-    rest = _DAY_MONTH.sub(" ", _CLOCK.sub(" ", label))
+    rest = _DAY_MONTH.sub(" ", _LABEL_CLOCK.sub(" ", label))
     for match in booking_evals.WEEKDAY.finditer(rest):
         if booking_evals.WEEKDAY_INDEX[(match[1] or match[2]).lower()] != at.weekday():
             return False

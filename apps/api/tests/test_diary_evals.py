@@ -152,6 +152,41 @@ def test_a_diary_block_that_is_not_one_is_refused(DE: Any, diary: Any) -> None:
         DE.checked_world(diary, team)
 
 
+@pytest.mark.parametrize("bad", ["9:00", "25:99", "24:00", "10:00 או 11:00", 600])
+@pytest.mark.parametrize(
+    "place", ["team from", "team to", "off from", "off to", "desk", "booked", "steal"]
+)
+def test_a_time_in_a_case_file_that_is_not_one_is_refused(
+    DE: Any, place: str, bad: Any
+) -> None:
+    def world(time: Any) -> Any:
+        def at(where: str, good: str) -> Any:
+            return time if where == place else good
+
+        visit = {"person": "דנה", "day": "2026-12-08", "service": "פן"}
+        member = {"name": "דנה", "services": ["פן"], "days": [0]}
+        off = {"person": "דנה", "day": "2026-12-08"}
+        return DE.checked_world(
+            {
+                "team": [
+                    member
+                    | {"from": at("team from", "09:00"), "to": at("team to", "17:00")}
+                ],
+                "time_off": [
+                    off | {"from": at("off from", "10:00"), "to": at("off to", "11:00")}
+                ],
+                "appointments": [visit | {"from": at("desk", "12:00")}],
+                "booked": [visit | {"from": at("booked", "13:00"), "name": "נועה"}],
+                "steal": visit | {"from": at("steal", "14:00"), "after": 1},
+            },
+            None,
+        )
+
+    assert world("10:00")
+    with pytest.raises(ValueError, match="a time is HH:MM"):
+        world(bad)
+
+
 def test_the_salons_notes_agree_with_the_diary_but_in_one_case(
     cases: list[Any],
 ) -> None:

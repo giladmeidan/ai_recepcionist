@@ -175,6 +175,7 @@ done and open questions.
 
 Prompt `receptionist-diary-change-v3`; other turns' bytes unchanged. Not done: `to_date`, `from_time` (`check_availability`) and `answers` (`create_booking`) are still optional: requiring them changes booking turns' bytes. The fallback's Hebrew is a draft. Rerun (Mac): datasets README.
 Offline replay of run 1 through the judge: only the two `two-appointments` findings are gone. `lint`, `typecheck`, `mypy tests/integration`, `imports`, `contract-check` 0; `apps/api/tests` 9037 passed, 2 skipped; `llm-replay` 35, 1 skipped; integration diary, receptionist, WhatsApp and eval files 1704 passed, 6 skipped.
+The Mac's read of 7750277a found a second `_CLOCK` in `scripts/diary_evals.py` that loosened the check of times in a case file ("25:99" passed). Renamed `_LABEL_CLOCK`, with a test for every place a case gives a time.
 
 ---
 
