@@ -9,10 +9,10 @@ touches: `apps/api` (snapshots, simulation), `apps/web`, `docs/decisions`, `test
 status: done
 lane: T369 thread
 branch: task/T369-lighter-publishing
-pr: #241
+pr: 241
 done: 2027-01-01
 waits:
-spend: 0
+spend:
 ---
 # T369: a small change goes live after a short test
 
