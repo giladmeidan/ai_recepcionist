@@ -50,7 +50,8 @@ Bad:
 - Files stay behind until step 2: unfinished uploads, files kept after a failed model call, later writes. Originals
   already in Supabase's bucket stay and nothing reads them.
 - The reading process is still the worker's system user, with its files and network. macOS enforces no memory limit.
-- Until T379 runs jobs side by side, a customer's message can wait behind a document.
+- A reading takes one of the background lane's two places (T379, ADR-047), so other background work can wait behind
+  documents. A customer's WhatsApp answer does not: it runs in the other lane.
 - One more container locally, curl 7.86 or newer for its setup, and one more dependency.
 
 ## Alternatives considered

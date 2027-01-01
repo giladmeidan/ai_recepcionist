@@ -47,7 +47,8 @@ useless:
 In the list only: `upload_unfinished` (`uploading` for 15 minutes; "finished" is still accepted) and `stalled` (queued
 or reading, untouched for 15 minutes). Neither blocks another upload. Nothing cleans up the files left behind yet.
 
-Until T379 runs jobs side by side, a customer's message can wait behind a document.
+A reading runs in the worker's `background` lane (ADR-047, [job-queue](job-queue.md)), so a customer's WhatsApp answer
+does not wait behind a document. One process started with `--lane all` gives no such promise.
 
 A PDF's hidden text (invisible render mode, a white fill, under 2 points) is not read, like a DOCX's hidden text.
 The day of the upload, which a dated exception is counted from, is the business's day (its time zone travels in the

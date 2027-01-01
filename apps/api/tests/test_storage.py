@@ -7,9 +7,7 @@ import re
 import socket
 import subprocess
 import sys
-import threading
 import time
-from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Self
@@ -29,6 +27,8 @@ from aibos_api.core.storage_settings import (
     load_upload_storage_settings,
 )
 from pydantic import SecretStr
+
+from tests.support.slow_server import IN_THE_BODY, IN_THE_HEADERS, slow_server
 
 pytestmark = pytest.mark.anyio
 
@@ -269,45 +269,6 @@ async def test_a_server_that_says_nothing_ends_in_the_time_limit() -> None:
 
 # --- review C1: a server that stalls or drips inside an answer ---
 
-# How long such a server goes on before it gives up itself, so that a failing test ends.
-SERVER_SECONDS = 8.0
-# A header line that never ends, and a body shorter than it says.
-IN_THE_HEADERS = b"HTTP/1.1 200 OK\r\nX-Slow: "
-IN_THE_BODY = b"HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\nfirst"
-
-
-@contextlib.contextmanager
-def slow_server(start: bytes, *, drip: bool) -> Iterator[str]:
-    """Answers any request with `start`, then says nothing more (or one byte at a time).
-    It runs in threads of its own, so a test can see the loop stand still."""
-    stop = threading.Event()
-    listener = socket.create_server(("127.0.0.1", 0))
-    listener.settimeout(0.05)
-
-    def answer(connection: socket.socket) -> None:
-        with connection, contextlib.suppress(OSError):
-            connection.recv(65536)
-            connection.sendall(start)
-            end = time.monotonic() + SERVER_SECONDS
-            while not stop.wait(0.1) and time.monotonic() < end:
-                if drip:
-                    connection.sendall(b"x")
-
-    def serve() -> None:
-        while not stop.is_set():
-            with contextlib.suppress(TimeoutError, OSError):
-                connection, _ = listener.accept()
-                threading.Thread(target=answer, args=(connection,), daemon=True).start()
-
-    serving = threading.Thread(target=serve, daemon=True)
-    serving.start()
-    try:
-        yield f"http://127.0.0.1:{listener.getsockname()[1]}"
-    finally:
-        stop.set()
-        serving.join()
-        listener.close()
-
 
 class Heartbeat:
     """The longest the event loop went without turning."""
@@ -377,6 +338,8 @@ def test_a_server_that_drips_holds_no_thread_and_no_process_exit(call: str) -> N
     script = f"""
 import asyncio, sys
 from pydantic import SecretStr
+
+from tests.support.slow_server import IN_THE_BODY, IN_THE_HEADERS, slow_server
 from aibos_api.core.storage import StorageUnavailable
 from aibos_api.core.storage_s3 import S3Storage
 
