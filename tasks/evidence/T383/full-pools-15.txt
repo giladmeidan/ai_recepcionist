@@ -1,0 +1,35 @@
+$ python -m tests.load.two_copies full --connections 15,15,15    # the old sizes asked through the settings, 2027-01-01
+token clock skew: -0.1 s
+cluster snapshot: 7 row(s) left out (roles matching ^t[0-9]{3})
+throwaway fixture: 20261128164213_queue_role.sql left out (the worker login's file supersedes it; its roles exist, mode A)
+throwaway fixture: 20261201144440_job_role.sql left out (the worker login's file supersedes it; its roles exist, mode A)
+Criterion 6: 20 answers on each of two copies, with saves,
+lists and webhooks, and both workers busy, for 30 s.
+  the copies' pools asked for: 15, 15, 15
+  answers: {'done': 410, 'failed': 15}
+  saves: {'200': 1012}
+  lists: {'200': 1535}
+  webhooks: {'200': 565}
+  MISSED requests that failed: 15
+  held   every kind of request got through
+  held   answers at once on each copy: [20, 20] (20)
+  worker jobs: {'succeeded': 244}; customer turns at once: 8; readings ran: 36
+  held   every job succeeded
+  copy 1, database pool: taken 4534 times, waited 1 ms or more 275 times, longest 545 ms
+  copy 1, gate pool: taken 206 times, waited 1 ms or more 0 times, longest 0 ms
+  copy 1, webhook pool: taken 566 times, waited 1 ms or more 0 times, longest 0 ms
+  copy 2, database pool: taken 4201 times, waited 1 ms or more 305 times, longest 292 ms
+  copy 2, gate pool: taken 219 times, waited 1 ms or more 0 times, longest 0 ms
+  copy 2, webhook pool: taken 576 times, waited 1 ms or more 0 times, longest 0 ms
+  held   waits of 3 s or more for a connection: 0
+  copy 1 logged: {"the platform's spend could not be read; the call is refused OperationalError": 1, 'the platform cap refused a model call': 1, 'llm call': 1, 'turn failed SpendCheckFailed': 1}
+  copy 2 logged: {"the platform's spend could not be read; the call is refused OperationalError": 14, 'the platform cap refused a model call': 14, 'llm call': 14, 'turn failed SpendCheckFailed': 14}
+  customers logged: {"the platform's spend could not be read; the call is refused OperationalError": 9, 'the platform cap refused a model call': 9, 'llm call': 9, 'turn failed SpendCheckFailed': 9}
+  max_connections 100, 3 kept for superusers: 97 for everyone (1765 looks at pg_stat_activity)
+  each at most: aibos-tests-admin 2, background 15, copy 1 32, copy 2 24, customers 20, harness 1, supabase_auth_admin@postgres 2, supabase_storage_admin@postgres 1
+  all client connections at one moment, at most: 97 (this script's own among them), 94 without them
+  at that moment: aibos-tests-admin 2, background 15, copy 1 32, copy 2 24, customers 20, harness 1, supabase_auth_admin@postgres 2, supabase_storage_admin@postgres 1
+  MISSED free at the peak: 3 (at least 10)
+  by the pools, at most: 2 x 45 + 47 (workers) + 4 (sign-in and storage) = 141 of 97
+  took 61 s
+exit 1
