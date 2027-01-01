@@ -21,7 +21,7 @@ const ask = (headers: Record<string, string> = OURS, id = ID, locale = "en") =>
 
 beforeEach(() => {
   session.read.mockResolvedValue({ accessToken: "token-of-the-user", claims: {} });
-  api.mockResolvedValue(Response.json({ suggestion: { visits: 4, gift: "y", reason: "z" } }));
+  api.mockResolvedValue(Response.json({ suggestion: { visits: 4, gift: "y" } }));
   vi.stubGlobal("fetch", api);
   vi.stubEnv("API_BASE_URL", "http://api");
   vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -43,7 +43,7 @@ async function answered(response: Response, status: number) {
 describe("POST gift suggestion", () => {
   it("asks once, in the page's language, with the user's own token", async () => {
     expect(await answered(await ask(), 200)).toEqual({
-      suggestion: { visits: 4, gift: "y", reason: "z" },
+      suggestion: { visits: 4, gift: "y" },
     });
     expect(api).toHaveBeenCalledTimes(1);
     const [url, init] = api.mock.calls[0]!;

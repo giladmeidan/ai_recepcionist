@@ -393,6 +393,10 @@ test("מתנה ללקוח קבוע: set, due, given, undo, off, and the suggeste
   const card = page.locator('[data-ai="suggestion"]');
   await expect(card).toContainText(g("ai.title", { count: "4" }));
   await expect(card).toContainText("טיפוח קצר לזקן");
+  // The AI's number is explained from the diary: how often they come, and what it would have given.
+  await expect(card).toContainText("5 שבועות");
+  await expect(card.locator("[data-replay]")).toContainText("עם 4 ביקורים");
+  const aiReplay = await card.locator("[data-replay]").innerText();
   await expect(gift).toBeFocused();
 
   // Refused, and asked again with the focus left where the press was: the card takes it.
@@ -404,6 +408,8 @@ test("מתנה ללקוח קבוע: set, due, given, undo, off, and the suggeste
   await button(card, g("ai.use")).press("Enter");
   await expect(card).toHaveCount(0);
   await expect(number(4)).toBeChecked();
+  // The plain box, now on the same number, says the same.
+  await expect(replay).toHaveText(aiReplay);
   await expect(gift).toHaveValue("טיפוח קצר לזקן");
   await expect(gift).toBeFocused();
   await expect(page.getByText(g("ai.used", { button: g("enable") }))).toBeVisible();

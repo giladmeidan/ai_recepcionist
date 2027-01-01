@@ -93,7 +93,7 @@ describe("writes", () => {
   it("asks the AI in the page's language, and gives null as it is", async () => {
     // The API's own call is cut at 30 seconds: the web waits longer than that.
     expect(SUGGEST_TIMEOUT_MS).toBeGreaterThan(30_000);
-    const suggestion = { visits: 4, gift: "y", reason: "z" };
+    const suggestion = { visits: 4, gift: "y" };
     for (const answer of [suggestion, null]) {
       const fetcher = answering(200, { suggestion: answer });
       expect(await suggestGiftTerms(TOKEN, ID, "he", options(fetcher))).toEqual({

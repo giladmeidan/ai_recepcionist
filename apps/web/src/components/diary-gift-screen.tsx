@@ -45,6 +45,47 @@ export function DiaryGiftGoogle() {
   );
 }
 
+// Why a number, from the diary: how often a returning customer comes, when the gift would arrive, and what it would
+// have given. The plain suggestion and the AI's are explained by these same sentences.
+function NumberTerms({
+  terms,
+  visits,
+  live = false,
+}: {
+  terms: GiftTermsView;
+  visits: number;
+  // The number can be changed under the sentences: they are said when they change.
+  live?: boolean;
+}) {
+  const t = useTranslations("Diary.gift.suggestion");
+  const gap = terms.gap_days === null ? null : gapOf(terms.gap_days);
+  const months = terms.gap_days === null ? null : monthsUntil(visits, terms.gap_days);
+  const replay = terms.replay.find((row) => row.visits === visits);
+  return (
+    <>
+      {gap !== null && (
+        <p className="text-sm">
+          {t(gap.unit === "weeks" ? "gapWeeks" : "gapDays", { count: gap.count })}
+        </p>
+      )}
+      {/* In the page from the start: these two change with the number. */}
+      <div aria-live={live ? "polite" : undefined} className="flex flex-col gap-2 text-sm">
+        {months !== null && <p>{t("wait", { visits, months })}</p>}
+        {replay !== undefined && (
+          <p data-replay>
+            {t.rich("replay", {
+              visits,
+              gifts: replay.gifts,
+              total: terms.recent_visits,
+              b: (chunks) => <b className="font-semibold">{chunks}</b>,
+            })}
+          </p>
+        )}
+      </div>
+    </>
+  );
+}
+
 // The terms code worked out, for the number chosen now. `started`: nothing is stored, and the number chosen for the
 // owner is the suggested one.
 function PlainTerms({
@@ -74,45 +115,27 @@ function PlainTerms({
       </div>
     );
   }
-  const gap = terms.gap_days === null ? null : gapOf(terms.gap_days);
-  const number = visits ?? terms.suggested;
-  const months = terms.gap_days === null ? null : monthsUntil(number, terms.gap_days);
-  const replay = terms.replay.find((row) => row.visits === number);
   return (
     <div className={BOX} data-terms="data">
       <h3 className="text-h3 text-foreground">{t("title", { count: terms.suggested })}</h3>
-      {gap !== null && (
-        <p className="text-sm">
-          {t(gap.unit === "weeks" ? "gapWeeks" : "gapDays", { count: gap.count })}
-        </p>
-      )}
-      {/* In the page from the start: these two change with the number, and are said when they do. */}
-      <div aria-live="polite" className="flex flex-col gap-2 text-sm">
-        {months !== null && <p>{t("wait", { visits: number, months })}</p>}
-        {replay !== undefined && (
-          <p data-replay>
-            {t.rich("replay", {
-              visits: number,
-              gifts: replay.gifts,
-              total: terms.recent_visits,
-              b: (chunks) => <b className="font-semibold">{chunks}</b>,
-            })}
-          </p>
-        )}
-      </div>
+      <NumberTerms terms={terms} visits={visits ?? terms.suggested} live />
       {terms.under_a_year && <p className="text-small text-muted-foreground">{t("underAYear")}</p>}
     </div>
   );
 }
 
-// What the AI suggested. The gift and the reason are a model's text: drawn as text only.
+// What the AI suggested: a number, explained from the diary, and the gift. The gift is a model's text: drawn as text
+// only.
 export function AiSuggestion({
   suggestion,
+  terms,
   busy = false,
   onUse,
   onDrop,
 }: {
   suggestion: SuggestedGift;
+  // The diary's history, as the page holds it.
+  terms: GiftTermsView;
   // A save is on its way: the fields it would fill are held.
   busy?: boolean;
   onUse: () => void;
@@ -134,9 +157,7 @@ export function AiSuggestion({
       <p className="text-sm font-medium wrap-anywhere">
         {t.rich("gift", { gift: () => <bdi>{suggestion.gift}</bdi> })}
       </p>
-      <p dir="auto" className="text-sm wrap-anywhere">
-        {suggestion.reason}
-      </p>
+      <NumberTerms terms={terms} visits={suggestion.visits} />
       <div className="flex flex-wrap gap-2">
         <Button type="button" disabled={busy} onClick={onUse}>
           {t("use")}
@@ -354,6 +375,7 @@ export function DiaryGiftScreen({
                   <div className="w-full">
                     <AiSuggestion
                       suggestion={suggestion}
+                      terms={terms}
                       busy={saving}
                       onUse={() => use(suggestion)}
                       onDrop={() => {

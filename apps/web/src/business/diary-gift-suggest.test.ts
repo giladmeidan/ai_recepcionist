@@ -6,7 +6,7 @@ const answers = (response: Response) => vi.fn().mockResolvedValue(response);
 
 describe("askGiftSuggestion", () => {
   it("posts once and answers the suggestion, or null", async () => {
-    for (const suggestion of [{ visits: 4, gift: "y", reason: "z" }, null]) {
+    for (const suggestion of [{ visits: 4, gift: "y" }, null]) {
       const fetcher = answers(Response.json({ suggestion }));
       expect(await askGiftSuggestion("/the/route", fetcher)).toEqual({
         status: "suggested",

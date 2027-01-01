@@ -107,7 +107,7 @@ specialties and notes, numbered as the request numbers them:
 
 The gift's suggested terms (T373, `diary_gift_terms`): the first call of a business is
 overloaded, so a spec sees "did not suggest this time"; after it, 4 visits, a small
-gift and a reason the code's checks pass.
+gift the code's checks pass.
 
 The uploaded documents (T206, T378): the file storage is `make up`'s own server, with
 the API's key pair from the root `.env` (the browser puts a file straight there), and
@@ -369,11 +369,7 @@ def _extraction(text: str, *, v9: bool = False) -> Reply:
     return scripted_reply(text=json.dumps(body, ensure_ascii=False))
 
 
-GIFT_TERMS = {
-    "visits": 4,
-    "gift": "טיפוח קצר לזקן",
-    "reason": "הלקוחות שלכם חוזרים באופן קבוע, ולכן תוספת קצרה היא תודה שמתאימה.",
-}
+GIFT_TERMS = {"visits": 4, "gift": "טיפוח קצר לזקן"}
 
 
 def _description_of(request: LLMRequest) -> str | None:

@@ -160,14 +160,20 @@ describe.each(["he", "en"] as const)("the gift's page in %s", (locale) => {
     const out = html(
       locale,
       <AiSuggestion
-        suggestion={{ visits: 6, gift: "דוגמית <קרם>", reason: "סיבה קצרה" }}
+        suggestion={{ visits: 6, gift: "דוגמית <קרם>" }}
+        terms={TERMS}
         onUse={vi.fn()}
         onDrop={vi.fn()}
       />,
     );
     expect(out).toContain(esc(m.ai.title.replace("{count}", "6")));
     expect(out).toContain(`<bdi>${esc("דוגמית <קרם>")}</bdi>`);
-    expect(out).toContain("סיבה קצרה");
+    // Its number is explained as the plain one is, from the diary: 35 days are 5 weeks, 6 visits are about 7 months
+    // and 40 gifts of the replay over the 240 visits.
+    const said = out.replaceAll(/<\/?b\b[^>]*>/g, "");
+    expect(said).toMatch(locale === "he" ? /בערך כל 5 שבועות/ : /every 5 weeks/);
+    expect(said).toMatch(locale === "he" ? /עם 6 ביקורים.*כ-7 חודשים/ : /6 visits.*7 months/);
+    expect(said).toMatch(locale === "he" ? /40 מתנות.*240 ביקורים/ : /40 gifts over 240 visits/);
     expect([button(out, m.ai.use), button(out, m.ai.drop)]).toEqual([true, true]);
     expect(out).toContain(esc(m.ai.note));
   });
