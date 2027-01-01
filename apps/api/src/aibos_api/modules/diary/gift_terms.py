@@ -114,7 +114,7 @@ def _words(spec: str) -> dict[str, int]:
 
 _UNITS = _words(
     "1:אחד אחת one first|2:שניים שתיים שתים שני שתי two|"
-    "3:שלוש שלושה שלושת שלישי שלישית three third|"
+    "3:שלוש שלושה שלושת שלש שלשה שלישי שלישית three third|"
     "4:ארבע ארבעה ארבעת רביעי רביעית four fourth|"
     "5:חמש חמשה חמישה חמשת חמישי חמישית five fifth|"
     "6:שש ששה שישה ששת שישי שישית ששית six sixth|"
@@ -130,13 +130,19 @@ _TENS = _words(
     "20:עשרים twenty|30:שלושים thirty|40:ארבעים forty|50:חמישים fifty|"
     "60:שישים ששים sixty|70:שבעים seventy|80:שמונים eighty|90:תשעים ninety"
 )
-# Never one of ours: we do not build "five hundred" out of its words.
-_BIG = frozenset(
-    _words("0:מאה מאות מאתיים אלף אלפים אלפיים עשרות תריסר")
-    | _words("0:hundred hundreds thousand thousands dozen dozens million")
+# Never one of ours: we do not build "five hundred" out of its words, and a fraction or
+# a multiple is a claim we did not send.
+_NEVER = frozenset(
+    _words("0:מאה מאות מאתיים מאתים אלף אלפי אלפים אלפיים עשרות תריסר רבבה רבבות")
+    | _words("0:מיליון מיליוני מיליונים מליון שליש כפול כפולה כפליים")
+    | _words("0:יכפיל תכפיל מכפיל להכפיל הכפלה")
+    | _words("0:hundred hundreds hundredth thousand thousands thousandth dozen dozens")
+    | _words("0:million millions billion billions double doubles doubled")
+    | _words("0:triple triples tripled thrice twentieth thirtieth fortieth fiftieth")
+    | _words("0:sixtieth seventieth eightieth ninetieth")
 )
 _TEEN = frozenset(("עשר", "עשרה"))
-_NUMBER_WORDS = frozenset((*_UNITS, *_OTHER, *_TENS, *_BIG, "שנים"))
+_NUMBER_WORDS = frozenset((*_UNITS, *_OTHER, *_TENS, *_NEVER, "שנים"))
 _TOKEN = re.compile(r"\d+(?:[.,]\d+)*|[^\W\d_]+")
 _THOUSANDS = re.compile(r"\d{1,3}(?:,\d{3})+")
 
@@ -168,7 +174,7 @@ def _numbers(folded: str) -> list[int | None]:
             continue
         word = _bare(token)
         after = tokens[index] if index < len(tokens) else ""
-        if word in _BIG:
+        if word in _NEVER:
             found.append(None)
         elif word in _TENS:
             unit = _UNITS.get(_bare(after), 0)

@@ -142,6 +142,7 @@ def test_a_good_answer_passes() -> None:
     [
         {"reason": "כך המתנה מגיעה בערך אחרי חצי שנה."},
         {"reason": "בחצי השנה האחרונה הלקוחות חזרו."},
+        {"reason": "כל שלשה חודשים נבדוק."},  # 3, the months we sent
         {"gift": "a wash, e.g. with a mask"},
         {
             "reason": "They return every 5 weeks. Gifts bring them back. Half a year.",
@@ -232,6 +233,20 @@ def test_true_numbers_in_digits_and_words(reason: str) -> None:
         ({"gift": "יורו לקנייה"}, "money"),
         ({"gift": "כנסו אל dana.shop"}, "link"),
         ({"gift": "כנסו אל dana.salon"}, "link"),
+        ({"reason": "אלפי לקוחות יחזרו."}, "number"),
+        ({"reason": "זה שווה מיליון."}, "number"),
+        ({"reason": "מיליוני לקוחות."}, "number"),
+        ({"reason": "רבבות לקוחות."}, "number"),
+        ({"reason": "מאתים מתנות."}, "number"),
+        ({"reason": "בביקור שלשה עשר."}, "number"),
+        ({"reason": "זה יכפיל את הביקורים."}, "number"),
+        ({"reason": "פי כפול לקוחות."}, "number"),
+        ({"reason": "שליש מהלקוחות."}, "number"),
+        ({"reason": "Billions of visits.", "language": "en"}, "number"),
+        ({"reason": "Your fortieth visit.", "language": "en"}, "number"),
+        ({"reason": "It will double your visits.", "language": "en"}, "number"),
+        ({"reason": "Triple the returns.", "language": "en"}, "number"),
+        ({"reason": "Come back thrice.", "language": "en"}, "number"),
     ],
 )
 def test_one_failure_drops_the_answer(changed: dict[str, object], problem: str) -> None:
