@@ -1,6 +1,6 @@
 """The one model call of the gift page (T373, points 13 to 15): a number of visits, a
 small gift and a short reason, from counts and the treatments' names. The model
-proposes; `gift_terms.refused_answer` decides, on the answer whole.
+proposes; `checked` decides, on the answer whole.
 
 Nothing is saved and nothing here writes but the call's own row. The call is made with
 no transaction held; no name, phone or date of a customer can reach it (`GiftTerms`
@@ -125,6 +125,16 @@ def gift_request(
     )
 
 
+def checked(
+    out: GiftOut, *, language: Language, terms: GiftTerms
+) -> GiftSuggestion | str:
+    """What the page may show of an answer, or the code of why it shows nothing."""
+    problem = refused_answer(
+        out.visits, out.gift, out.reason, language=language, terms=terms
+    )
+    return problem or GiftSuggestion(out.visits, normal(out.gift), normal(out.reason))
+
+
 def _no_suggestion(business_id: uuid.UUID, what: str, why: str) -> None:
     """A type or a code, never a text: an error's text can hold the owner's words."""
     _log.warning(
@@ -176,10 +186,8 @@ async def suggest(
         except Exception as error:  # noqa: BLE001 - the plain suggestion stays
             _no_suggestion(business_id, "failed", type(error).__name__)
             return None
-    problem = refused_answer(
-        out.visits, out.gift, out.reason, language=language, terms=terms
-    )
-    if problem is not None:
-        _no_suggestion(business_id, "dropped", problem)
+    made = checked(out, language=language, terms=terms)
+    if isinstance(made, str):
+        _no_suggestion(business_id, "dropped", made)
         return None
-    return GiftSuggestion(out.visits, normal(out.gift), normal(out.reason))
+    return made
