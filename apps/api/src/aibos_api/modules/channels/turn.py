@@ -116,6 +116,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
+from functools import partial
 from typing import Final, Literal
 
 from sqlalchemy import text
@@ -131,6 +132,12 @@ from aibos_api.modules.billing.entitlements import (
     would_limit_each,
 )
 from aibos_api.modules.channels.blocks import CONTACT_BLOCKED, is_blocked
+from aibos_api.modules.channels.faults import (
+    RetryPolicy,
+    ending_of_failure,
+    gap_seconds,
+    tries_of,
+)
 from aibos_api.modules.channels.inbox import (
     Pending,
     PreviousOptions,
@@ -194,11 +201,14 @@ from aibos_api.modules.receptionist import whatsapp_texts as texts
 from aibos_api.modules.receptionist.contacts import ContactRecord
 from aibos_api.modules.receptionist.conversations import (
     EventRow,
+    OnFailure,
+    TurnFailure,
     append_ending,
     asks_a_change,
     ending_of,
     greeting_to_send,
     message_of,
+    without_retried,
 )
 from aibos_api.modules.receptionist.models import MAX_LOGGED_TURNS, MAX_TURNS, TextPart
 from aibos_api.modules.tools import handed_off_sql, record_code_handoff
@@ -275,6 +285,10 @@ class TurnDeps:
     shadow_timeout_seconds: float = 2.0
     # T344: the second receptionist's settings when its switch is on; none means v1.
     simple: SimpleSettings | None = None
+    # T381: how a failed turn is tried again and when a person is asked (`faults.py`).
+    # None, as every caller but the worker leaves it: a failure is the apology, as
+    # before, and nothing waits an hour.
+    faults: RetryPolicy | None = None
 
 
 @dataclass
@@ -298,6 +312,7 @@ class _Claim:
     begun: BegunTurn | None
     extra_text: str | None
     silent: bool = False  # a record only: nothing to send
+    again: bool = False  # T381: its messages were tried before
 
 
 @dataclass(frozen=True)
@@ -513,6 +528,13 @@ _SPENT = text(
     "where l.business_id = :b and v.channel = 'whatsapp' "
     "and l.created_at > now() - make_interval(secs => :day)"
 )
+# T381: a failed try that is repeated counts toward no limit of the customer's.
+_TRIES: Final = (
+    "select 1 from public.conversation_events t "
+    "where t.business_id = {a}.business_id and t.conversation_id = {a}.conversation_id "
+    "and t.turn = {a}.turn and t.kind = 'turn_failed' "
+    "and t.payload ->> 'retry' = 'true'"
+)
 # The counts of `protect` for one contact, by the database's clock (T320). :day and
 # :window are the settings' roll and short window in seconds; every statement is
 # filtered by the business AND the contact. A stop turn's codes are in :stopped (a
@@ -527,7 +549,8 @@ _SPENT = text(
 _OUTBOUND = (
     "m.business_id = :b and m.contact_id = :c and m.direction = 'outbound' "
     "and m.turn is not null and m.delivery_status <> 'failed' "
-    "and m.received_at > now() - make_interval(secs => :day)"
+    "and m.received_at > now() - make_interval(secs => :day) "
+    f"and not exists ({_TRIES.format(a='m')})"
 )
 _COUNTS = text(
     "select "
@@ -547,6 +570,7 @@ _COUNTS = text(
     "and v.id = e.conversation_id where e.business_id = :b and v.contact_id = :c "
     "and e.kind = 'customer_message' "
     "and e.created_at > now() - make_interval(secs => :window) "
+    f"and not exists ({_TRIES.format(a='e')}) "
     "and exists (select 1 from public.conversation_events x "
     "where x.business_id = e.business_id and x.conversation_id = e.conversation_id "
     "and x.turn = e.turn and (x.kind = 'reply' or (x.kind = 'turn_failed' "
@@ -557,6 +581,7 @@ _COUNTS = text(
     "and v.id = e.conversation_id where e.business_id = :b and v.contact_id = :c "
     "and e.kind = 'customer_message' "
     "and e.created_at > now() - make_interval(secs => :window) "
+    f"and not exists ({_TRIES.format(a='e')}) "
     "and exists (select 1 from public.conversation_events x "
     "where x.business_id = e.business_id and x.conversation_id = e.conversation_id "
     "and x.turn = e.turn and (x.kind = 'reply' or (x.kind = 'turn_failed' "
@@ -573,6 +598,7 @@ _COUNTS = text(
     "and x.created_at > now() - make_interval(secs => :recover) "
     "and (x.kind = 'reply' or (x.kind = 'turn_failed' "
     "and x.payload ->> 'code' <> all(:silent) "
+    "and x.payload ->> 'retry' is distinct from 'true' "
     "and (x.payload ->> 'code' <> all(:notified) "
     "or x.payload ->> 'notify' = 'true'))) "
     "and not exists (select 1 from public.channel_messages m "
@@ -593,6 +619,7 @@ _LAST_REPLIES = text(
     "where x.business_id = m.business_id and x.conversation_id = m.conversation_id "
     "and x.turn = m.turn and x.kind = 'turn_failed' "
     "and x.payload ->> 'code' = any(:stopped)) "
+    f"and not exists ({_TRIES.format(a='m')}) "
     "group by m.conversation_id, m.turn, e.payload ->> 'text' "
     "order by max(m.received_at) desc limit :n"
 )
@@ -675,7 +702,10 @@ _GREETED = text(
     "join public.conversation_events x on x.business_id = e.business_id "
     "and x.conversation_id = e.conversation_id and x.turn = e.turn "
     "and (x.kind = 'reply' or (x.kind = 'turn_failed' "
-    "and x.payload ->> 'code' <> 'interrupted')) "
+    "and x.payload ->> 'code' <> 'interrupted' "
+    # T381: a try that says nothing carries its greeting to nobody.
+    "and (x.payload ->> 'retry' is distinct from 'true' "
+    "or x.payload ->> 'notify' = 'true'))) "
     "where e.business_id = :b and e.conversation_id = :c "
     "and e.kind = 'customer_message' and e.payload ->> 'greeting' is not null "
     "and x.created_at > now() - make_interval(secs => :recover) "
@@ -728,7 +758,7 @@ def chat_reusable(
     return (
         chat is not None
         and not resumed
-        and (paused or chat.turns < MAX_TURNS)
+        and (paused or (chat.turns < MAX_TURNS and chat.logged < MAX_LOGGED_TURNS))
         and chat.idle_seconds <= IDLE_SECONDS
     )
 
@@ -989,7 +1019,8 @@ async def _claim(
                 return None
             conversation = started.conversation_id
 
-        folded = fold(batch, _previous_options(rows, caps))
+        seen = without_retried(rows)  # T381: the chat as if no try had failed
+        folded = fold(batch, _previous_options(seen, caps))
         sources = (*late, *folded.sources)
         turn_number = (rows[-1].turn if rows else 0) + 1
         destination = Destination(
@@ -1005,7 +1036,8 @@ async def _claim(
         contact = contact_for_core(
             ContactRecord(payload.contact_id, row.phone, row.phone_verified)
         )
-        language_texts = [*_chat_texts(rows), folded.text]
+        language_texts = [*_chat_texts(seen), folded.text]
+        tries = tries_of(rows, frozenset(sources))
 
         async def closed(
             text_: str,
@@ -1062,6 +1094,15 @@ async def _claim(
                 {"code": "interrupted", "skipped": "window_closed"},
                 silent=True,
             )
+        if deps.faults is not None and tries:
+            # T381: a message being tried again waits its gap, however the job was
+            # woken (a new message's job runs after the quiet gap).
+            left = (
+                gap_seconds(deps.faults, conversation, tries[-1].turn, len(tries))
+                - tries[-1].age_seconds
+            )
+            if left > 0:
+                return _Wait(left)
         # The protection decision (T320). A repeat can only be of typed words.
         typed = (
             folded.text
@@ -1149,7 +1190,7 @@ async def _claim(
         # T344 and T353, what only the channel knows: was she sent the last reply, and
         # was all of this read? Kept for v2 and for a chat whose last reply asks about
         # a change; every other row of v1's stays as it was.
-        keeps = deps.simple is not None or asks_a_change(rows)
+        keeps = deps.simple is not None or asks_a_change(seen)
         inbound = Inbound(
             conversation_id=conversation,
             channel=CHANNEL,
@@ -1174,7 +1215,9 @@ async def _claim(
             # same chat from another door) holds the turn: wait like for a running one.
             return _Wait(deps.poll_seconds)
         extra = texts.fixed(texts.NON_TEXT, language_texts) if folded.non_text else None
-        return _Claim(_with_turn(destination, begun.turn), begun, extra)
+        return _Claim(
+            _with_turn(destination, begun.turn), begun, extra, again=bool(tries)
+        )
 
 
 _PARTS_SENT = text(
@@ -1311,16 +1354,40 @@ async def _show_typing(deps: TurnDeps, claim: _Claim) -> None:
         )
 
 
+def _on_failure(deps: TurnDeps, claim: _Claim) -> OnFailure | None:
+    begun = claim.begun
+    assert begun is not None
+    if deps.faults is None:
+        return None
+    return partial(
+        ending_of_failure,
+        policy=deps.faults,
+        business_id=begun.business_id,
+        conversation_id=begun.conversation_id,
+        contact_id=claim.destination.contact_id,
+        turn=begun.turn,
+    )
+
+
 async def _ask(deps: TurnDeps, claim: _Claim) -> None:
     begun = claim.begun
     assert begun is not None
+    on_failure = _on_failure(deps, claim)
     if deps.llm is None:
         # No key in this process: the turn ends honestly, the customer is told.
+        code = "model_unavailable"
         await append_ending(
-            deps.side, begun, "turn_failed", {"code": "model_unavailable"}
+            deps.side,
+            begun,
+            "turn_failed",
+            {"code": code},
+            more=None
+            if on_failure is None
+            else partial(on_failure, failure=TurnFailure(code, retriable=True)),
         )
         return
-    await _show_typing(deps, claim)
+    if not claim.again:  # T381: a try after the first is silent
+        await _show_typing(deps, claim)
     try:
         calendar = await deps.calendar()
     except Exception as error:  # noqa: BLE001 - a turn goes on without a calendar
@@ -1339,6 +1406,7 @@ async def _ask(deps: TurnDeps, claim: _Claim) -> None:
         as_job=True,
         extra_text=claim.extra_text,
         simple=deps.simple,
+        on_failure=on_failure,
     )
 
 
@@ -1519,6 +1587,13 @@ def _outgoing(
     code = ending.payload.get("code")
     if code == "interrupted":
         return [], None  # another turn answers, or nobody does: never a guess
+    if ending.payload.get("handoff"):  # T381: a person has it now
+        line = texts.TEAM_WILL_ANSWER[language]
+        return _line(line, turn, caps, language, greeting), None
+    if ending.payload.get("retry"):  # T381: one line an outage, then silence
+        if not ending.payload.get("notify"):
+            return [], None
+        return _line(texts.HOLDING[language], turn, caps, language, greeting), None
     if code == "budget_exhausted":
         if not ending.payload.get("notify", True):
             return [], None

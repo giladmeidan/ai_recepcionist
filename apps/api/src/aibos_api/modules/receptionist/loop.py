@@ -96,6 +96,7 @@ import re
 import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import partial
@@ -149,9 +150,11 @@ from aibos_api.modules.receptionist.conversations import (
     EventRow,
     SessionScope,
     is_open,
+    is_record,
     lock_conversation,
     message_of,
     read_events,
+    without_retried,
     write_event,
 )
 from aibos_api.modules.receptionist.diary_reply import (
@@ -465,6 +468,36 @@ class Answer:
     ends_with_summary: bool = False
 
 
+# T381: the tools that write, and what a turn whose model failed must know of them. A
+# call of one that was cut (the turn's deadline) or raised leaves no row to say what it
+# did: the turn is then never tried again. One list per turn, set by `finish_turn`.
+_WRITING_TOOLS = frozenset(
+    {
+        "create_booking",
+        "confirm_booking",
+        "take_message",
+        "capture_lead",
+        "handoff_to_human",
+    }
+)
+DOUBTFUL_WRITES: ContextVar[list[str] | None] = ContextVar(
+    "doubtful_writes", default=None
+)
+
+
+def wrote_something(rows: Sequence[EventRow], turn: int) -> bool:
+    """Do the chat's rows of `turn` show a write, or one that may have happened: an
+    action, a booking whose result nobody knows, a change the diary was asked for
+    (T381)? A look, a proposal and a refused booking wrote nothing."""
+    return any(
+        ATTEMPT in r.payload
+        or (FAILED in r.payload and r.payload[FAILED]["error"] == UNCONFIRMED)
+        or ("tool" in r.payload and not is_record(r.payload))
+        for r in rows
+        if r.turn == turn and r.kind == "action"
+    )
+
+
 class TurnClosed(Exception):
     """The turn already has an ending (it was closed as interrupted): write nothing."""
 
@@ -695,7 +728,7 @@ def reply_texts(rows: Sequence[EventRow], turn: int) -> tuple[str, ...]:
 def newest_proposal(rows: Sequence[EventRow]) -> Proposed | None:
     """The chat's newest stored proposal and the turn that made it (T344). One that
     cannot be read (written by other code) is none, never an older one."""
-    for row in reversed(rows):
+    for row in reversed(without_retried(rows)):
         if row.kind == "action" and PROPOSAL in row.payload:
             try:
                 proposal = Proposal.model_validate(row.payload[PROPOSAL])
@@ -714,7 +747,9 @@ def last_reply(rows: Sequence[EventRow], turn: int) -> EventRow | None:
 
 def _without_retaken(rows: Sequence[EventRow], turn: int) -> list[EventRow]:
     """The rows without the turns that ended `interrupted` and whose messages turn
-    `turn` took again: the same words, not a message still unanswered."""
+    `turn` took again, and without the failed tries that were repeated (T381): the same
+    words, not a message still unanswered."""
+    rows = without_retried(rows)
     now = message_of(list(rows), turn)
     taken = set() if now is None else set(now.payload.get("sources", ()))
     again = {
@@ -762,6 +797,7 @@ def _sent_and_read(rows: Sequence[EventRow], turn: int) -> tuple[bool, bool]:
     """For a yes to a change (T353): had the customer been sent her last reply when
     they wrote (the channel says so, or they tapped on it), and is there nothing since
     that reply that was not read (a voice note, a picture)?"""
+    rows = without_retried(rows)
     replied = last_reply(rows, turn)
     since = 0 if replied is None else replied.turn
     message = message_of(list(rows), turn)
@@ -786,6 +822,7 @@ def _context(
     simple: bool = False,
 ) -> ToolContext:
     """`simple` is a v2 turn's: it reads the chat's proposals and card; v1 never."""
+    rows = without_retried(rows)  # T381: a try that is repeated never happened
     context = ToolContext(
         business_id=turn.business_id,
         conversation_id=turn.conversation_id,
@@ -1039,6 +1076,26 @@ async def run_tool_call(
     kind). `simple` is a v2 turn's: its own calendar tools. Raises `TurnClosed` when
     the turn is not open (it has an ending, or its message is not there); the
     transaction then wrote nothing."""
+    try:
+        return await _call_tool(scope, turn, call, permissions, world, simple=simple)
+    except TurnClosed:
+        raise
+    except BaseException:  # a cancellation too: the deadline may cut a write
+        doubtful = DOUBTFUL_WRITES.get()
+        if doubtful is not None and call.name in _WRITING_TOOLS:
+            doubtful.append(call.name)
+        raise
+
+
+async def _call_tool(
+    scope: SessionScope,
+    turn: BegunTurn,
+    call: ToolCall,
+    permissions: frozenset[str],
+    world: Surroundings | None,
+    *,
+    simple: bool,
+) -> ToolOutcome:
     summed_up = (  # on our own diary only: elsewhere v1 has no such tool
         not simple
         and world is not None

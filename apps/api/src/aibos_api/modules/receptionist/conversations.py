@@ -37,6 +37,7 @@ from aibos_api.core.errors import AppError, ErrorCode, ErrorDetail
 from aibos_api.modules.identity.businesses import Role, require_role
 from aibos_api.modules.receptionist import texts
 from aibos_api.modules.receptionist.models import (
+    MAX_LOGGED_TURNS,
     MAX_TURNS,
     ActionRecord,
     AvailabilityRead,
@@ -291,6 +292,23 @@ async def write_event(
     )
 
 
+def retried_turns(rows: Sequence[EventRow]) -> frozenset[int]:
+    """The turns that failed and are tried again (T381: `turn_failed` with `retry`).
+    Their messages are not taken: a later turn takes them."""
+    return frozenset(
+        r.turn
+        for r in rows
+        if r.kind == "turn_failed" and r.payload.get("retry") is True
+    )
+
+
+def without_retried(rows: Sequence[EventRow]) -> list[EventRow]:
+    """The chat's rows as if the failed tries had not happened: what the model, the
+    guards and the reading of a yes see. Never for writing: `seq` counts every row."""
+    again = retried_turns(rows)
+    return [r for r in rows if r.turn not in again]
+
+
 def ending_of(rows: list[EventRow], turn: int) -> EventRow | None:
     return next((r for r in rows if r.turn == turn and r.kind in _ENDINGS), None)
 
@@ -333,7 +351,7 @@ def asks_a_change(rows: Sequence[EventRow]) -> bool:
 _RECORD_KEYS = ("read", BOOKINGS_READ, FAILED, PROPOSAL, CHANGE, ATTEMPT)
 
 
-def _is_record(payload: Mapping[str, Any]) -> bool:
+def is_record(payload: Mapping[str, Any]) -> bool:
     return any(key in payload for key in _RECORD_KEYS)
 
 
@@ -377,7 +395,7 @@ def turn_views(
                 actions=[
                     ActionRecord.model_validate(r.payload)
                     for r in mine
-                    if r.kind == "action" and not _is_record(r.payload)
+                    if r.kind == "action" and not is_record(r.payload)
                 ],
                 reads=[
                     AvailabilityRead.model_validate(r.payload["read"])
@@ -602,7 +620,7 @@ async def _claim(
     last_turn = rows[-1].turn if rows else 0
     if last_turn and ending_of(rows, last_turn) is None:
         rows = await close_if_stale(last_turn)
-    if last_turn >= MAX_TURNS:
+    if _full(rows, MAX_TURNS):
         raise AppError(
             ErrorCode.CONVERSATION_FULL, 409, "This conversation has reached its limit."
         )
@@ -625,6 +643,23 @@ async def _claim(
     return begun(last_turn + 1)
 
 
+@dataclass(frozen=True)
+class TurnFailure:
+    """Why a turn is about to end `turn_failed` (T381), for a channel that decides what
+    follows. `retriable`: the fault may pass (the model down, slow or busy, its key
+    refused, no answer in time). `doubt`: a call that writes was cut or raised, so no
+    row says whether it wrote."""
+
+    code: str
+    retriable: bool
+    doubt: bool = False
+
+
+# What a channel adds to a failed turn's ending, inside the transaction that writes it
+# and under the conversation's lock: `(session, the chat's rows, failure=TurnFailure)`.
+type OnFailure = Callable[..., Awaitable[Mapping[str, Any]]]
+
+
 async def append_ending(
     scope: SessionScope,
     turn: BegunTurn,
@@ -632,6 +667,8 @@ async def append_ending(
     payload: dict[str, Any],
     *,
     also: Callable[[AsyncSession], Awaitable[None]] | None = None,
+    more: Callable[[AsyncSession, list[EventRow]], Awaitable[Mapping[str, Any]]]
+    | None = None,
 ) -> TurnView:
     """Store a turn's ending in its own short transaction, unless it already has one
     (a late writer after `interrupted`): then nothing is written. Returns the turn as
@@ -642,7 +679,8 @@ async def append_ending(
     `also` runs in the same transaction, right after the ending was written, and only
     then (never for a late writer): what must happen exactly when this ending was stored
     and never when it was not (T453: the turn's usage row). If it raises, the ending is
-    not stored either."""
+    not stored either. `more` runs in it too, just before the write, and what it returns
+    joins the payload (T381: whether the turn is tried again, or a person is asked)."""
     async with scope() as session:
         await lock_conversation(session, turn.conversation_id)
         rows = await read_events(session, turn.business_id, turn.conversation_id)
@@ -654,6 +692,8 @@ async def append_ending(
                 failure_code="interrupted",
             )
         if ending_of(rows, turn.turn) is None:
+            if more is not None:
+                payload = {**payload, **await more(session, rows)}
             await write_event(
                 session,
                 turn.business_id,
@@ -779,14 +819,23 @@ async def read_simulation_chat(
     )
 
 
+def _full(rows: Sequence[EventRow], max_turns: int) -> bool:
+    """A chat takes no further turn: `max_turns` real ones (a try that is repeated is
+    not one, T381), or the log itself is full."""
+    last = rows[-1].turn if rows else 0
+    return last - len(retried_turns(rows)) >= max_turns or last >= MAX_LOGGED_TURNS
+
+
 @dataclass(frozen=True)
 class ContactChat:
     """The contact's newest chat on a channel: its id, its turns so far and how long ago
-    anything was written in it (the database's clock)."""
+    anything was written in it (the database's clock). `turns` are the real ones: a
+    try that is repeated (T381) is not one; `logged` are all the log holds."""
 
     conversation_id: uuid.UUID
     turns: int
     idle_seconds: float
+    logged: int = 0
 
 
 async def latest_contact_chat(
@@ -801,7 +850,11 @@ async def latest_contact_chat(
                 "select c.id, "
                 "coalesce((select max(e.turn) from public.conversation_events e "
                 "where e.business_id = c.business_id and e.conversation_id = c.id), 0) "
-                "as turns, "
+                "as logged, "
+                "(select count(*) from public.conversation_events r "
+                "where r.business_id = c.business_id and r.conversation_id = c.id "
+                "and r.kind = 'turn_failed' and r.payload ->> 'retry' = 'true') "
+                "as tries, "
                 "extract(epoch from (now() - coalesce((select max(e.created_at) "
                 "from public.conversation_events e "
                 "where e.business_id = c.business_id and e.conversation_id = c.id), "
@@ -813,7 +866,9 @@ async def latest_contact_chat(
             {"b": business_id, "contact": contact_id, "channel": channel},
         )
     ).first()
-    return None if row is None else ContactChat(row.id, row.turns, row.idle)
+    if row is None:
+        return None
+    return ContactChat(row.id, row.logged - row.tries, row.idle, row.logged)
 
 
 async def settle_open_turn(
@@ -889,7 +944,7 @@ async def write_closed_turn(
             payload={"code": "interrupted"},
         )
         rows = await read_events(session, business_id, conversation_id)
-    if last_turn >= max_turns:
+    if _full(rows, max_turns):
         return None
     row = await _conversation_row(session, business_id, conversation_id)
     seq = (rows[-1].seq + 1) if rows else 1
