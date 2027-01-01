@@ -62,7 +62,7 @@ No new test: no code holds the number. `test_flow.py` and `test_docs_only.py` st
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
-| R1 | minor | this file, Build log | It did not say that a limit is loosened on purpose, so the reader of a Guarded change had nothing that allows it | fixed in COMMIT (the last line of the build log) |
+| R1 | minor | this file, Build log | It did not say that a limit is loosened on purpose, so the reader of a Guarded change had nothing that allows it | fixed in b58b1668 (the last line of the build log) |
 
 Verdict: ready (0 blockers, 0 majors). The reviewer could not see the owner's message itself, so whoever merges checks it. This round read four builders only.
 
@@ -70,12 +70,12 @@ Verdict: ready (0 blockers, 0 majors). The reviewer could not see the owner's me
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
-| R2 | major | workflow.md, rule 1 | The whole `packages/api-contracts` could be shared; only two files there are generated | fixed in COMMIT (the two files are named) |
-| R3 | major | workflow.md, rule 1 | All of `docs/` could be shared, rules, decisions and the product plan too | fixed in COMMIT (`docs/process/` and the plan are out, and the same rule or decision waits) |
-| R4 | major | this file, Build log | The merging thread was not told that it needs the owner's words for a looser rule | fixed in COMMIT (the build log names the three answers and what to do in doubt) |
-| R5 | minor | project-coordinator.md | Unclear whether the standing yes starts a session on the Mac, and what happens when none can start | fixed in COMMIT |
-| R6 | minor | project-coordinator.md, standing-answers.md | The condition on the merge was missing in one place, and "approved paid tests" was not defined | fixed in COMMIT |
-| R7 | minor | this file, Review | "Ready" covered only the first commit | fixed in COMMIT (two rounds, each with what it read) |
+| R2 | major | workflow.md, rule 1 | The whole `packages/api-contracts` could be shared; only two files there are generated | fixed in 1db5224b (the two files are named) |
+| R3 | major | workflow.md, rule 1 | All of `docs/` could be shared, rules, decisions and the product plan too | fixed in 1db5224b (`docs/process/` and the plan are out, and the same rule or decision waits) |
+| R4 | major | this file, Build log | The merging thread was not told that it needs the owner's words for a looser rule | fixed in 1db5224b (the build log names the three answers and what to do in doubt) |
+| R5 | minor | project-coordinator.md | Unclear whether the standing yes starts a session on the Mac, and what happens when none can start | fixed in 1db5224b |
+| R6 | minor | project-coordinator.md, standing-answers.md | The condition on the merge was missing in one place, and "approved paid tests" was not defined | fixed in 1db5224b |
+| R7 | minor | this file, Review | "Ready" covered only the first commit | fixed in 1db5224b (two rounds, each with what it read) |
 
 Verdict: changes needed; all six are fixed by the orchestrator. The fixes were not read by the reviewer again.
 
