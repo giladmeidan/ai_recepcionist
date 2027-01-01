@@ -25,8 +25,10 @@ second one. After the last attempt (or at once for an error that cannot get bett
 key, a refusal, a budget) a side transaction marks the source `failed` with a code and
 writes `knowledge_source.failed`: a code and an attempt number, never a word of the
 document. A refused file, a duplicate and an upload with no file are final at once, and
-the file is deleted from storage; a model failure keeps it. Running a finished source
-again adds nothing: `suggest` knows what already waits.
+the file is deleted from storage; where another run of the source has stored its pages
+in the meantime, such a late refusal marks and deletes nothing. A model failure keeps
+the file. Running a finished source again adds nothing: `suggest` knows what already
+waits.
 
 NOTHING OF THE DOCUMENT IS EVER LOGGED. The page text goes to the model and to the
 database; the logs and the audit payload hold ids, codes and counts.
@@ -71,6 +73,7 @@ from aibos_api.modules.sources.chunking import Chunk, chunk_document
 from aibos_api.modules.sources.intake import (
     DuplicateUpload,
     discard,
+    in_flight,
     pages_stored,
     take_in,
 )
@@ -249,8 +252,10 @@ async def extract_source(
         )
         if not permanent and again:
             raise  # the queue runs the second attempt
-        await fail(context, source_id, code)
+        marked = await fail(context, source_id, code)
         if code in _DELETED:
+            if not marked:
+                return  # another run has the source: it and its file are that run's
             await discard(context, storage, source.path, again=again)
         raise PermanentJobError(code) from None
     await finish(context, source_id, result)
@@ -401,20 +406,30 @@ async def suggest_from(
     )
 
 
-async def fail(context: JobContext, source_id: uuid.UUID, code: str) -> None:
+async def fail(context: JobContext, source_id: uuid.UUID, code: str) -> bool:
     """The source is `failed` with its code, in a side transaction: the attempt's own
-    is about to be rolled back."""
+    is about to be rolled back. True when this call marked it.
+
+    A code about the file itself (`_DELETED`) marks it only while no pages are stored:
+    with pages, another run of this source read the file, and a late refusal of this
+    one says nothing."""
     async with context.side_transaction() as side:
+        # The row is locked first and its pages looked for after, so a run that is
+        # storing them at this moment is waited for and seen.
+        if code in _DELETED and await in_flight(side, context, source_id) is not False:
+            return False
         marked = await side.execute(
             _FAILED,
             {"business_id": context.business_id, "id": source_id, "code": code},
         )
-        if marked.one_or_none() is not None:
-            await record(
-                side,
-                business_id=context.business_id,
-                action=AuditAction.KNOWLEDGE_SOURCE_FAILED,
-                target_type=AuditTarget.KNOWLEDGE_SOURCE,
-                target_id=source_id,
-                payload={"code": code, "attempt": context.attempt},
-            )
+        if marked.one_or_none() is None:
+            return False
+        await record(
+            side,
+            business_id=context.business_id,
+            action=AuditAction.KNOWLEDGE_SOURCE_FAILED,
+            target_type=AuditTarget.KNOWLEDGE_SOURCE,
+            target_id=source_id,
+            payload={"code": code, "attempt": context.attempt},
+        )
+        return True

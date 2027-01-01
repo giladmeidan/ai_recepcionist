@@ -43,7 +43,12 @@ from aibos_api.modules.llm import (
     ProviderUnavailable,
 )
 from aibos_api.modules.sources import intake
-from aibos_api.modules.sources.limits import MAX_BYTES, MAX_CHARACTERS
+from aibos_api.modules.sources.limits import (
+    MAX_BYTES,
+    MAX_CHARACTERS,
+    DocumentRefused,
+    Refusal,
+)
 from aibos_api.modules.sources.parse_process import ReadingProcess
 from aibos_api.modules.sources.parsing import ParsedDocument
 from pydantic import SecretStr
@@ -513,6 +518,90 @@ async def test_two_runs_of_one_source_at_once_store_it_once(salon: Salon) -> Non
     assert [job.status for job in jobs] == [JobStatus.SUCCEEDED] * 2
     assert upload.status() == "done|"
     assert len(upload.pages()) == 1 and proposals(salon) == 4
+
+
+# --- review C4: two runs of one source, and one of them is refused late ---------------
+
+
+class Held:
+    """A place where a run waits until the test lets it go."""
+
+    def __init__(self) -> None:
+        self.reached, self.go = asyncio.Event(), asyncio.Event()
+
+    async def wait(self) -> None:
+        self.reached.set()
+        await self.go.wait()
+
+
+class RefusesLate(ReadingProcess):
+    """A reading that ends in a refusal only after the other run has stored pages, as a
+    time limit on a loaded machine can."""
+
+    def __init__(self, held: Held) -> None:
+        super().__init__()
+        self.held = held
+
+    async def read(self, file: Any) -> ParsedDocument:
+        await self.held.wait()
+        raise DocumentRefused(Refusal.FILE_UNREADABLE)
+
+
+class HeldModel:
+    """A model whose answer waits."""
+
+    capabilities = scripted().capabilities
+
+    def __init__(self, llm: Any, held: Held) -> None:
+        self.llm, self.held = llm, held
+
+    def with_sinks(self, sinks: Sequence[CallSink]) -> "HeldModel":
+        return HeldModel(self.llm.with_sinks(sinks), self.held)
+
+    async def complete(self, request: LLMRequest) -> LLMResponse:
+        await self.held.wait()
+        answer: LLMResponse = await self.llm.complete(request)
+        return answer
+
+    async def stream(self, request: LLMRequest, on_text: Any) -> LLMResponse:
+        raise NotImplementedError
+
+
+@pytest.mark.parametrize("late", ["a refusal", "no file"])
+async def test_a_late_refusal_of_one_run_leaves_what_another_run_stored(
+    salon: Salon, storage: Storage, late: str
+) -> None:
+    upload = add_upload(salon, storage)
+    first, model = Held(), Held()
+
+    class Gone(Storage):
+        async def size(self, path: str) -> int:
+            await first.wait()
+            raise StorageMissing("there is no such file")
+
+        def read(self, path: str) -> Any:
+            raise StorageMissing("there is no such file")
+
+    slow = (
+        upload.arun(silent(), parser=RefusesLate(first))
+        if late == "a refusal"
+        else upload.arun(silent(), storage=Gone)
+    )
+    refused_late = asyncio.ensure_future(slow)
+    await first.reached.wait()
+    reading = asyncio.ensure_future(
+        upload.arun(HeldModel(scripted(reply(*PRICE_LIST)), model))
+    )
+    await model.reached.wait()
+    first.go.set()
+    await refused_late
+    # The source is the other run's: still being read, and its file kept.
+    assert upload.status() == "reading|"
+    assert upload.kept and "delete" not in storage.did()
+    assert upload.failures() == []
+    model.go.set()
+    await reading
+    assert upload.status() == "done|" and proposals(salon) == 4
 
 
 # --- criterion 7: a worker killed in each phase ---------------------------------------

@@ -138,7 +138,7 @@ async def _copy(storage: StoragePort, path: str, file: BinaryIO) -> tuple[int, s
     return size, digest.hexdigest()
 
 
-async def _in_flight(
+async def in_flight(
     side: AsyncSession, context: JobContext, source_id: uuid.UUID
 ) -> bool | None:
     """Lock the source. None when it is no longer queued or being read, else whether
@@ -151,7 +151,7 @@ async def _in_flight(
 
 async def _claim(context: JobContext, source_id: uuid.UUID, sha256: str) -> bool | None:
     """Put the hash on the source, unless its pages are there already. The answer is
-    `_in_flight`'s."""
+    `in_flight`'s."""
     where = {"business_id": context.business_id, "id": source_id, "sha256": sha256}
     try:
         async with context.side_transaction() as side:
@@ -165,7 +165,7 @@ async def _claim(context: JobContext, source_id: uuid.UUID, sha256: str) -> bool
                     target_id=holder,
                     payload={"code": "timed_out", "attempt": context.attempt},
                 )
-            stored = await _in_flight(side, context, source_id)
+            stored = await in_flight(side, context, source_id)
             if stored is False:
                 await side.execute(_CLAIM, where)
             return stored
@@ -181,7 +181,7 @@ async def _store(
     """The pages with text, and what the reading measured. Two runs of one source store
     it once."""
     async with context.side_transaction() as side:
-        stored = await _in_flight(side, context, source_id)
+        stored = await in_flight(side, context, source_id)
         if stored is None:
             return False
         if stored:
