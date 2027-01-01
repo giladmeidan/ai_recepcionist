@@ -72,24 +72,70 @@ class JobStatus(StrEnum):
     ABORTED = "aborted"
 
 
+class Lane(StrEnum):
+    """The queue a job waits in (T379, ADR-047). A customer is waiting for a job of
+    `customers`; everything else is `background`."""
+
+    CUSTOMERS = "customers"
+    BACKGROUND = "background"
+
+
+# The fixed lists the database checks (`aibos_enqueue_v3` and `_v4`): a lane's
+# priorities, the higher one first in its lane, and how many places one business may
+# have in `customers`. At most one job of a business runs per place; `background` has
+# one place.
+LANE_PRIORITIES: Mapping[Lane, frozenset[int]] = {
+    Lane.CUSTOMERS: frozenset({40}),
+    Lane.BACKGROUND: frozenset({0, 10, 20, 30}),
+}
+MAX_PLACES = 8
+
+
 @dataclass(frozen=True)
 class JobDefinition[P: BaseModel]:
-    """A kind of job: its name, its payload model and its retry policy.
+    """A kind of job: its name, its payload model, its retry policy and its lane.
 
     `max_attempts` is the total number of handler calls (first run included).
     `retry_wait_seconds` is a constant wait between attempts.
+    `lane` and `priority` say where the job waits and what goes before it there; the
+    default is a reading's. `spread_by` names the payload's id field that spreads a
+    business's jobs over its places (`place_of`): jobs with one id never run together.
+    Without it all of a business's jobs of the lane have one place. Call sites give none
+    of the three: the queue reads them here.
     """
 
     name: str
     payload_model: type[P]
     max_attempts: int = 3
     retry_wait_seconds: int = 0
+    lane: Lane = Lane.BACKGROUND
+    priority: int = 20
+    spread_by: str | None = None
 
     def __post_init__(self) -> None:
         if self.max_attempts < 1:
             raise ValueError("max_attempts must be at least 1")
         if self.retry_wait_seconds < 0:
             raise ValueError("retry_wait_seconds must not be negative")
+        if self.priority not in LANE_PRIORITIES[self.lane]:
+            raise ValueError("priority is not one of the lane's")
+        if self.spread_by is None:
+            return
+        if self.lane is not Lane.CUSTOMERS:
+            raise ValueError("only the customers lane has more than one place")
+        field = self.payload_model.model_fields.get(self.spread_by)
+        if field is None or field.annotation is not UUID:
+            raise ValueError("spread_by is not a UUID field of the payload")
+
+
+def place_of(job: JobDefinition[Any], stored_payload: object, places: int) -> int:
+    """The job's place, 0 to `places` - 1, from the payload as it is stored. Raises
+    pydantic's `ValidationError` for a payload that is not the definition's."""
+    if job.spread_by is None:
+        return 0
+    payload = job.payload_model.model_validate(stored_payload)
+    spread: UUID = getattr(payload, job.spread_by)
+    return spread.int % places
 
 
 type BusinessScope = Callable[[UUID], AbstractAsyncContextManager[AsyncSession]]

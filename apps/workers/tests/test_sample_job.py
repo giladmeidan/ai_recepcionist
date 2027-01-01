@@ -76,3 +76,23 @@ async def test_run_without_a_scope_fails_before_any_connection() -> None:
     with pytest.raises(TypeError, match="scope"):
         await run(queue, wait=False)  # type: ignore[call-arg]
     assert not queue.is_open
+
+
+def test_every_job_waits_in_the_lane_and_order_the_design_gives_it() -> None:
+    """T379 (ADR-047). A customer waits for a turn and nothing else; an owner waits on
+    the screen for a saved card. Only the turn's customer spreads a business's jobs."""
+    assert {d.name: (d.lane.value, d.priority) for d in DEFINITIONS} == {
+        "channels.whatsapp_turn": ("customers", 40),
+        "billing.save_card": ("background", 30),
+        "sources.extract": ("background", 20),
+        "sources.read_website": ("background", 20),
+        # 0 (simulations last) comes with the task's last step: see the task file.
+        "simulation.scenario": ("background", 20),
+        "billing.close_period": ("background", 10),
+        "billing.collect": ("background", 10),
+        "calendar.reconcile": ("background", 10),
+        "sample.ping": ("background", 10),
+    }
+    assert [d.name for d in DEFINITIONS if d.spread_by is not None] == [
+        "channels.whatsapp_turn"
+    ]

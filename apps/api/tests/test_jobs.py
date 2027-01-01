@@ -44,9 +44,11 @@ from aibos_api.core.jobs.port import (
     JobQueueUnavailable,
     JobRejected,
     JobStatus,
+    Lane,
     PermanentJobError,
     UnknownJob,
     execute_job,
+    place_of,
     should_retry,
     side_scope_of,
 )
@@ -58,7 +60,7 @@ from aibos_api.core.jobs.procrastinate_adapter import (
     utc_now,
 )
 from aibos_api.core.settings import Settings, WorkerDatabaseUrlMissing
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr, ValidationError
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError, UnboundExecutionError
@@ -175,6 +177,85 @@ async def test_enqueue_once_refuses_a_bad_lock_or_delay_and_queues_nothing(
             delay_seconds=delay,
         )
     assert queue.jobs == []
+
+
+# T379: a definition's lane, priority and place --------------------------------------
+
+
+class Visit(BaseModel):
+    contact_id: uuid.UUID
+    other: str = ""
+
+
+VISIT_JOB = JobDefinition(
+    name="test.visit",
+    payload_model=Visit,
+    lane=Lane.CUSTOMERS,
+    priority=40,
+    spread_by="contact_id",
+)
+
+
+def test_a_definition_waits_in_the_background_with_a_reading_s_priority() -> None:
+    assert (NOTE_JOB.lane, NOTE_JOB.priority) == (Lane.BACKGROUND, 20)
+    assert place_of(NOTE_JOB, {"note": "a"}, 3) == 0
+
+
+@pytest.mark.parametrize(
+    ("over", "message"),
+    [
+        ({"priority": 5}, "priority"),
+        ({"priority": 40}, "priority"),
+        ({"lane": Lane.CUSTOMERS, "priority": 20}, "priority"),
+        ({"spread_by": "contact_id"}, "one place"),
+        ({"lane": Lane.CUSTOMERS, "priority": 40, "spread_by": "nobody"}, "UUID field"),
+        ({"lane": Lane.CUSTOMERS, "priority": 40, "spread_by": "other"}, "UUID field"),
+    ],
+)
+def test_a_definition_off_the_lanes_lists_is_refused(
+    over: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        JobDefinition(name="test.visit", payload_model=Visit, **over)
+
+
+def test_one_id_has_one_place_and_ids_spread_over_all_of_them() -> None:
+    contacts = [uuid.UUID(int=n) for n in range(7)]
+    places = [
+        place_of(VISIT_JOB, {"contact_id": str(c), "other": "x"}, 3) for c in contacts
+    ]
+    assert places == [0, 1, 2, 0, 1, 2, 0]
+    assert place_of(VISIT_JOB, {"contact_id": str(contacts[5])}, 1) == 0
+    with pytest.raises(ValidationError):
+        place_of(VISIT_JOB, {"contact_id": "nobody"}, 3)
+
+
+async def test_the_fake_keeps_the_lane_and_runs_the_higher_priority_first() -> None:
+    queue = InMemoryJobQueue([NOTE_JOB, VISIT_JOB], turns_per_business=3)
+    ran: list[str] = []
+
+    async def note(context: JobContext, payload: Note) -> None:
+        ran.append("note")
+
+    async def visit(context: JobContext, payload: Visit) -> None:
+        ran.append(f"visit {payload.contact_id.int}")
+
+    await enqueue_note(queue)
+    for number in (5, 4):
+        await queue.enqueue_once(
+            SESSION,
+            VISIT_JOB,
+            business_id=BUSINESS,
+            payload=Visit(contact_id=uuid.UUID(int=number)),
+            queueing_lock=f"visit:{number}",
+        )
+    assert [(r.lane, r.priority, r.place) for r in queue.jobs] == [
+        (Lane.BACKGROUND, 20, 0),
+        (Lane.CUSTOMERS, 40, 2),
+        (Lane.CUSTOMERS, 40, 1),
+    ]
+    await queue.run_pending([Binding(NOTE_JOB, note), Binding(VISIT_JOB, visit)])
+    assert ran == ["visit 5", "visit 4", "note"]
 
 
 # AC 4: enqueue rejects bad input and queues nothing ------------------------------

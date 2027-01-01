@@ -294,6 +294,11 @@ class Settings(BaseSettings):
     calendar_reconcile_delete_margin_seconds: int = Field(default=30, ge=15, le=45)
     calendar_reconcile_touch_tolerance_seconds: int = Field(default=10, ge=1, le=60)
     calendar_reconcile_run_seconds: int = Field(default=60, ge=10, le=600)
+    # T379 (ADR-047): how many of ONE business's customers the worker answers at the
+    # same moment: the places its WhatsApp turns are spread over, by the customer. Read
+    # by every process that queues or runs a turn; if two processes differ, only the
+    # grouping does. The top is `MAX_PLACES` (`core/jobs/port.py`), the database's list.
+    worker_turns_per_business: int = Field(default=3, ge=1, le=8)
     # T457 (ADR-041): the demo payment gateway, a fake that reads its outcome from the
     # demo card: the worker charges on it (`make billing-card`), and the API and the
     # worker add a card with it, on the app's marked test page (T460). On with anything

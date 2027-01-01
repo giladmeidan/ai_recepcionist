@@ -19,7 +19,7 @@ only) every `CALENDAR_RECONCILE_TICK_SECONDS` and queues one job per business in
 business's own job-principal transaction. `worker.py` builds the lookup's session (a
 handler module may not) and passes it here as a function.
 
-WHAT THE QUEUE'S TWO LOCKS REALLY GUARANTEE (read in `aibos_enqueue_v2`, the adapter):
+WHAT THE QUEUE'S TWO LOCKS REALLY GUARANTEE (read in `aibos_enqueue_v4`, the adapter):
 
 - The QUEUEING lock (`calendar-reconcile`) allows at most one WAITING (`todo`) job per
   business and lock: the function puts the business id in front of the name, so one
@@ -99,6 +99,7 @@ CALENDAR_RECONCILE = JobDefinition(
     name="calendar.reconcile",
     payload_model=ReconcilePayload,
     max_attempts=1,
+    priority=10,
 )
 
 
