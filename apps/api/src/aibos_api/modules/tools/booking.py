@@ -82,7 +82,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
@@ -222,15 +222,6 @@ NOT_CHECKED = (
 )
 # The SQLSTATE of an exclusion constraint's refusal (`booking_claims_no_overlap`).
 _EXCLUSION_VIOLATION = "23P01"
-# Claims of one business are taken one at a time (T388): inserted at the same instant,
-# two or more would each wait for the other, and the database would stop one with a
-# deadlock, not with a refusal. The lock ends with A's transaction, which calls nothing.
-_LOCK_CLAIMS = text(
-    "select pg_advisory_xact_lock(hashtext('tools.booking_claims'), hashtext(:b))"
-)
-# The calendar reconciler's hold (`claims_store.py`) does not take that lock.
-_DEADLOCK = "40P01"
-CLAIM_TRIES = 3  # the first and at most two more, only after a deadlock
 # One calendar call. Beyond it the call counts as a timeout: its result is unknown.
 CALENDAR_CALL_SECONDS = 10.0
 _SUMMARY_SEPARATOR = " · "
@@ -1232,47 +1223,49 @@ class _Claim:
     id: uuid.UUID | None
 
 
+async def lock_claims(session: AsyncSession, business_id: uuid.UUID) -> None:
+    """Claims of one business are inserted one at a time (T388): everyone who inserts
+    one takes this first (`create_booking` and the calendar reconciler's hold). Inserted
+    at the same instant, two would each wait for the other at the constraint, and the
+    database would stop one with a deadlock, which says nothing about the slot. Held
+    until the transaction ends; no such transaction calls a calendar."""
+    await session.execute(
+        text(
+            "select pg_advisory_xact_lock(hashtext('tools.booking_claims'), "
+            "hashtext(:b))"
+        ),
+        {"b": str(business_id)},
+    )
+
+
 async def _take_claim(
     session: AsyncSession, context: ToolContext, plan: _Plan
 ) -> _Claim:
     """Hold the slot for this booking key, in A's transaction, in a savepoint so a
-    refusal leaves the transaction usable (the refusal is written in C). Bookings wait
-    for each other at the lock; a claim the database still stopped in a deadlock is
-    tried again: its savepoint took nothing, and the next try meets the other claim, or
-    a free slot."""
-    await session.execute(_LOCK_CLAIMS, {"b": str(context.business_id)})
-    for left in reversed(range(CLAIM_TRIES)):
-        try:
-            return await _insert_claim(session, context, plan)
-        except IntegrityError as error:
-            if getattr(error.orig, "sqlstate", None) != _EXCLUSION_VIOLATION:
-                raise
-            return _Claim(None)
-        except OperationalError as error:
-            if getattr(error.orig, "sqlstate", None) != _DEADLOCK or not left:
-                raise
-    raise AssertionError("unreachable")
-
-
-async def _insert_claim(
-    session: AsyncSession, context: ToolContext, plan: _Plan
-) -> _Claim:
-    """One try of `_take_claim`, in a savepoint of its own."""
+    refusal leaves the transaction usable (the refusal is written in C)."""
     assert plan.start is not None and plan.end is not None
-    async with session.begin_nested():
-        made = await session.execute(
-            text(
-                "insert into public.booking_claims (business_id, booking_key, "
-                "starts_at, ends_at) values (:b, :k, :s, :e) returning id"
-            ),
-            {
-                "b": context.business_id,
-                "k": plan.key,
-                "s": plan.start,
-                "e": plan.end,
-            },
-        )
-        return _Claim(made.scalar_one())
+    await lock_claims(session, context.business_id)
+    try:
+        async with session.begin_nested():
+            made = (
+                await session.execute(
+                    text(
+                        "insert into public.booking_claims (business_id, booking_key, "
+                        "starts_at, ends_at) values (:b, :k, :s, :e) returning id"
+                    ),
+                    {
+                        "b": context.business_id,
+                        "k": plan.key,
+                        "s": plan.start,
+                        "e": plan.end,
+                    },
+                )
+            ).scalar_one()
+    except IntegrityError as error:
+        if getattr(error.orig, "sqlstate", None) != _EXCLUSION_VIOLATION:
+            raise
+        return _Claim(None)
+    return _Claim(made)
 
 
 _SETTLE_KEPT = (
