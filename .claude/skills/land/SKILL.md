@@ -24,6 +24,10 @@ Land pull request $ARGUMENTS. The session that built the task lands it; the rule
 6. **A migration?** Now, not earlier: `flow.py slot take migration --task T###`; apply it to the shared database (`pnpm exec supabase --agent no
    migration up`, never a reset) and run the zero-skip suite with the `REQUIRE_*` flags (`docs/process/gotchas.md`, "Applying a migration"). It fails:
    fix it with the slot still held, and merge nothing. The slot is taken: other work, or `flow.py wait slot` in the background, then step 3 again.
+   **One failed test is not a whole repeat.** When every stage ran to its end with no skip (`make verify` stops at the first red one: run the rest), exactly one test failed, and
+   this branch does not touch it, repeat only its group: `make integration INTEGRATION_GROUP=<group>`, `make tenant-isolation TENANT_ISOLATION_GROUP=<group>`, or its stage. Once, on
+   the same commit, with the same flags and no limit changed. All green with no skip: go on, and write both runs into the task file. Red again: keep the slot, merge nothing, ask at once.
+   A migration older than one already applied needs `migration up --include-all`.
    **On a cloud machine stop here:** its slot and database are its own, so this step would prove nothing. Say so; a session on the Mac does steps 6 to 8.
 7. **Merge exactly what was checked**: `gh pr merge <N> --squash --match-head-commit <head sha>`. Do not ask the owner.
 8. **Clean up**: release the slot (`flow.py slot release migration --task T###`), delete the remote branch, remove the worktree and the

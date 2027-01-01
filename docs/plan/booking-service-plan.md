@@ -71,7 +71,7 @@ So the owner's side is built first, in files T344 does not touch, and the recept
 - **Side by side:** lane A (screens, from T348) and lane B (T352) share no files. T353 adds buttons to T349's screen
   and T351 adds a setup step, so these two run side by side only if T353's web part waits for T351. T354 waits for both.
 - **One after another:** T348 to T351 share `messages/he.json`, `messages/en.json` and the sidebar.
-- **One migration at a time:** T347, then T351 and T352 in either order, then T353 and T354. T347 holds only what T347 to T350 use.
+- **One migration at a time** (since 2027-01-01 only for applying and merging; `workflow.md`, "Working in parallel", rule 2)**:** T347, then T351 and T352 in either order, then T353 and T354. T347 holds only what T347 to T350 use.
   T352 needs one because the worker, which answers WhatsApp, may not write here yet; the owner decides that grant.
 - **While T347 is built,** no other booking task can run beside it: they all need its API.
 
