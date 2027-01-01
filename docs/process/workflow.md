@@ -173,11 +173,11 @@ pull requests and git hold that. A trap that will still be true next month goes 
 
 ## Working in parallel
 
-Two builders may run at the same time only when all of these hold:
+Up to four builders may run at the same time (owner, 2027-01-01; two until then), and only when all of these hold:
 
-1. Their briefs list disjoint paths under "Files likely touched".
+1. Their briefs list disjoint paths, each against every other, under "Files likely touched".
 2. At most one of them writes a database migration. Migrations are strictly one at a time.
-3. Any API contract they both depend on is already merged. Contract first, then web and API in parallel.
+3. Any API contract that two of them depend on is already merged. Contract first, then web and API in parallel.
 4. Each works in its own git worktree and branch.
 
 Worktrees isolate files, not the database or ports. Parallel builders share one local Supabase,

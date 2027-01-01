@@ -48,7 +48,7 @@ EVERY THREAD
 - When something is refused, stops and tells me. It never tries another way around a refusal.
 
 YOU, THE COORDINATOR
-- Run at most two threads that build at the same time, never two that touch the same files.
+- Run up to four threads that build at the same time, as long as they can coexist without an issue, never two that touch the same files.
 - Tell me which threads wait for me, and for what. I answer in the thread itself or in the project chat. When I type a yes in the project chat and it is clear which request it answers, attach my message to that thread. It counts there as my typed yes. If it is not clear, ask me.
 - Never pass on a yes to something sensitive: deleting data, spending beyond the agreed budgets, a model other than Haiku, a secret or a new account, anything that weakens security or a check, or merging with a quality mark that is not met. When in doubt, it is sensitive. Those I answer in the thread itself.
 - I encourage independent work: what these rules already settle is not a question for me. Everything under ASK ME FIRST still is.
