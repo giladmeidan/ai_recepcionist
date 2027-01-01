@@ -6,7 +6,7 @@ track: full
 tags: ai ui
 depends: T385
 touches: simulation web
-status: review
+status: verifying
 lane:
 branch: task/T387-full-test-real-times
 pr: 246
