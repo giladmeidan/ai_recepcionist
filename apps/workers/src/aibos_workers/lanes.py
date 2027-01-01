@@ -79,9 +79,11 @@ HANDLERS: tuple[Binding[Any], ...] = (
     Binding(CALENDAR_RECONCILE, handle_calendar_reconcile),  # T331
 )
 
-# The spend gate reads one short sum before a model call; the ticks' two loops (billing,
-# the calendar reconciler) each run one short lookup.
-GATE_CONNECTIONS = 4
+# The spend gate reads one short sum before a turn or a part of a reading, so calls that
+# start together take the two in turn for a few milliseconds each (measured:
+# `docs/runbooks/job-queue.md`); the ticks' two loops (billing, the calendar reconciler)
+# each run one short lookup.
+GATE_CONNECTIONS = 2
 TICK_CONNECTIONS = 2
 
 

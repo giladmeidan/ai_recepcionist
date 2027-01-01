@@ -60,12 +60,13 @@ def test_the_customers_lane_runs_the_turn_and_the_background_lane_the_rest() -> 
 def test_the_jobs_and_the_connections_of_the_brief_s_table(
     lane: Lane | None, jobs: int, for_jobs: int
 ) -> None:
-    """Design point 10, with the default settings; the queue's own pool is measured in
+    """Design point 10, with the default settings and a spend gate of 2 (the load test
+    saw no wait worth more, `tasks/evidence/T379/`); the queue's own pool is measured in
     `test_a_process_opens_what_its_lane_needs`."""
     settings = settings_with()
     assert lanes.jobs_at_once(settings, lane) == jobs
     found = lanes.connections(settings, lane)
-    assert (found.jobs, found.gate, found.ticks) == (for_jobs, 4, 2)
+    assert (found.jobs, found.gate, found.ticks) == (for_jobs, 2, 2)
 
 
 class _Engine:
@@ -181,7 +182,7 @@ def test_a_process_sets_up_only_what_its_lane_needs(
     customers, background = lane is not BACKGROUND, lane is not CUSTOMERS
     (gate,) = extract._gate  # the spend cap: both lanes ask the model
     reader: Any = gate.reader
-    assert reader._factory.kw["bind"].pool.size() == 4
+    assert reader._factory.kw["bind"].pool.size() == 2
     assert bool(whatsapp._config) is customers
     assert bool(simulation._config) is background
     assert bool(calendar_reconcile._config) is background
