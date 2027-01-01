@@ -122,7 +122,7 @@ class FakeMessaging:
         phone: str | None = None,
     ) -> SendResult:
         failure = self._failures.pop(0) if self._failures else None
-        if failure in (MessagingCode.REFUSED, MessagingCode.BAD_REQUEST):
+        if failure not in (None, MessagingCode.UNKNOWN):
             raise MessagingError(failure)
         provider_id = f"{self._id_prefix}.{len(self.sent) + 1}"
         self.sent.append(Sent(account_id, to, message, provider_id, phone))

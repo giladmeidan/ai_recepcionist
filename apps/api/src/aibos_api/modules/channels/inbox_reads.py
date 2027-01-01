@@ -20,9 +20,10 @@ COUNTS (per chat, then summed): `handoffs`, `bookings`, `messages_taken` (the to
 takes a message), `leads`, `unanswered` (turns whose reply was the outcome `unknown`: a
 question she could not answer), `failed_turns` (a turn that ended in a failure that
 reached the customer's chat: not the silent records `paused`, `duplicate` and
-`interrupted`) and `refused_tools` (a tool call the code refused). The OUTCOME `failed`
-is either of the last two. Cost is the sum of `llm_calls.cost_usd` of the contact's
-chats, in USD.
+`interrupted`, and not a try that is repeated, T381) and `refused_tools` (a tool call
+the code refused). The OUTCOME `failed`
+is either of the last two, or a chat whose message waits for its next try. Cost is the
+sum of `llm_calls.cost_usd` of the contact's chats, in USD.
 
 ORDER AND PAGES: those who wait, then the paused ones already answered, then the rest;
 in each the newest message first, then the contact's id (a total order). A page is
@@ -82,8 +83,14 @@ from aibos_api.modules.channels.chat_state import (
 from aibos_api.modules.channels.inbox import NOT_TAKEN_SQL
 from aibos_api.modules.channels.turn import IDLE_SECONDS, greeting_carried
 from aibos_api.modules.identity.businesses import Role, require_role
-from aibos_api.modules.receptionist import read_events, turn_views
+from aibos_api.modules.receptionist import TurnView, read_events, turn_views
+from aibos_api.modules.receptionist.conversations import (
+    EventRow,
+    message_of,
+    retried_turns,
+)
 from aibos_api.modules.receptionist.models import ActionRecord, FailureCode, StoredReply
+from aibos_api.modules.receptionist.whatsapp_texts import WINDOW_CLOSED_MARKER
 from aibos_api.modules.tools import (
     chat_tool_counts_sql,
     customer_name_sql,
@@ -501,7 +508,19 @@ def _count(table: str, extra: str = "") -> str:
 
 
 _UNKNOWN = " and x.kind = 'reply' and x.payload ->> 'outcome' = 'unknown'"
-_FAILED = " and x.kind = 'turn_failed' and x.payload ->> 'code' <> all(:quiet)"
+_FAILED = (
+    " and x.kind = 'turn_failed' and x.payload ->> 'code' <> all(:quiet) "
+    "and x.payload ->> 'retry' is distinct from 'true'"
+)
+
+# T381: the chat's last turn is a try that will be repeated: nothing answered it yet.
+_RETRYING = (
+    "exists (select 1 from public.conversation_events x "
+    "where x.business_id = c.business_id and x.conversation_id = c.id "
+    "and x.kind = 'turn_failed' and x.payload ->> 'retry' = 'true' "
+    "and x.turn = (select max(y.turn) from public.conversation_events y "
+    "where y.business_id = c.business_id and y.conversation_id = c.id))"
+)
 
 # Per chat, one row: the counts, the cost, whether it was given back and how long it has
 # been quiet. `rn` = 1 is the contact's newest chat.
@@ -516,6 +535,7 @@ _STATS = (
     " as unanswered, "
     f"{_count('conversation_events', _FAILED)}"
     " as failed_turns, "
+    f"{_RETRYING} as retrying, "
     "(select coalesce(sum(x.cost_usd), 0) from public.llm_calls x "
     "where x.business_id = c.business_id and x.conversation_id = c.id) as cost, "
     "extract(epoch from (now() - coalesce((select max(e.created_at) "
@@ -710,7 +730,7 @@ def _page_sql(filter_: InboxFilter, *, search: bool) -> TextClause:
         "g.rank > 0 as paused, coalesce(p.answered, false) as answered, "
         "n.handoffs as n_handoffs, n.bookings as n_bookings, "
         "n.messages as n_messages, n.leads as n_leads, n.unanswered as n_unanswered, "
-        "n.failed_turns + n.refused_tools as n_failures, "
+        "n.failed_turns + n.refused_tools + n.retrying::int as n_failures, "
         "t.chats, t.handoffs, t.bookings, t.messages, t.leads, t.unanswered, "
         "t.failed_turns, t.refused_tools, t.cost, k.phone, "
         "exists (select 1 from blocked o where o.contact_id = g.contact_id) "
@@ -917,6 +937,39 @@ _REPLIES = text(
 )
 
 
+def _shown_turns(
+    rows: list[EventRow], opened: set[int]
+) -> list[tuple[TurnView, str | None]]:
+    """The chat's turns as the owner reads them, each with the greeting its first
+    message opens with. T381: a try that a later turn took again (and shows) is not
+    listed, so a message answered on its third try is read once; one still waiting for
+    its next try is listed as it is. A greeting that went out with a dropped try goes
+    to the turn that took its messages."""
+    views = turn_views(rows)
+    retried = retried_turns(rows)
+    taken: dict[int, frozenset[str]] = {}
+    for v in views:
+        first = message_of(rows, v.turn)
+        taken[v.turn] = frozenset(
+            () if first is None else first.payload.get("sources", ())
+        )
+    shown: list[tuple[TurnView, str | None]] = []
+    carried: str | None = None
+    for v in views:
+        greeting = greeting_carried(rows, v.turn) if v.turn in opened else None
+        if v.turn in retried and any(
+            later.turn > v.turn
+            and taken[later.turn] >= taken[v.turn]
+            and later.customer_text != WINDOW_CLOSED_MARKER
+            for later in views
+        ):
+            carried = carried or greeting
+            continue
+        shown.append((v, greeting or carried))
+        carried = None
+    return shown
+
+
 async def read_detail(
     session: AsyncSession,
     business_id: uuid.UUID,
@@ -1014,13 +1067,13 @@ async def read_detail(
                 turn=v.turn,
                 at=times[v.turn],
                 customer_text=v.customer_text,
-                greeting=greeting_carried(rows, v.turn) if v.turn in opened else None,
+                greeting=greeting,
                 state=v.state,
                 reply=v.reply,
                 failure_code=v.failure_code,
                 actions=v.actions,
             )
-            for v in turn_views(rows)
+            for v, greeting in _shown_turns(rows, opened)
         ],
         staff_replies=[
             StaffReplyView(
@@ -1106,7 +1159,7 @@ def _chat_outcome(c: Row[Any], state: ChatState) -> Outcome:
         messages_taken=c.messages,
         leads=c.leads,
         unanswered=c.unanswered,
-        failures=c.failed_turns + c.refused_tools,
+        failures=c.failed_turns + c.refused_tools + c.retrying,
     )
 
 
