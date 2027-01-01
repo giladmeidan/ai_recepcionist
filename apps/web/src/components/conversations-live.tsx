@@ -41,7 +41,6 @@ export function ConversationsLive({
     const asking = pollWaiting({
       url: waitingUrl,
       intervalMs: INBOX_REFRESH_MS,
-      whileHidden: false,
       onWaiting: () => router.refresh(),
       onFailed: (ended) => (ended ? setSignedOut(true) : setMissed(true)),
     });

@@ -1,5 +1,5 @@
-// The one poller of "how many wait" (T360): the badge's (every 30 s, hidden or not) and the open inbox's (every 15 s, only
-// while seen). Fake timers, a fake page and a fake fetch: no overlap, a stop aborts, 401 ends it, sign-out ends it.
+// The one poller of "how many wait" (T360): the badge's (every 30 s) and the open inbox's (every 15 s), only
+// while the tab is seen. Fake timers, a fake page and a fake fetch: no overlap, a stop aborts, 401 ends it, sign-out ends it.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { announceSignOut, CALL_TIMEOUT_MS, pollWaiting } from "./poller";
 
@@ -46,7 +46,7 @@ const answer = (status: number, body: unknown = {}) =>
 
 function start(
   reply: (call: number, signal: AbortSignal) => Promise<Response>,
-  { whileHidden = true, Channel = undefined as typeof BroadcastChannel | undefined } = {},
+  { Channel = undefined as typeof BroadcastChannel | undefined } = {},
 ) {
   const page = fakePage();
   let calls = 0;
@@ -58,7 +58,7 @@ function start(
   const onWaiting = vi.fn();
   const onFailed = vi.fn();
   const { ask, stop } = pollWaiting(
-    { url: "/waiting", intervalMs: 30_000, whileHidden, onWaiting, onFailed },
+    { url: "/waiting", intervalMs: 30_000, onWaiting, onFailed },
     { fetch: fetcher as unknown as typeof fetch, page: page as unknown as Document, Channel },
   );
   return { page, fetcher, onWaiting, onFailed, ask, stop, signals };
@@ -169,16 +169,8 @@ describe("pollWaiting", () => {
     expect(poll.signals[0]!.aborted).toBe(true);
   });
 
-  it("asks in a hidden tab when told to", async () => {
+  it("waits while hidden, and asks at once when seen again", async () => {
     const poll = start(() => answer(200, { waiting: 1 }));
-    poll.page.hidden = true;
-    await tick(30_000);
-    expect(poll.fetcher).toHaveBeenCalledTimes(1);
-    poll.stop();
-  });
-
-  it("otherwise waits while hidden, and asks at once when seen again", async () => {
-    const poll = start(() => answer(200, { waiting: 1 }), { whileHidden: false });
     poll.page.hidden = true;
     await tick(90_000);
     expect(poll.fetcher).not.toHaveBeenCalled();
