@@ -216,3 +216,46 @@ async def test_a_salon_with_english_answers_english_in_english_and_hebrew_in_heb
     assert text_of(await world.say(conversation, "פתוחים ביום ראשון?")) == IN_HEBREW
     world.model.queue += [said(IN_HEBREW), said(IN_HEBREW)]
     assert text_of(await world.say(conversation, ASKS)) == NO_ANSWER["en"]
+
+
+async def test_an_ok_or_a_name_leaves_a_hebrew_chat_in_hebrew(
+    world: World,  # noqa: F811
+) -> None:
+    """M4: her Hebrew answer to "ok" was asked for again in English."""
+    answers_in(world.target, world.business, "he", "en")
+    conversation = await world.start()
+    world.model.queue.append(said(IN_HEBREW))
+    await world.say(conversation, "פתוחים ביום ראשון?")
+    for bare in ("ok", "Dana Levi", "dana@example.com"):
+        world.model.queue.append(said(IN_HEBREW))
+        assert text_of(await world.say(conversation, bare)) == IN_HEBREW
+        assert "<reply_language>Hebrew<" in asked(world)
+    world.model.queue.append(said(IN_ENGLISH))
+    assert text_of(await world.say(conversation, ASKS)) == IN_ENGLISH
+    assert "<reply_language>English<" in asked(world)
+
+
+async def test_a_salon_that_cannot_book_sends_the_line_it_sent(
+    world: World,  # noqa: F811
+) -> None:
+    """Its request is as it was ("ok" is English there), and both languages pass."""
+    answers_in(world.target, world.business, "he", "en")
+    world.use_calendar = False
+    conversation = await world.start()
+    world.model.queue.append(said(IN_HEBREW))
+    await world.say(conversation, "פתוחים ביום ראשון?")
+    for right in (IN_HEBREW, IN_ENGLISH):
+        world.model.queue.append(said(right))
+        assert text_of(await world.say(conversation, "ok")) == right
+        assert "<reply_language>English<" in asked(world)
+    assert len(world.model.requests) == 3
+
+
+async def test_brands_one_under_the_other_go_out_as_they_are(
+    world: World,  # noqa: F811
+) -> None:
+    conversation = await world.start()
+    text = "אנחנו עובדים עם:\nWella\nRedken"
+    world.model.queue.append(said(text, choices=("Wella", "Redken")))
+    assert text_of(await world.say(conversation, "עם אילו מותגים?")) == text
+    assert len(world.model.requests) == 1

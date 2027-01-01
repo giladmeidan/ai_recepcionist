@@ -82,7 +82,7 @@ class Speech:
     def right_part(self, output: TurnOutput, confirmed: set[str]) -> TurnOutput:
         """Her words as they may stand above a summary of code's: what was done in the
         turn in code's words, or else her sentences in the right language."""
-        if not self.is_wrong(output):
+        if not self.tongue.in_another(shown_text(output.text), output.choices):
             return output
         done = self._news(confirmed)
         text = done or self.tongue.right_part(shown_text(output.text))

@@ -27,6 +27,9 @@ import re
 import unicodedata
 from collections.abc import Sequence
 
+from aibos_api.modules.receptionist.common_words import COMMON_WORDS
+from aibos_api.modules.tools.confirmation import normalised
+
 HEBREW = "he"
 
 # The allowed language codes are any two lowercase letters (`brain.models.Language`);
@@ -45,6 +48,17 @@ SCRIPT_AND_NAME: dict[str, tuple[str, str]] = {
 }
 # The markers of `whatsapp_texts` ("[The customer sent a message that is not text.]").
 NOT_THEIRS = re.compile(r"\[The customer[^\[\]]*\]")
+# What is the same in every language: a web address, an email, a handle, and a name or a
+# password with a digit or a line in it ("dana_hair_salon").
+ADDRESSES = re.compile(
+    r"https?://\S+|www\.\S+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|@[\w.]+"
+    r"|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|example|shop|site|(?:co|org)\.il)"
+    r"\b(?:/\S*)?|\b[a-z]+[\d_][a-z\d_]*\b",
+    re.IGNORECASE,
+)
+# Said in any language, and so no choice of one.
+_BARE_WORDS = frozenset({"ok", "okay", "k", "yes", "yep", "yeah", "no", "nope"})
+_BARE_MAX = 3  # a name's words
 _SCRIPTS = frozenset(script for script, _ in SCRIPT_AND_NAME.values())
 
 
@@ -78,6 +92,34 @@ def reply_language(customer_texts: Sequence[str], allowed: Sequence[str]) -> str
                 return known[1]
         break  # the latest message with letters is in a language the salon lacks
     return SCRIPT_AND_NAME[HEBREW][1]
+
+
+def _is_bare(text: str) -> bool:
+    """Only an "ok", a yes or a no, a name or an address, in Latin letters (T386)?"""
+    words = [
+        w
+        for w in re.findall(
+            r"[^\W\d_]+", normalised(ADDRESSES.sub(" ", NOT_THEIRS.sub(" ", text)))
+        )
+        if w not in _BARE_WORDS
+    ]
+    return (
+        scripts_of(text) == {"LATIN"}
+        and len(words) <= _BARE_MAX
+        and not COMMON_WORDS & set(words)
+    )
+
+
+def spoken_language(customer_texts: Sequence[str], allowed: Sequence[str]) -> str:
+    """`reply_language`, but a message that says nothing in a language (`_is_bare`)
+    leaves it to an earlier one that does, where the chat has one: a customer who writes
+    Hebrew and then "ok" still reads Hebrew. What the prompt of a turn that books on a
+    calendar with no people says, and what code writes by; every other prompt is as it
+    was (`reply_language`)."""
+    telling = [t for t in customer_texts if not _is_bare(t)]
+    if any(scripts_of(NOT_THEIRS.sub(" ", t)) for t in telling):
+        customer_texts = telling
+    return reply_language(customer_texts, allowed)
 
 
 def reply_language_block(name: str) -> str:

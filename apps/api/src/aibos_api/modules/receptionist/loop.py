@@ -1808,7 +1808,10 @@ async def converse(
             open_summary=open_summary,
             changes=changes,
             can_change=bool(world.appointments),
-            speaks=None if speech is None else speech.tongue.code,
+            # A customer of another language still gets code's summary as before.
+            speaks=speech.tongue.code
+            if speech is not None and speech.tongue.name in ("Hebrew", "English")
+            else None,
         )
         if world is not None
         and prompt.version in (DIARY_PROMPT_VERSION, DIARY_CHANGE_PROMPT_VERSION)

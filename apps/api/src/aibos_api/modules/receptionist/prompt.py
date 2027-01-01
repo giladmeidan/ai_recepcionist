@@ -146,6 +146,7 @@ from aibos_api.modules.receptionist.language import (
     HEBREW,
     reply_language,
     reply_language_block,
+    spoken_language,
 )
 from aibos_api.modules.receptionist.models import (
     MAX_CHOICE_CHARS,
@@ -912,6 +913,7 @@ class Prompt:
     index: Mapping[str, Entry]
     # What the calls of this turn are stored under.
     version: str = PROMPT_VERSION
+    language: str = "Hebrew"  # what `<reply_language>` says
 
 
 def build_prompt(
@@ -974,7 +976,9 @@ def build_prompt(
         open_now=is_open_now(document, now) if must_know_hours else None,
     )
     wishes = document.preferences
-    language = reply_language(
+    # T386: on a calendar that knows no people a lone "ok" or a name changes nothing.
+    # Every other request stays as it was.
+    language = (spoken_language if summed else reply_language)(
         [*(turn.customer_text for turn in history), text],
         wishes.languages if wishes is not None else [HEBREW],
     )
@@ -1017,6 +1021,7 @@ def build_prompt(
         ),
         index=index,
         version=version,
+        language=language,
     )
 
 

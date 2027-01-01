@@ -528,7 +528,7 @@ async def answer_simply(
         lost_unknown=replied is not None and _lost_unknown(rows, replied, turn.turn),
     )
     markers = (texts.NON_TEXT_MARKER, texts.WINDOW_CLOSED_MARKER)
-    language = texts.language_of(
+    language = texts.simple_language_of(
         [t.customer_text for t in history if t.customer_text not in markers]
         + [turn.text]
     )

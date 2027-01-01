@@ -1,7 +1,7 @@
 """The sentences a WhatsApp customer reads that code writes, in one file for the
 owner, beside `texts.py` (T315). THESE ARE DRAFTS (the brief's list, Q5): the wording
 is ours and the owner reviews it before the pilot. Each has `he` and `en`; `fixed`
-picks by the customer's own letters (`language.reply_language`) among the languages the
+picks by the customer's own letters (`language.spoken_language`) among the languages the
 salon answers in, Hebrew when in doubt (T386: a salon that answers only in Hebrew says
 these in Hebrew too).
 
@@ -12,7 +12,7 @@ without asking the model, so the words cannot be anything else.
 from collections.abc import Sequence
 from typing import Final
 
-from aibos_api.modules.receptionist.language import reply_language
+from aibos_api.modules.receptionist.language import reply_language, spoken_language
 
 # The customer sent something that is not text (a voice note, a picture): she reads
 # written messages only (ADR-021 decision 11).
@@ -98,4 +98,10 @@ def language_of(
     """`he` or `en`, from the customer's letters. `allowed`: the salon's languages,
     None where nobody could read them (then the letters alone decide)."""
     codes = [c for c in _CODES if allowed is None or c in allowed]
-    return "en" if reply_language(customer_texts, codes) == "English" else "he"
+    return "en" if spoken_language(customer_texts, codes) == "English" else "he"
+
+
+def simple_language_of(customer_texts: Sequence[str]) -> str:
+    """The same for the second receptionist's card, which goes into her next requests:
+    the newest letters alone decide, as its prompt says."""
+    return "en" if reply_language(customer_texts, _CODES) == "English" else "he"

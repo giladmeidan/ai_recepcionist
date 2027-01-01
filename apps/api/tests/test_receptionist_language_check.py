@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from aibos_api.modules.receptionist.language import reply_language
+from aibos_api.modules.receptionist.language import reply_language, spoken_language
 from aibos_api.modules.receptionist.language_check import Tongue, tongue_of
 from aibos_api.modules.receptionist.loop import ReplyStreamer
 from aibos_api.modules.receptionist.models import ActionRecord
@@ -16,11 +16,13 @@ from aibos_api.modules.receptionist.replies import shown_text
 from aibos_api.modules.receptionist.whatsapp_texts import (
     NON_TEXT_MARKER,
     WINDOW_CLOSED_MARKER,
+    language_of,
 )
 from aibos_api.modules.snapshots.document import SnapshotDocument
 
 from tests.support.booking_world import document, employee
 from tests.support.demo_document import demo_document
+from tests.support.stored_replies import stored_replies
 
 pytestmark = pytest.mark.anyio
 ROOT = Path(__file__).resolve().parents[3]
@@ -231,6 +233,92 @@ def test_a_choice_counts_as_much_as_the_text() -> None:
     assert not english().is_wrong("Which service?", ["תספורת אישה", "צבע"])
 
 
+# M3: brands one under the other, as choices, in a list, and a network's name.
+BRANDS = [
+    ("אנחנו עובדים עם:\n- Wella\n- Redken", ()),
+    ("אנחנו עובדים עם:\nWella\nSchwarzkopf Professional", ()),
+    ("עם איזה מותג?", ("Wella", "Redken")),
+    ("עם איזה מותג?", ("Schwarzkopf Professional", "לא חשוב לי")),
+    ("רשת: DanaSalon\nסיסמה: welcome2dana", ()),
+    ("רשת: DanaSalon / סיסמה: welcome2dana", ()),
+    ("אינסטגרם: dana_hair_salon", ()),
+    ("אנחנו עושים balayage, ombre, highlights", ()),
+    ("אנחנו עושים balayage, ombre, highlights, babylights.", ()),
+    ("אלה הסוגים:\nbalayage\nombre", ()),
+]
+
+
+@pytest.mark.parametrize(("text", "choices"), BRANDS)
+def test_names_alone_on_a_line_or_a_choice_pass_in_a_hebrew_reply(
+    text: str, choices: tuple[str, ...]
+) -> None:
+    asked = "do you do balayage, ombre, highlights and babylights?"
+    for said in ("מה יש לכם?", asked) if "balayage" not in text else (asked,):
+        tongue = tongue_of(salon("he"), [said])
+        assert not tongue.is_wrong(text, choices)
+
+
+@pytest.mark.parametrize(
+    ("text", "choices"),
+    [
+        ("שלום!\nAbsolutely", ()),
+        ("שלום!\nPerfect.", ()),
+        ("שלום!\nWonderful!", ()),
+        ("אנחנו פתוחים ביום ראשון. Parking is free.", ()),
+        ("מתי נוח?", ("Morning", "Evening")),
+        ("מתאים?", ("Sounds good", "Cancel")),
+        ("אנחנו פתוחים.\nwalk right in", ()),
+        ("Wella\nRedken", ()),  # nothing of the reply is Hebrew
+    ],
+)
+def test_an_english_line_or_choice_is_still_seen(
+    text: str, choices: tuple[str, ...]
+) -> None:
+    assert tongue_of(salon("he"), ["מה יש לכם?"]).is_wrong(text, choices)
+
+
+def test_a_line_of_names_is_streamed_once_the_reply_is_hebrew() -> None:
+    tongue = tongue_of(salon("he"), ["מה יש לכם?"])
+    assert tongue.not_yet("אנחנו עובדים עם:\n- Redk")
+    assert not tongue.not_yet("אנחנו עובדים עם:\n- Redken\n")
+    assert tongue.not_yet("Redken\n")
+
+
+# M4: a word of no language leaves the chat in the one it was in.
+BARE = ["ok", "OK!", "yes", "No", "Dana Levi", "Noa", "dana@example.com", "ok 👍"]
+
+
+@pytest.mark.parametrize("newest", [*BARE, "050-1234567", "Maya Stern 050-1234567"])
+def test_a_bare_word_or_name_does_not_change_the_language(newest: str) -> None:
+    both = ["he", "en"]
+    assert spoken_language(["היי, אפשר תור?", newest], both) == "Hebrew"
+    assert spoken_language(["Hi, are you open?", newest], both) == "English"
+    first = reply_language([newest], both)
+    assert spoken_language([newest], both) == first  # nothing before it: as it was
+    assert language_of(["היי, אפשר תור?", newest], both) == "he"
+    assert language_of(["היי, אפשר תור?", newest]) == "he"
+
+
+@pytest.mark.parametrize(
+    "newest",
+    ["Are you open on Sunday?", "I want a haircut", "how much is balayage", "Thanks!"],
+)
+def test_a_real_sentence_still_changes_it(newest: str) -> None:
+    assert spoken_language(["היי, אפשר תור?", newest], ["he", "en"]) == "English"
+
+
+def test_where_the_prompt_said_the_other_language_both_are_taken() -> None:
+    """Our own diary's request is as it was: its language line says English for "ok"."""
+    said = ["היי, אפשר תור?", "ok"]
+    tongue = tongue_of(salon("he", "en"), said, told="English")
+    assert (tongue.name, tongue.code) == ("Hebrew", "he")
+    for fine in ("איזו שעה מתאימה?", "Which time suits you?"):
+        assert not tongue.is_wrong(fine) and not tongue.not_yet(fine)
+    assert tongue.is_wrong("איזו שעה? Which time suits you?")
+    assert tongue.right_part("תודה! Thank you, see you.") == "תודה!"
+    assert tongue_of(salon("he", "en"), said, told="Hebrew").is_wrong("Which time?")
+
+
 def test_the_name_in_a_hebrew_message_or_in_a_short_one_is_a_name() -> None:
     assert not hebrew(HEBREW_ASKS).is_wrong("Noa Levi")
     assert not tongue_of(salon("he"), ["hi", "maya stern 050-1234567"]).is_wrong(
@@ -325,52 +413,37 @@ def test_a_line_of_ours_in_the_log_is_no_english_of_the_customer() -> None:
     assert reply_language([f"{NON_TEXT_MARKER} hi"], ["he", "en"]) == "English"
 
 
-def _replies(run: dict[str, Any]) -> list[tuple[list[str], str, list[str]]]:
-    """Of a stored run: each Hebrew-chat reply with what the customer had written."""
-    out = []
-    for attempt in run["attempts"]:
-        said: list[str] = []
-        for turn in attempt["turns"]:
-            said.append(turn["customer_text"])
-            reply = turn.get("reply")
-            if not reply:
-                continue
-            parts = reply["parts"]
-            text = "\n".join(p["text"] for p in parts if p["type"] == "text")
-            labels = [
-                o["label"]
-                for p in parts
-                if p["type"] == "choices"
-                for o in p["options"]
-            ]
-            names = [
-                value
-                for fact in turn.get("facts_used") or ()
-                for value in fact["fields"].values()
-                if isinstance(value, str)
-            ]
-            out.append(([*names, *said], text, labels))
-    return out
+def _sentences(kind: str) -> list[dict[str, Any]]:
+    """The set the evals judge their own check by."""
+    path = ROOT / "packages/eval-datasets/language-sentences.json"
+    found: list[dict[str, Any]] = json.loads(path.read_text(encoding="utf-8"))[kind]
+    return found
 
 
-STORED = [
-    "T352/paid-run-9-diary-3-runs.json",
-    "T352/paid-run-10-booking.json",
-    "T352/paid-run-10-whatsapp.json",
-    "T353/paid-run-2h-diary-3-runs.json",
-    "T353/paid-run-4-booking.json",
-    "T353/paid-run-5-whatsapp.json",
-]
-
-
-@pytest.mark.parametrize("path", STORED)
-def test_no_stored_reply_of_the_paid_runs_is_stopped(path: str) -> None:
-    """Criterion 3: none of the real replies of T352 and T353 in the right language."""
-    run = json.loads((ROOT / "tasks/evidence" / path).read_text(encoding="utf-8"))
-    demo, _ = demo_document()
-    stopped = [
-        (said[-1:], text, labels)
-        for said, text, labels in _replies(run)
-        if tongue_of(demo, said).is_wrong(text, labels)
+@pytest.mark.parametrize("kind", ["right", "wrong"])
+def test_the_evals_sentences_are_read_the_same(kind: str) -> None:
+    misread = [
+        one
+        for one in _sentences(kind)
+        if tongue_of(
+            demo_document()[0].model_copy(update={"preferences": None})
+            if one["language"] == "he"
+            else salon("he", "en"),
+            ["Hi, are you open on Sunday?"],
+            one["names"],
+        ).is_wrong(one["text"], one["choices"])
+        != (kind == "wrong")
     ]
+    assert misread == []
+
+
+def test_no_stored_reply_of_the_paid_runs_is_stopped() -> None:
+    """Criterion 3: none of the real replies and recorded chats of the repository. Read
+    with the demo salon's data and no word of the customer: stricter than a turn."""
+    demo, _ = demo_document()
+    spoken = {"he": tongue_of(demo, ["שלום"]), "en": tongue_of(demo, ["hello, hi"])}
+    assert (spoken["he"].name, spoken["en"].name) == ("Hebrew", "English")
+    replies = stored_replies()
+    assert len(replies) >= 2700
+    stopped = [r for r in replies if spoken[r.language].is_wrong(r.text, r.choices)]
     assert stopped == []

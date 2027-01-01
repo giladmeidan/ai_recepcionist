@@ -645,7 +645,9 @@ async def _ask(
         and agreed is None
         and summary_open(context.history, turn.text),
         changes=changes,
-        speech=Speech(tongue_of(document, customer_texts, names), document),
+        speech=Speech(
+            tongue_of(document, customer_texts, names, prompt.language), document
+        ),
         sums=sums,
     )
     reply, found = build_reply(answer.output, prompt.index)
