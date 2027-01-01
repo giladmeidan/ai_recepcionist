@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { InterviewTurn } from "./state";
 import type { SourceView } from "../sources/view";
 import {
+  alwaysOpen,
   chatItems,
   CHAPTER_DONE,
   chapterAt,
@@ -19,6 +20,7 @@ import {
   setupCard,
   toComplete,
   changesOf,
+  closingLine,
   nextStep,
   openBubble,
   questionAfter,
@@ -50,6 +52,7 @@ const turn = (over: Partial<InterviewTurn> = {}): InterviewTurn => ({
   nones: [],
   suggestions: 0,
   refused: 0,
+  left_out: [],
   ...over,
 });
 const CHANGE = "11111111-1111-4111-8111-111111111111";
@@ -61,6 +64,44 @@ describe("the states", () => {
     expect(nextStep("review")).toBe("ready");
     expect(nextStep("ready")).toBeNull();
     expect(nextStep("created")).toBeNull();
+  });
+});
+
+describe("the line under an answer no reply follows (T370)", () => {
+  const change = (undone: boolean) => ({
+    change_id: CHANGE,
+    kind: "service" as const,
+    entry_id: null,
+    after: null,
+    quote: null,
+    undone,
+  });
+  const ended = (over: Partial<InterviewTurn>) =>
+    turn({ reply: null, asked: null, fallback: CHAPTER_DONE, at: "2027-01-01T10:00:00Z", ...over });
+
+  it("is what the rows say: recorded, waiting, nothing; none for an undone one or a question", () => {
+    expect(closingLine(ended({ changes: [change(false)], suggestions: 1 }), null)).toBe("recorded");
+    expect(closingLine(ended({ suggestions: 1 }), null)).toBe("waiting");
+    expect(closingLine(ended({ refused: 1 }), null)).toBe("nothing");
+    expect(closingLine(ended({ changes: [change(true)] }), null)).toBeNull();
+    expect(closingLine(turn(), null)).toBeNull();
+  });
+
+  it("says 'after the publish' only for what came after the live version", () => {
+    const at = (created_at: string) =>
+      closingLine(ended({ changes: [change(false)] }), { version: 1, created_at });
+    expect(at("2027-01-01T09:00:00Z")).toBe("recorded");
+    expect(at("2027-01-01T11:00:00Z")).toBe("published");
+  });
+
+  it("the box: the last two chapters always, the others but the sources once live", () => {
+    const live = { version: 1, created_at: "2027-01-01T09:00:00Z" };
+    const open = (from: typeof live | null) =>
+      (["sources", "business", "later", "review", "ready"] as const).filter((one) =>
+        alwaysOpen(one, from),
+      );
+    expect(open(null)).toEqual(["review", "ready"]);
+    expect(open(live)).toEqual(["business", "later", "review", "ready"]);
   });
 });
 

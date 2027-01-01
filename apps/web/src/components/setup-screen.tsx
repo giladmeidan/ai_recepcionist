@@ -7,6 +7,7 @@ import { streamEvents } from "../chat/client";
 import { failureWords, type FailureCode } from "../chat/failure";
 import { browserClock, followChat, sendMessage, type FlowDeps } from "../chat/flow";
 import { newKey } from "../chat/uuid";
+import type { LiveVersion } from "../api/brain";
 import { detailsPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import {
@@ -30,12 +31,15 @@ import {
   stageOf,
   type InterviewEvent,
   type InterviewTurn,
+  type Recorded,
 } from "../setup/state";
 import { isAsking, sequence, type Chapter } from "../setup/chapters";
 import {
+  alwaysOpen,
   chapterItems,
   chapterProgress,
   changesOf,
+  closingLine,
   completeMove,
   isOffer,
   offerParts,
@@ -66,6 +70,7 @@ import {
   useEstimate,
   WaitCard,
 } from "./setup-chapter";
+import { ClosingText } from "./setup-after";
 import { ChapterNote, RefusalText, UndoButton } from "./setup-chapter-parts";
 import { ChapterPanel } from "./setup-panel";
 import { SetupAnswer } from "./setup-answer";
@@ -92,6 +97,8 @@ import type { UndoProblem } from "../business/undo-action";
 const MAX_CHARS = 2000;
 // How many missing items the phone's dialog lists before "and N more".
 const PHONE_MISSING_SHOWN = 3;
+// The words of a linked phrase, for the screen reader's line.
+const plain = (chunks: string) => chunks;
 type Fresh = Extract<SetupRead, { status: "ok" }>;
 
 export type SetupScreenProps = {
@@ -115,6 +122,8 @@ export type SetupScreenProps = {
   timeZone: string;
   // Where the website form starts: the Brain's website when it plainly is an address, else "".
   website: string;
+  // The live version when the page is drawn (T370). Null: none yet, or not known.
+  live: LiveVersion | null;
   // The offer of our diary, drawn on the last chapter for who may decide (T351).
   diaryOffer?: React.ReactNode;
 };
@@ -136,6 +145,7 @@ export function SetupScreen(props: SetupScreenProps) {
   const [readiness, setReadiness] = useState(props.readiness);
   const [question, setQuestion] = useState(props.question);
   const [moves, setMoves] = useState(props.moves);
+  const [live, setLive] = useState(props.live);
   // How many suggestions wait, as of the last read; for who writes only. Null: not known, and never shown as 0.
   const [waitingCount, setWaitingCount] = useState(props.waiting);
   // The requirement the server's open question became when the owner moved the setup after a reply that asked nothing:
@@ -174,6 +184,7 @@ export function SetupScreen(props: SetupScreenProps) {
   const [stepFocus, setStepFocus] = useState(0);
   const estimate = useEstimate();
   const chapterWords = useTranslations("Setup.chapters");
+  const after = useTranslations("Setup.after");
   const catalog = useCatalog();
   const composer = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -182,6 +193,10 @@ export function SetupScreen(props: SetupScreenProps) {
   const ids = useId();
 
   const running = isRunning(state);
+  // No "nothing found" stage for an answer to an offer (T235), nor, where nothing is asked, for one that left only a
+  // suggestion (T370): the line under it says what happened.
+  const noStage = (recorded: Recorded | null): boolean =>
+    isOffer(state.turns.at(-1)) || (!isAsking(session.chapter) && (recorded?.suggestions ?? 0) > 0);
   const started = session.state !== "created";
   const suggestionsHref = getPathname({
     href: `${detailsPath(businessId)}?view=suggestions`,
@@ -196,6 +211,7 @@ export function SetupScreen(props: SetupScreenProps) {
     setQuestion(result.question);
     setMoves(result.moves);
     if (writes) setWaitingCount(result.waiting);
+    if (result.live !== undefined) setLive(result.live);
   }
 
   async function refresh(): Promise<Fresh | null> {
@@ -219,9 +235,12 @@ export function SetupScreen(props: SetupScreenProps) {
     }
     const recorded = changesOf(turn).length + turn.nones.length;
     const question = questionOf(turn);
+    const closing = alwaysOpen(session.chapter, live) ? closingLine(turn, live) : null;
     return [
       recorded > 0 && !staged ? t("announce.recorded", { count: recorded }) : "",
+      turn.left_out.length > 0 ? after("leftOut", { count: turn.left_out.length }) : "",
       question?.kind === "text" ? question.text : "",
+      closing === null ? "" : after.markup(`line.${closing}`, { publish: plain, review: plain }),
     ]
       .filter(Boolean)
       .join(" ");
@@ -351,7 +370,7 @@ export function SetupScreen(props: SetupScreenProps) {
     setHeardRecorded(recordedNow);
     if (recordedNow !== null) {
       setStaged(true);
-      const { key, count } = stageOf(recordedNow, isOffer(state.turns.at(-1)));
+      const { key, count } = stageOf(recordedNow, noStage(recordedNow));
       if (key !== "none") say(t(`chapters.stage.${key}`, { count }));
     }
   }
@@ -544,14 +563,16 @@ export function SetupScreen(props: SetupScreenProps) {
   // The chapter's last answer was answered and asked nothing (v2, T237): the end card is drawn under that reply and the
   // owner may keep typing, so the composer stays (v1's `chapter_done` is no reply: no composer, as before).
   const keepsTalking = question === null && endsAfterReply(state.turns, moves);
+  // The question, its answer panel and "לא עכשיו" are on the screen: no card stands in their place.
+  const asksHere = asking && !waiting && !optionalCard;
+  // Where the owner may always write (T370): the last two chapters, and every chapter but the sources once live.
+  const openBox = alwaysOpen(chapter, live);
   // The composer is there while the chapter asks something (or a turn or a notice is on) and no card stands in the way.
   const composing =
     writes &&
     started &&
-    asking &&
-    !waiting &&
-    !optionalCard &&
-    (question !== null || running || state.notice !== null || keepsTalking);
+    (openBox ||
+      (asksHere && (question !== null || running || state.notice !== null || keepsTalking)));
 
   const header = (
     <ChapterHeader
@@ -644,7 +665,7 @@ export function SetupScreen(props: SetupScreenProps) {
   // while no turn runs, and not while a card (a reading in progress, the optional questions) stands in the way. It
   // waits, hidden, while the owner types in the composer. The key is the question, so a new question has a new panel.
   const answerPanel =
-    composing && !running && !hidden && question?.panel ? (
+    composing && asksHere && !running && !hidden && question?.panel ? (
       <SetupAnswer
         key={`${question.requirement}:${question.text ?? ""}`}
         requirement={question.requirement}
@@ -659,6 +680,7 @@ export function SetupScreen(props: SetupScreenProps) {
   // failed turn (its retry is the way on), and off while a turn runs, where the owner sees it held.
   const canSkip =
     writes &&
+    asksHere &&
     !hidden &&
     skippable(asked, session) &&
     (state.turns.length > 0 || question !== null) &&
@@ -680,7 +702,7 @@ export function SetupScreen(props: SetupScreenProps) {
   );
   const position = sequence(session.has_sources, true);
 
-  function renderItem(item: ChapterItem, live: boolean) {
+  function renderItem(item: ChapterItem, current: boolean) {
     if (item.kind === "source") {
       return (
         <li key={`source-${item.source.id}`} className="flex flex-col">
@@ -690,11 +712,22 @@ export function SetupScreen(props: SetupScreenProps) {
     }
     const { turn } = item;
     const question = questionOf(turn);
-    const last = live && turn === shown.at(-1) && state.pending === null;
+    const closing = alwaysOpen(item.chapter, live) ? closingLine(turn, live) : null;
+    const last = current && turn === shown.at(-1) && state.pending === null;
     return (
       <li key={turn.turn} className="flex flex-col gap-2">
         <OwnerBubble text={turn.owner_text} />
-        <Echo turn={turn} undo={undoSlot} suggestionsHref={suggestionsHref} />
+        <Echo
+          turn={turn}
+          undo={undoSlot}
+          suggestionsHref={suggestionsHref}
+          businessId={businessId}
+        />
+        {closing !== null && (
+          <AgentBubble>
+            <ClosingText line={closing} businessId={businessId} suggestionsHref={suggestionsHref} />
+          </AgentBubble>
+        )}
         {question !== null && (
           <AgentBubble>
             {question.kind === "text" && (
@@ -796,6 +829,27 @@ export function SetupScreen(props: SetupScreenProps) {
   // under it. They have no panel either (it would hold only the overall percent).
   const lineAboveNote = chapter === "review" || chapter === "ready";
 
+  // Once live, the last chapter is where the owner says what changed: the chat comes before the cards (T370).
+  const chatFirst = chapter === "ready" && live !== null;
+  const chapterNote = (
+    <ChapterNote
+      chapter={chapter}
+      waiting={waitingCount}
+      suggestionsHref={suggestionsHref}
+      businessId={businessId}
+      writes={writes}
+      publishes={publishes}
+      readiness={readiness}
+      session={session}
+      onComplete={(requirement) => void complete(requirement)}
+      onContinue={next === null ? null : () => void move(next)}
+      busy={moving || running}
+      moving={moving}
+      diaryOffer={props.diaryOffer}
+      onSeenAgain={() => void refresh()}
+    />
+  );
+
   return (
     <main className="flex flex-col gap-5">
       {header}
@@ -807,25 +861,10 @@ export function SetupScreen(props: SetupScreenProps) {
       {!alertBySources && problemRegion}
       {lineAboveNote && (
         <p className="text-sm" data-testid="chapter-line">
-          {introOf(chapter)}
+          {chatFirst ? after("introLive") : introOf(chapter)}
         </p>
       )}
-      <ChapterNote
-        chapter={chapter}
-        waiting={waitingCount}
-        suggestionsHref={suggestionsHref}
-        businessId={businessId}
-        writes={writes}
-        publishes={publishes}
-        readiness={readiness}
-        session={session}
-        onComplete={(requirement) => void complete(requirement)}
-        onContinue={next === null ? null : () => void move(next)}
-        busy={moving || running}
-        moving={moving}
-        diaryOffer={props.diaryOffer}
-        onSeenAgain={() => void refresh()}
-      />
+      {!chatFirst && chapterNote}
       {/* The chat (3 parts) beside the Brain's panel (2 parts) from lg (T221: 1024 px); the panel goes below it on a
           narrower window and on a phone. */}
       <div className="grid items-start gap-4 lg:grid-cols-5">
@@ -860,6 +899,13 @@ export function SetupScreen(props: SetupScreenProps) {
                 </AgentBubble>
               </li>
             )}
+            {lineAboveNote && writes && (
+              <li className="flex flex-col">
+                <AgentBubble>
+                  <p>{after(live === null ? "invite" : "inviteLive")}</p>
+                </AgentBubble>
+              </li>
+            )}
             {inChapter(chapter).map((item) => renderItem(item, true))}
             {state.pending !== null && (
               <li className="flex flex-col gap-2" aria-busy="true">
@@ -868,7 +914,8 @@ export function SetupScreen(props: SetupScreenProps) {
                   {state.pending.partial === "" ? (
                     <ThinkingStages
                       recorded={state.pending.recorded}
-                      afterOffer={isOffer(state.turns.at(-1))}
+                      afterOffer={noStage(state.pending.recorded)}
+                      asksNext={asking}
                     />
                   ) : (
                     <p dir="auto" className="whitespace-pre-line wrap-anywhere">
@@ -996,7 +1043,9 @@ export function SetupScreen(props: SetupScreenProps) {
                   ? t("answer.free")
                   : isOffer(state.turns.at(-1))
                     ? t("composerPlaceholderOffer")
-                    : t("composerPlaceholder")
+                    : openBox && question === null
+                      ? after("placeholder")
+                      : t("composerPlaceholder")
               }
               value={state.draft}
               maxLength={MAX_CHARS}
@@ -1070,6 +1119,7 @@ export function SetupScreen(props: SetupScreenProps) {
           </aside>
         )}
       </div>
+      {chatFirst && chapterNote}
       <Dialog
         open={panelOpen}
         onClose={() => setPanelOpen(false)}

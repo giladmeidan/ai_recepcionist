@@ -6,7 +6,7 @@ track: full
 tags: ai, ui, schema
 depends: T364, T365
 touches: `apps/api` (onboarding), `apps/web`, `supabase/migrations`, `tests`
-status: planned
+status: review
 lane:
 branch: task/T370-setup-after-publish
 pr:
@@ -83,3 +83,17 @@ Asked in the thread on 2026-12-31, before building: inbox T370-1 and T370-2.
 Needed: yes (`schema`). Given on: 2026-12-31, 22:09 UTC, by the card in the thread (T370-1), the migration and the merge from the Mac included.
 
 **Paid runs:** none before the merge, because no prompt changes. After it, one `interview` run on GitHub (`evals.yml`, Haiku), cap 0.20 USD.
+
+## Build log — written by `builder`
+Built by the orchestrator in the project thread (no separate `planner` or `builder` agent; the panel is fresh).
+- Migration `20270101024500_onboarding_left_out.sql`: `onboarding_messages.left_out`, nullable, checked for shape, size and row kind. No grant or policy changes.
+- `onboarding/left_out.py` (the item), `said.py`, `one_off.py`, `inferred.py`, `interview.py`, `agent.py`: each detail dropped or refused leaves its kind, name, fields
+  and reason. `refused` counts as before; an unsure detail is listed and not counted. No value is stored: the owner's message is above the list.
+- `onboarding/later.py`: a closed list of phrases decides what starts later; such a fact goes to `proposals.suggest` with the owner's words. `confirm.py` does not
+  offer it for a bare "כן". A none that starts later, or a suggestion that cannot be made, is listed with the reason `later`.
+- Screen: the box by `alwaysOpen`, the line by `closingLine` (`setup/view.ts`), the list and the line in `components/setup-after.tsx`.
+- Two choices of the builder: once live, the chat of the last chapter stands above its cards; a line about a change made before the live version says "recorded" only.
+- No prompt, output schema or tool changed; the cassettes replay unchanged.
+- Not done: "בחודש הבא" (in, not from) is not read as a start; a suggestion over the cap of open ones, or one that already waits, is still silent.
+- Run here: API unit tests 7,954 passed; interview integration files passed; web 6,005 passed; the setup browser specs (one line of `setup.spec.ts` expected no
+  message box in בדיקה, which the brief changes). Pictures: `tasks/evidence/T370/`.

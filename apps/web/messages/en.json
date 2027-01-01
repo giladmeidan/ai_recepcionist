@@ -1412,6 +1412,26 @@
       "nothingMissing": "Nothing is missing.",
       "toSettings": "In Receptionist settings: “{describe}”",
       "completeItem": "Complete with the setup agent: {item}"
+    },
+    "after": {
+      "introLive": "The business is live. Say here what changed, then publish.",
+      "invite": "You can tell me here what is missing or needs fixing, and I'll update the Business Brain.",
+      "inviteLive": "Has something changed in the business? Tell me here and I'll update the Business Brain. Customers will see the change after you next publish.",
+      "placeholder": "Write freely, for example: from now on we close at 18:00",
+      "line": {
+        "recorded": "Recorded in the Business Brain. Customers will see it only after you <publish>publish</publish>.",
+        "published": "Recorded in the Business Brain.",
+        "waiting": "Not recorded yet: it is waiting for <review>your approval</review>. Customers will see it only after you approve and publish.",
+        "nothing": "I didn't record anything from this message."
+      },
+      "leftOut": "{count, plural, one {# detail was not recorded} other {# details were not recorded}}",
+      "reasons": {
+        "unsure": "this wasn't certain",
+        "unclear": "I couldn't record this",
+        "later": "true only from a later date"
+      },
+      "fill": "Fill in on the Business Brain",
+      "fillOf": "Fill in on the Business Brain: {name}"
     }
   },
   "Catalog": {

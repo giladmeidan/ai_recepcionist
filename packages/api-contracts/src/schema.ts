@@ -3987,12 +3987,13 @@ export interface components {
          *     refused or did not come, and the screen shows the catalog's own hint for `asked`
          *     (none: nothing is left to ask in this step). What it recorded is in `changes` and
          *     `nones` (read from their rows), and `suggestions` (waiting in "מוח עסקי") and
-         *     `refused` are counts. `at` is when the turn ended (a running turn: when it began),
-         *     so a screen can put what else happened meanwhile, a document read, in order with
-         *     it (T207); None for a turn made up in memory after a failure. `panel`: the answer
-         *     panel the reply's question carries, as code accepted it (T225); None when it asked
-         *     for none, or it was dropped (the drop's code stays on the row, never on a
-         *     screen).
+         *     `refused` are counts. `left_out`: which details were not recorded, and why (T370);
+         *     empty with a `refused` above 0 for a turn from before it was kept. `at` is when
+         *     the turn ended (a running turn: when it began), so a screen can put what else
+         *     happened meanwhile, a document read, in order with it (T207); None for a turn made
+         *     up in memory after a failure. `panel`: the answer panel the reply's question
+         *     carries, as code accepted it (T225); None when it asked for none, or it was
+         *     dropped (the drop's code stays on the row, never on a screen).
          */
         InterviewTurn: {
             /** Asked */
@@ -4008,6 +4009,11 @@ export interface components {
             failure_code?: string | null;
             /** Fallback */
             fallback?: string | null;
+            /**
+             * Left Out
+             * @default []
+             */
+            left_out: components["schemas"]["LeftOut"][];
             /**
              * Nones
              * @default []
@@ -4114,6 +4120,22 @@ export interface components {
             phone: string;
             /** Service Name */
             service_name: string | null;
+        };
+        /**
+         * LeftOut
+         * @description `name`: a service's or a person's name, a policy's topic code, a question, a
+         *     weekday ("friday") or a date ("2027-02-01"); null when the kind has one row or
+         *     nothing names it. `reason`: `unsure` (the owner was not sure), `unclear` (it could
+         *     not be read, or the Brain could not take it), `later` (true only from a later
+         *     date, and it could not wait as a suggestion).
+         */
+        LeftOut: {
+            /** Fields */
+            fields: string[];
+            kind: components["schemas"]["ReviewKind"];
+            /** Name */
+            name: string | null;
+            reason: components["schemas"]["Reason"];
         };
         /**
          * LineView
@@ -5058,6 +5080,8 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** @enum {string} */
+        Reason: "unsure" | "unclear" | "later";
         /**
          * RecordedChange
          * @description One Brain row an owner's change of this turn wrote: the entry as the change left

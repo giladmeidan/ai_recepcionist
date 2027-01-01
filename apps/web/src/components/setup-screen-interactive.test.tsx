@@ -188,6 +188,7 @@ const turn = (over: Partial<InterviewTurn> = {}): InterviewTurn => ({
   nones: [],
   suggestions: 0,
   refused: 0,
+  left_out: [],
   ...over,
 });
 // The "one" form of an ICU plural message, with its trailing full stop.
@@ -207,6 +208,7 @@ function props(over: Partial<SetupScreenProps> = {}): SetupScreenProps {
     waiting: 0,
     sources: [],
     timeZone: "Asia/Jerusalem",
+    live: null,
     website: "",
     ...over,
   };
@@ -357,6 +359,7 @@ describe.each(["he", "en"] as const)("the setup screen over time, in %s", (local
         nones: 0,
         suggestions: 0,
         refused: 0,
+        left_out: [],
         confirmations: 1,
       },
     });
@@ -376,6 +379,7 @@ describe.each(["he", "en"] as const)("the setup screen over time, in %s", (local
         nones: 0,
         suggestions: 0,
         refused: 0,
+        left_out: [],
         confirmations: 0,
       },
     });

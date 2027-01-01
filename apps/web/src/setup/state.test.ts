@@ -20,6 +20,7 @@ const replied = (turn: number): InterviewTurn => ({
   nones: [],
   suggestions: 0,
   refused: 0,
+  left_out: [],
 });
 
 describe("the setup chat's reducer", () => {
@@ -58,6 +59,7 @@ describe("the setup chat's reducer", () => {
       nones: 1,
       suggestions: 0,
       refused: 0,
+      left_out: [],
       confirmations: 0,
     } as const;
     state = reduce(state, { type: "event", chat: BIZ, key: "k1", event: counts });
@@ -90,6 +92,7 @@ describe("the setup chat's reducer", () => {
       nones: 0,
       suggestions: 0,
       refused: 0,
+      left_out: [],
       confirmations: 0,
     } as const;
     const idle = initial(BIZ, []);

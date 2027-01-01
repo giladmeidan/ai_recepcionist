@@ -256,7 +256,8 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   // Its line stands above the chapter's own card (review U7), not in the chat under it; and there is no panel.
   await expect(page.getByTestId("chapter-line")).toHaveText(s("chapters.intro.review"));
   await expect(view.panel).toHaveCount(0);
-  await expect(view.composer).toHaveCount(0);
+  // The review chapter takes a message too (T370); the unfolded recap has no box of its own.
+  await expect(view.composer).toHaveCount(1);
   await expect(page.getByRole("button", { name: s("skip") })).toHaveCount(0);
   // What was answered in the business chapter is a recap line now: "פתיחה" unfolds it, with no composer, and an undo in it
   // still works.
@@ -269,7 +270,7 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
     .first()
     .click();
   await expect(recap.locator("[data-undone]").first()).toContainText(s("echo.undone"));
-  await expect(view.composer).toHaveCount(0);
+  await expect(recap.getByRole("textbox")).toHaveCount(0);
   await page.getByRole("button", { name: s("chapters.back") }).click();
   // "עוד כמה פרטים" is not one of the seven: no segment is current, and its line is its name, with no "chapter N of 7".
   await expect(view.stepper.locator('[aria-current="step"]')).toHaveCount(0);

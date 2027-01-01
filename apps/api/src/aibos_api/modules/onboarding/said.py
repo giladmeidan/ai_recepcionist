@@ -47,6 +47,7 @@ cannot be read, or that has nothing left but its key once a field is left out, i
 refused whole.
 """
 
+import datetime
 import functools
 import re
 import unicodedata
@@ -58,9 +59,16 @@ from typing import Any, ClassVar, Literal
 
 from aibos_api.core.quotes import normal
 from aibos_api.modules.brain.catalog import AskedIn, Catalog, Tier
-from aibos_api.modules.brain.models import OWNER_ONLY, Brain, EntryKind
+from aibos_api.modules.brain.models import (
+    OWNER_ONLY,
+    Brain,
+    EntryKind,
+    PolicyTopic,
+)
 from aibos_api.modules.brain.nones import NONE_FIELDS, NoneTarget
 from aibos_api.modules.brain.service import TABLES
+from aibos_api.modules.onboarding.later import starts_later
+from aibos_api.modules.onboarding.left_out import LeftOut, Reason, left_out
 from aibos_api.modules.onboarding.prompts import (
     WEEKDAYS,
     Asked,
@@ -417,10 +425,17 @@ class Plan:
     dates: list[OwnerFact] = field(default_factory=list)
     extras: list[SaidExtra] = field(default_factory=list)
     follow_ups: set[str] = field(default_factory=set)
+    # the detail each of them is about, listed should it never be asked (T370)
+    unasked: dict[str, LeftOut] = field(default_factory=dict)
     # the follow-up the owner is answering in this message: never asked twice in a row
     answering: str | None = None
     # what a treatment's name is looked for in: this message and the open question
     heard: str = ""
+    # which details were not recorded (T370): one for each `refused` and each `hedged`
+    left_out: list[LeftOut] = field(default_factory=list)
+    # filled by `plan_by_start` (T370): what the owner said starts later (`later.py`);
+    # the write only suggests it
+    later: list[OwnerFact] = field(default_factory=list)
 
 
 def _key(kind: EntryKind, fields: Mapping[str, Any]) -> tuple[EntryKind, str | None]:
@@ -506,18 +521,22 @@ def plan(extraction: Extraction, owner_text: str, brain: Brain) -> Plan:
             fields, dropped = fields_of(fact)
         except Unreadable:
             out.refused += 1
+            out.left_out.append(of_fact(fact, "unclear"))
             out.unsettled_days |= _days_of(fact)
             continue
         if any(fields.get(name) is None for name in _KEYS[kind]):
             out.refused += 1  # a fact must name its entry
+            out.left_out.append(of_fact(fact, "unclear"))
             continue
         if dropped:
             out.refused += 1
+            out.left_out.append(of_fact(fact, "unclear", recorded=fields))
             out.unsettled_days |= _days_of(fact)
             if not set(fields) - set(_KEYS[kind]):
                 continue  # what it said was left out: only its key is left
         if fact.hedged or is_hedged(fact.quote, owner_text):
             out.hedged += 1
+            out.left_out.append(of_fact(fact, "unsure"))
             out.unsettled_days |= _days_of(fact)
             continue
         if not is_verbatim(fact.quote, owner_text) or not digits_shown(
@@ -543,14 +562,124 @@ def plan(extraction: Extraction, owner_text: str, brain: Brain) -> Plan:
         target = _none_target(none, brain)
         if target is None:
             out.refused += 1
+            out.left_out.append(of_none(none, "unclear"))
         elif none.hedged or is_hedged(none.quote, owner_text):
             out.hedged += 1
+            out.left_out.append(of_none(none, "unsure"))
         elif is_verbatim(none.quote, owner_text):
             if takes_the_none_back(none, owner_text):
                 out.refused += 1
+                out.left_out.append(of_none(none, "unclear"))
             else:
                 out.nones.append(SaidNoneFact(target, none.quote.strip()))
     return out
+
+
+def of_fact(
+    fact: FactOut, reason: Reason, *, recorded: Mapping[str, Any] | None = None
+) -> LeftOut:
+    """A fact that was not recorded, by what names its entry (T370). `recorded`: the
+    fields that were taken all the same, which are not listed."""
+    kind = _KIND[fact.kind]
+    keys = _KEYS[kind]
+    name = next((f.value for f in fact.fields if f.name in keys), None)
+    return left_out(
+        kind,
+        _code_name(kind, name),
+        (f.name for f in fact.fields if f.name not in (*keys, *(recorded or ()))),
+        reason,
+    )
+
+
+def _code_name(kind: EntryKind, name: str | None) -> str | None:
+    """The name of a weekday or a policy is a code the screen words; any other value the
+    model gave there names nothing."""
+    if name is None:
+        return None
+    known: Collection[str] | None = None
+    if kind == EntryKind.HOURS:
+        known = WEEKDAYS
+    elif kind == EntryKind.POLICY:
+        known = [topic.value for topic in PolicyTopic]
+    if known is None:
+        return name
+    code = name.strip().lower()
+    return code if code in known else None
+
+
+def of_said(fact: OwnerFact | InferredFact, reason: Reason) -> LeftOut:
+    """The same for a fact in the Brain's form, which the write turned away."""
+    keys = (*_KEYS[fact.kind], "on_date")
+    name = next((fact.fields[k] for k in keys if fact.fields.get(k) is not None), None)
+    if fact.kind == EntryKind.HOURS and isinstance(name, int):
+        name = WEEKDAYS[name]
+    return left_out(
+        fact.kind,
+        None if name is None else str(name),
+        (k for k, v in fact.fields.items() if v is not None and k not in keys),
+        reason,
+    )
+
+
+def of_none(none: NoneOut, reason: Reason) -> LeftOut:
+    return left_out(
+        _KIND[none.kind],
+        none.entry_name,
+        () if none.field is None else (none.field,),
+        reason,
+    )
+
+
+def plan_by_start[E: Extraction](
+    extraction: E, owner_text: str, brain: Brain, today: datetime.date
+) -> Plan:
+    """`plan`, with what starts later (T370, `later.py`) kept apart: it is checked as
+    any fact is, and then only waits (`Plan.later`). Planned on its own, so that "120,
+    and from next month 140" records the 120. A none cannot wait: it is listed."""
+    facts = extraction.facts[:MAX_FACTS]
+    coming = [starts_later(f.quote, owner_text, today) for f in facts]
+    nones = extraction.nones[:MAX_NONES]
+    ending = [starts_later(n.quote, owner_text, today) for n in nones]
+    if not any((*coming, *ending)):
+        return plan(extraction, owner_text, brain)
+    now, then = (
+        plan(
+            extraction.model_copy(
+                update={
+                    "facts": [f for f, c in zip(facts, coming, strict=True) if c is at],
+                    "nones": [n for n, c in zip(nones, ending, strict=True) if c is at],
+                }
+            ),
+            owner_text,
+            brain,
+        )
+        for at in (False, True)
+    )
+    now.later = [fact for change in then.changes for fact in change]
+    now.inferred += then.inferred
+    now.refused += then.refused + len(then.nones)
+    now.hedged += then.hedged
+    now.left_out += then.left_out
+    now.left_out += [
+        left_out(
+            none.target.kind,
+            _entry_name(brain, none.target),
+            () if none.target.field is None else (none.target.field,),
+            "later",
+        )
+        for none in then.nones
+    ]
+    # a day that will change is not copied onto another as it is now (T236 A2)
+    now.unsettled_days |= then.unsettled_days | {
+        int(f.fields["weekday"]) for f in now.later if "weekday" in f.fields
+    }
+    return now
+
+
+def _entry_name(brain: Brain, target: NoneTarget) -> str | None:
+    names = [(e.id, e.name) for e in brain.services]
+    names += [(e.id, e.name) for e in brain.employees]
+    return next((name for i, name in names if i == target.entry_id), None)
 
 
 def _days_of(fact: FactOut) -> set[int]:
@@ -1212,6 +1341,7 @@ def add_day_copies(
         day, like = WEEKDAYS.index(item.day), WEEKDAYS.index(item.like)
         if item.hedged or is_hedged(item.quote, owner_text):
             out.hedged += 1
+            out.left_out.append(left_out(EntryKind.HOURS, item.day, (), "unsure"))
             unsettled.add(day)
         elif (
             day == like
@@ -1220,6 +1350,7 @@ def add_day_copies(
             or not (_names_day(item.quote, day) and _names_day(item.quote, like))
         ):
             out.refused += 1
+            out.left_out.append(left_out(EntryKind.HOURS, item.day, (), "unclear"))
             unsettled.add(day)
         else:
             found.setdefault(day, set()).add(like)
@@ -1232,6 +1363,7 @@ def add_day_copies(
     for day, likes in found.items():
         if len(likes) > 1 or day in stated or likes & (found.keys() | unsettled):
             out.refused += 1
+            out.left_out.append(left_out(EntryKind.HOURS, WEEKDAYS[day], (), "unclear"))
             continue
         (like,) = likes
         out.day_copies.append(DayCopy(day, like, stated.get(like, {})))
