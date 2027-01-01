@@ -6,10 +6,10 @@ track: full
 tags: schema, security, ui
 depends:
 touches: `apps/api/src/aibos_api/modules/channels` (`inbox_reads.py`, `inbox_routes.py`), a migration of five indexes, `packages/api-contracts`, `apps/web` (the badge)
-status: review
+status: verifying
 lane: project thread
 branch: task/T380-fast-inbox
-pr:
+pr: 240
 done:
 waits:
 spend:
@@ -100,3 +100,54 @@ Built by the thread's own session, not by a `builder` agent; the panel and the v
 - Not run here: e2e and the other integration groups (CI runs them). The migration is not applied to the shared database.
 
 ---
+
+## Review — one round
+
+On 31ab455 (CI red there by Q1). The fixes were checked against each finding by the orchestrator; each new test was seen to fail on the mistake it is for.
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| C1 | minor | `inbox_reads.py` `_page_binds` | A hand-made cursor with an offset Postgres refuses is a 500 with a traceback (the old code bound a datetime) | A cursor with `+23:00` | fixed in 8f79f39 |
+| C2 | minor | `test_conversations_same_answers.py` | Criterion 4: a repeated delivery and a late older message have no test here | Order by `provider_timestamp` first: nothing fails | fixed in 8f79f39 |
+| C3 | minor | `docs/design/README.md`, ADR-042 | They do not say that a hidden tab does not ask, nor how the list finds its page now | Read them beside `poller.ts`, `_find` | fixed in 8f79f39 |
+| C4 | minor | `tasks/BOARD.md`, T379 to T384 | Other tasks' rows are in this diff | `git diff origin/main --stat -- tasks` | not fixed (the same files as #239, which lands first; the plan was written on that branch) |
+
+560 more comparisons of old and new on random data: no difference. Verdict: ready.
+
+### Security — `security-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| S1 | minor | `decode_cursor` | C1, by any member, also in the search; it fills the error log, nothing leaks | As C1 | fixed in 8f79f39 |
+| S2 | note | `_FIND_ALL` | One customer who floods a salon slows that salon's list: 80,000 extra messages, 370 ms; blocking her ends it | Insert them and time the list | not fixed (no change asked) |
+| S3 | note | the count route | No limit per user, as the other inbox reads; cheaper than what it replaces | Read the route | not fixed (no change asked) |
+
+Every statement with another business's id gives nothing, by the access rules and by its own condition. Verdict: ready.
+
+### QA — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| Q1 | blocker | `test_conversations_same_answers.py` | An unused `type: ignore` stops all six integration legs before a test runs | `mypy tests/integration` | fixed in 8f79f39 |
+| Q2 | major | `_newest_message` | Nothing pins two messages of one delivery, nor a late older one | Drop `provider_timestamp` from the order: all pass | fixed in 8f79f39 |
+| Q3 | major | the index test | It depends on the planner's statistics and can go red at random | Analyze filled tables, empty them, run it | fixed in 8f79f39 |
+| Q4 | minor | `_TOTALS` | No test of a member of two businesses, where only the statement keeps them apart | Drop `c.business_id = :b` | fixed in 8f79f39 |
+| Q5 | minor | `_page_sql` | Nothing guards that only the page's customers are counted | Drop that condition: all pass | fixed in 8f79f39 |
+| Q6 | minor | `load.ts` `loadWaitingChats` | No test that the number reaches the badge at the first draw | Return null | fixed in 8f79f39 |
+
+A late older message counts as new, as before T380: the order is by arrival. Pinned by a test. Verdict: changes needed, made.
+
+### UX — `ux-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| U1 | note | `poller.ts` | A tab in the background also stops updating the "(N)" in its title; it is right within 0.6 s of looking at it | Hide the tab, make a customer wait | not fixed (follows from the owner's yes to question 1; told to the owner with the result) |
+| U2 | minor | `docs/design/README.md` | C3 | As C3 | fixed in 8f79f39 |
+
+`main` and the branch side by side: the same text on "סקירה" and the four filters, Hebrew and English, 375 and 1440 px; 62 customers over 3 pages and 9 searches the same.
+Pictures (invented data): `tasks/evidence/T380/`. Verdict: ready.
+
+---
+
