@@ -6,11 +6,11 @@ track: fast
 tags:
 depends:
 touches: tests/e2e/suggestions.spec.ts, docs/runbooks/cloud-sessions.md
-status: review
+status: done
 lane: project thread
 branch: task/T376-split-suggestions-test
-pr:
-done:
+pr: 237
+done: 2027-01-01
 waits:
 spend:
 ---
@@ -46,3 +46,21 @@ The spec itself, three times over with one worker.
 - Compared the `expect(` lines of both versions: none is gone, one is new (three suggestions wait at the start of the second).
 - On this cloud machine: before, 12.9 s; after, 7.4 to 8.1 s and 7.5 to 7.7 s (`--repeat-each 3 --workers 1`: 6 passed). Type check and lint clean.
 
+---
+
+## Review (one round)
+
+### Code (`reviewer`)
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| R1 | nit | cloud-sessions.md | The old time shown beside the new one was from another day, so the gain looked bigger than it is | fixed in 95fab894 |
+
+Verdict: ready. No `expect` is gone or changed, none passes trivially in the second test, and a wrong setup fails loudly.
+
+---
+
+## Outcome (written by the orchestrator)
+
+- Pull request: #237. Model spend: none. No screen, database or product change.
+- Added to `BEFORE_PILOT.md`: nothing.
