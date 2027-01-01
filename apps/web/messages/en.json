@@ -1696,6 +1696,18 @@
         "why": "So she sounds like your business.",
         "label": "Tone of voice"
       }
+    },
+    "clarify": {
+      "date": {
+        "hint": "Which day and month is it, and what are the hours that day (or is it closed)?",
+        "why": "So it is kept as a special day, and the regular opening hours stay as they are.",
+        "label": "Special day"
+      },
+      "extra": {
+        "hint": "Which treatment has the extra charge, how much is it, and when do you charge it?",
+        "why": "The extra is kept in the treatment's details, and the receptionist answers customers from there.",
+        "label": "Extra charge"
+      }
     }
   },
   "Documents": {

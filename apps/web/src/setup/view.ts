@@ -184,7 +184,9 @@ export function endsAfterReply(
   moves: readonly ChapterMoveView[],
 ): boolean {
   const last = turns.at(-1);
-  if (!answersOnly(last)) return false;
+  // T364: a follow-up asked where the chapter has nothing left keeps the message box too, so it can be answered.
+  const asksMore = last?.state === "replied" && isFollowUp(last.asked);
+  if (!answersOnly(last) && !asksMore) return false;
   if (!last?.at) return true;
   const at = Date.parse(last.at);
   return !moves.some((move) => Date.parse(move.at) > at);
@@ -199,9 +201,14 @@ export function questionAfter(
   return turn.asked ? { requirement: turn.asked, text: turn.reply ?? null } : null;
 }
 
+// The question that settles what the owner just said (which date, which treatment; T364): the API's own, not a
+// requirement of the catalog, so it is never put off and never missing. Its words are `Catalog.clarify.*`.
+const isFollowUp = (requirement: string | null | undefined): boolean =>
+  requirement?.startsWith("clarify.") ?? false;
+
 // May the open question be put off? Only a requirement of the catalog, and only once.
 export function skippable(requirement: string | null, session: OnboardingSession): boolean {
-  return requirement !== null && !session.skipped.includes(requirement);
+  return requirement !== null && !isFollowUp(requirement) && !session.skipped.includes(requirement);
 }
 
 // One owner's change, as the echo shows it: the rows a change wrote (a week is one change of several days), its

@@ -11,6 +11,8 @@ The rules, in order:
   a move of step): the owner answers that. A reply that fell
   back has no text: the screen shows the catalog's hint for its requirement, and the
   model is told its topic (`prompt_line`);
+- a follow-up (T364, v1: `prompts.FOLLOW_UPS`, "which date?") stands the same way while
+  the chapter has candidates; it is no requirement, and the screen has its words;
 - a failed turn changes nothing: the question is the one that turn was answering;
 - else (no reply yet, a skip or a move since, the asked requirement answered or gone
   from the chapter): the chapter's FIRST candidate, with no text.
@@ -41,7 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aibos_api.modules.brain.catalog import PanelKind, PanelOption, salon_catalog
 from aibos_api.modules.brain.models import Brain
 from aibos_api.modules.brain.service import read_brain
-from aibos_api.modules.onboarding.prompts import TOPICS, PanelOut
+from aibos_api.modules.onboarding.prompts import FOLLOW_UPS, TOPICS, PanelOut
 from aibos_api.modules.onboarding.sessions import changed_at, get_session
 from aibos_api.modules.onboarding.status import (
     askable_v2,
@@ -183,7 +185,10 @@ def _standing(
     stands = (
         last is not None
         and last.asked is not None
-        and last.asked in pool
+        and (
+            last.asked in pool
+            or (anywhere is None and bool(candidates) and last.asked in FOLLOW_UPS)
+        )
         and (session_changed_at is None or session_changed_at <= last.at)
     )
     if last is not None and stands:
@@ -260,4 +265,8 @@ def prompt_line(question: OpenQuestion | None) -> str | None:
         return None
     if question.text:
         return question.text
-    return f"(a question about {TOPICS[question.requirement]})"
+    return topic_line(question.requirement)
+
+
+def topic_line(asked: str) -> str:
+    return f"(a question about {FOLLOW_UPS.get(asked) or TOPICS[asked]})"

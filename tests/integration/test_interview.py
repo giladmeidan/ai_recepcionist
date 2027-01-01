@@ -108,8 +108,15 @@ def fact(kind: str, quote: str, **fields: str) -> dict[str, Any]:
 def extracted(
     facts: list[dict[str, Any]] | None = None,
     nones: list[dict[str, Any]] | None = None,
+    dates: list[dict[str, Any]] | None = None,
+    extras: list[dict[str, Any]] | None = None,
 ) -> Any:
-    body = {"facts": facts or [], "nones": nones or []}
+    body = {
+        "facts": facts or [],
+        "nones": nones or [],
+        "dates": dates or [],
+        "extras": extras or [],
+    }
     return scripted_reply(json.dumps(body, ensure_ascii=False))
 
 

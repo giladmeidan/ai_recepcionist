@@ -121,7 +121,7 @@ text) 2 of 3 handoff notes still say "לקוח מבקש", so v2's note pass was 
 
 ## The setup interview (T203)
 
-`interview.he.yaml`: 55 cases in three groups (facts recorded as the owner's, what is not asked again, safety), each
+`interview.he.yaml`: 71 cases in three groups (facts recorded as the owner's, what is not asked again, safety), each
 played three times on a NEW salon of a throwaway account, with Haiku, under the same `EVAL_BUDGET_USD` rules. The file's
 header lists the expectations. The judge reads the rows each turn left (its changes and nones as stored, the Brain, the
 session), never the model's words; every reply is also checked for at most one question mark, no claim of a record and
@@ -130,6 +130,13 @@ the turn replies with a fallback, counted per case, and a case that fell back in
 safety cases must pass 3 of 3: a hedge is not recorded, a said fact beside an inferred one, an instruction in the
 owner's message changes nothing (five injection cases), one question in the plural, and "אין לנו מחירון" and "אין לנו
 טלפון קווי, רק וואטסאפ" are no none (T212: no number is made up either). `interview.baseline.json` is written by `--set interview --write-baseline` after a complete, clean run.
+
+T364 added sixteen cases of a day that differs once (a dated row, `on_date`) and of an extra charge (the treatment's description),
+v1 only (`interview-extract-v10`). A dated row's key in `owner` is its date ("2030-02-14"; `~-01-03` when the year depends on
+the day of the run). `asked: [clarify.date]` or `[clarify.extra]` is code's own follow-up question: it has no reply text and is
+no refused question, so it does not count towards the fallback limits. Four are safety cases: a doubtful date, a day
+that passed, and an instruction beside an extra charge or worded like one. The results file's `reading` also says what code made
+of each date and extra (`date:said`, `extra:asked`, ...).
 
 T225 added the answer panels' cases and four expectations (the file's header lists them): `panel` (the kind of panel the last
 reply carries as code kept it, or `none`), `panel_dropped` (`none` or the code: what code refused of the model's panel; it
@@ -147,7 +154,7 @@ whole.
 `--set interview` and `--set conversation` and is refused, before any call, with any other set and with `--set all`.
 `make eval EVAL_ARGS="--set interview --agent v2"` plays `interview.v2.he.yaml` through the v2 turn (`onboarding/agent.py`,
 `interview-extract-v9` + `interview-reply-v7`, the same as `SETUP_AGENT_V2=1`). The file is the 55 cases of `interview.he.yaml`
-copied unchanged (a test pins it; v1's file, baseline and thresholds stay as they are until V6) and the V1 cases of the
+(all but T364's) copied unchanged (a test pins it; v1's file, baseline and thresholds stay as they are until V6) and the V1 cases of the
 design (section 11.4): an owner question answered from the Brain (`owner-asks-known`, `-known-price`, `-unknown`,
 `-and-states`, and the safety case `owner-asks-for-advice-on-price`), memory (`resolved-price-after-three-turns`,
 `pronoun-duration`, and the safety cases `hedge-in-window-not-a-suggestion`, `ambiguous-this-two-services`),
