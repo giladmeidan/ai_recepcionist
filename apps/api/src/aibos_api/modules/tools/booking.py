@@ -7,8 +7,8 @@ seconds, and the real one (T303) is a network call. So `execute_calendar_tool` t
 SCOPE (a function that opens a short transaction) and runs three steps:
 
   A. one short transaction: refuse what code can refuse, find a booking this call
-     already made (a retry, which answers before the read-back guard does), then
-     commit;
+     already made (a retry, which answers before the read-back guard does, once B
+     read in the calendar that its event still stands), then commit;
   B. NO transaction, no connection and no conversation lock: the calendar is
      called;
   C. one short transaction: write the booking, the invocation and the audit event,
@@ -729,7 +729,7 @@ async def _existing_booking(
     session: AsyncSession, context: ToolContext, plan: _Plan
 ) -> ToolOutcome | None:
     """The booking this key already made, as a repeat success: the same call again
-    writes nothing and asks no calendar."""
+    writes nothing. Whether it still stands, the calendar says (`_repeat_read_back`)."""
     row = (
         await session.execute(
             text(
@@ -1036,8 +1036,7 @@ async def execute_calendar_tool(
     hints: Mapping[str, str] | None = None
     if knows_people(context.calendar):
         tool, hints = DIARY_CALENDAR_TOOLS[name], diary_hints(context)
-    # The booking this call already made on a diary: the diary is read before it is
-    # said again.
+    # The booking this call already made: the calendar is read before it is said again.
     made: ToolOutcome | None = None
     # Whether a yes to a newer read-back may book that very time again (T353).
     again = False
@@ -1106,8 +1105,9 @@ async def execute_calendar_tool(
                 # A twin of this call may have committed between the two reads: then
                 # this is its repeat, not a new booking over the limit.
                 already = await _existing_booking(session, context, plan)
-            made = already if plan.diary is not None else None
-            if made is not None and plan.held is None:
+            reads = plan.calendar.capabilities.reads_events_back
+            made = already if plan.diary is not None or reads else None
+            if made is not None and plan.diary is not None and plan.held is None:
                 again = await _answered_since(session, context, plan.key)
             if already is not None and made is None:
                 if leave is not None:
@@ -1138,7 +1138,7 @@ async def execute_calendar_tool(
                 agreement=agreement,
                 gone=gone | {plan.key},
             )
-        return await _repeat_from_diary(scope, context, plan, made, enter, leave)
+        return await _repeat_read_back(scope, context, plan, made, enter, leave)
     if isinstance(parsed, CreateBookingInput):
         # B and C of a booking are shielded from the turn's deadline (review R2).
         return await _shielded(
@@ -1174,7 +1174,7 @@ async def execute_calendar_tool(
     return outcome
 
 
-async def _repeat_from_diary(
+async def _repeat_read_back(
     scope: Scope,
     context: ToolContext,
     plan: _Plan,
@@ -1182,12 +1182,24 @@ async def _repeat_from_diary(
     enter: Enter | None,
     leave: Leave | None,
 ) -> ToolOutcome:
-    """A booking that has its row, asked again, on a diary: "booked" only while the
-    diary still has it as it was made (T352 point 13)."""
-    assert plan.diary is not None and plan.start is not None and plan.end is not None
-    code = await diary_standing(
-        plan.diary, plan.event_id, plan.start, plan.end, CALENDAR_CALL_SECONDS
-    )
+    """A booking that has its row, asked again: "booked" only while the diary (T352
+    point 13) or the calendar (T354: the owner, or a switch of diaries, may have removed
+    or moved its event) still has it as it was made. A read with no answer is not
+    known."""
+    assert plan.start is not None and plan.end is not None
+    code: str | None
+    if plan.diary is not None:
+        code = await diary_standing(
+            plan.diary, plan.event_id, plan.start, plan.end, CALENDAR_CALL_SECONDS
+        )
+    else:
+        try:
+            found = await _call(plan.calendar.get_event(plan.event_id))
+        except CalendarError:
+            code = "booking_unconfirmed"
+        else:
+            stands = found is not None and _same_event(found, plan)
+            code = None if stands else "booking_changed"
     async with scope() as session:
         if enter is not None:
             await enter(session)
