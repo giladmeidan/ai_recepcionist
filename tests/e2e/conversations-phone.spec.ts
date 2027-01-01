@@ -125,7 +125,8 @@ test("שיחות on a phone: one thing at a time, the box in reach, and back whe
   const form = page.locator("[data-conversation-reply]");
   const box = page.getByLabel(c("reply.label"));
   const rows = page.getByRole("list", { name: c("list.label") }).getByRole("link");
-  const row = (last4: string) => rows.filter({ hasText: last4 });
+  // The row's text runs on into its date: "-0001" and "2 בינו׳" hold "0012".
+  const row = (last4: string) => rows.filter({ hasText: `-${last4}` });
   const back = bar.getByRole("link", { name: c("detail.back") });
   const lastLine = chat.locator("[data-entry]").last();
 
