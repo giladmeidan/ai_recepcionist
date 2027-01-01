@@ -1,36 +1,94 @@
 """The worker's lanes (T379): the two enqueue functions that write a job's lane,
-priority and place, and what the adapter asks them for.
+priority and place, what the adapter asks them for, and what processes that serve the
+lanes then do: who waits for whom, who runs at once, and what a killed or an older one
+leaves behind.
 
 The database cases run on a throwaway database with every migration applied, so the
-real grants file is what gives each role its EXECUTE. Every case is rolled back unless
-it says otherwise.
+real grants file is what gives each role its EXECUTE. The functions' cases are rolled
+back. The lanes' run the worker's own `_run`, one or two of them in this process, on
+WhatsApp's real turn with a scripted model and the fake messaging port; the kills and
+the stops need a process of their own. Nothing is timed: a job is held until the test
+has looked, and a wait has an end.
 """
 
+import asyncio
+import gc
 import json
+import logging
+import os
+import re
+import secrets
+import signal
+import subprocess
+import sys
 import uuid
-from collections.abc import Iterator
-from datetime import UTC, datetime
+from collections import Counter
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
+from contextlib import asynccontextmanager
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
+import procrastinate
 import psycopg
 import pytest
 from aibos_api.core.db import create_engine, create_session_factory, session_scope
-from aibos_api.core.jobs.business import apply_job_business, business_scope
+from aibos_api.core.jobs.business import JobScope, apply_job_business, business_scope
 from aibos_api.core.jobs.port import (
     LANE_PRIORITIES,
     MAX_PLACES,
     Binding,
     JobContext,
+    JobDefinition,
     Lane,
 )
 from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
 from aibos_api.core.settings import load_settings
 from aibos_api.modules.billing.jobs import SAVE_CARD, SaveCardPayload
-from aibos_api.modules.channels.jobs import WHATSAPP_TURN, WhatsappTurnPayload
+from aibos_api.modules.channels.fake import FakeMessaging
+from aibos_api.modules.channels.jobs import (
+    WHATSAPP_TURN,
+    WhatsappTurnPayload,
+    turn_lock_name,
+)
+from aibos_api.modules.integrations.calendars import same_calendar_for_all
+from aibos_api.modules.integrations.fake_calendar import FakeCalendar
+from aibos_api.modules.llm import (
+    Budget,
+    LLMRequest,
+    PlatformCapReached,
+    PlatformSpendGate,
+    ToolCall,
+    ToolResultBlock,
+    Usage,
+    build_platform_gate,
+    scripted_reply,
+)
+from aibos_api.modules.llm.runner import CallRunner
+from aibos_api.modules.receptionist import whatsapp_texts as texts
+from aibos_api.modules.sources.jobs import EXTRACT, ExtractPayload
+from aibos_workers import extract, lanes, whatsapp
+from aibos_workers.billing import (
+    ClosePayload,
+    CollectPayload,
+)
+from aibos_workers.calendar_reconcile import CALENDAR_RECONCILE
 from aibos_workers.sample import PING, PingPayload
+from aibos_workers.simulation import SIMULATION_SCENARIO
+from aibos_workers.worker import Options, _run
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
 
-from tests.integration.test_businesses import settings_for
+from tests.integration.conftest import REPO_ROOT
+from tests.integration.test_booking_tools import publish
+from tests.integration.test_businesses import (
+    AuthUsers,
+    Seed,
+    Target,
+    seed,
+    settings_for,
+)
 from tests.integration.test_queue_schema import (
     GOOD_PAYLOAD,
     GOOD_TASK,
@@ -39,6 +97,10 @@ from tests.integration.test_queue_schema import (
     REFUSALS,
     set_job_business_sql,
 )
+from tests.integration.test_receptionist_turn import Model, answer, asking
+from tests.integration.test_whatsapp_turn import LIMITS
+from tests.integration.test_worker_process import Child, db_password
+from tests.support.booking_world import HAIRCUT, MONDAY_MORNING, TUESDAY, at
 from tests.support.throwaway_db import (
     JobPrincipal,
     login_connection,
@@ -78,8 +140,10 @@ ROW = (
 
 
 @pytest.fixture(scope="module")
-def principal_db() -> Iterator[tuple[str, JobPrincipal]]:
-    with throwaway_database_with_principal("t379_") as (name, principal):
+def principal_db(auth_users: AuthUsers) -> Iterator[tuple[str, JobPrincipal]]:
+    with throwaway_database_with_principal(
+        "t379_", auth_user_ids=[user.id for user in auth_users]
+    ) as (name, principal):
         assert principal is not None
         yield name, principal
 
@@ -486,3 +550,930 @@ async def test_the_queue_puts_each_job_in_its_lane_and_one_worker_runs_them_all(
         "select distinct status from procrastinate.procrastinate_jobs",
     ) == ["succeeded"]
     psql(database, "delete from procrastinate.procrastinate_jobs")
+
+
+# The lanes at work --------------------------------------------------------------------
+
+FIRST_CUSTOMER = uuid.UUID("a0000000-0000-4000-8000-000000000000").int
+WAIT_SECONDS = 20.0
+# Every limit of one contact far away: these tests are about the queue.
+WIDE = replace(
+    LIMITS,
+    contact_spend_share=Decimal(1),
+    parts_per_day=1000,
+    replies_per_day=1000,
+    turns_per_window=100,
+)
+
+
+class Customer:
+    """One customer of one salon, with the ids a turn's payload holds."""
+
+    def __init__(self, number: int, business: uuid.UUID, connection: uuid.UUID) -> None:
+        # Ids in a row, so the customers of one salon are spread over all its places.
+        self.contact = uuid.UUID(int=FIRST_CUSTOMER + number)
+        self.business, self.connection = business, connection
+        self.number, self.address = number, f"IL.{number}"
+
+    @property
+    def payload(self) -> WhatsappTurnPayload:
+        return WhatsappTurnPayload(
+            contact_id=self.contact, connection_id=self.connection
+        )
+
+
+class Town:
+    """The throwaway database with salons on WhatsApp, and the worker processes that
+    serve them: `serve` is one process of a lane (the worker's own `_run`)."""
+
+    def __init__(
+        self,
+        database: str,
+        principal: JobPrincipal,
+        owner: uuid.UUID,
+        engine: AsyncEngine,
+    ) -> None:
+        self.database, self.principal, self.owner = database, principal, owner
+        self.settings = settings_for(load_settings(), database)
+        self.target = Target("throwaway", database, self.settings)
+        self.scope: JobScope = business_scope(engine, job_role=principal.role)
+        self.queue = ProcrastinateJobQueue(
+            self.settings, [b.definition for b in lanes.HANDLERS]
+        )
+        self.messaging = FakeMessaging()
+        self.written = 0
+
+    def sql(self, statement: str) -> list[str]:
+        return psql(self.database, statement)
+
+    def salons(self, *customers: int) -> list[list[Customer]]:
+        """A salon for each number, each with that many customers."""
+        made: list[list[Customer]] = []
+        number = 0
+        businesses = seed(
+            self.target, *(Seed(self.owner, f"S{n}") for n in range(len(customers)))
+        )
+        for business, count in zip(businesses, customers, strict=True):
+            publish(self.target, business, self.owner)
+            (connection,) = self.sql(
+                "insert into public.channel_connections (business_id, channel, "
+                f"provider, provider_account_id) values ('{business}', 'whatsapp', "
+                f"'whatsapp_cloud', 'sim.{len(made)}') returning id"
+            )
+            them = [
+                Customer(number + n, business, uuid.UUID(connection))
+                for n in range(count)
+            ]
+            number += count
+            self.sql(
+                "insert into public.contacts (id, business_id, phone, phone_verified) "
+                "values "
+                + ", ".join(
+                    f"('{c.contact}', '{business}', '+97250{c.number:07d}', true)"
+                    for c in them
+                )
+                + "; insert into public.contact_identities (business_id, channel, "
+                "provider_user_id, contact_id) values "
+                + ", ".join(
+                    f"('{business}', 'whatsapp', '{c.address}', '{c.contact}')"
+                    for c in them
+                )
+            )
+            made.append(them)
+        return made
+
+    async def write(self, customers: Sequence[Customer], said: str) -> None:
+        """Each of them writes, and the webhook's job waits for her turn."""
+        rows = []
+        for customer in customers:
+            self.written += 1
+            sent = MONDAY_MORNING - timedelta(hours=1) + timedelta(seconds=self.written)
+            rows.append(
+                f"('{customer.business}', '{customer.connection}', "
+                f"'{customer.contact}', 'inbound', 'wamid.in.{self.written}', 'text', "
+                f"'turn', $b${said}$b$, '{sent.isoformat()}', now())"
+            )
+        self.sql(
+            "insert into public.channel_messages (business_id, connection_id, "
+            "contact_id, direction, provider_message_id, kind, handled_as, body, "
+            f"provider_timestamp, received_at) values {', '.join(rows)}"
+        )
+        for customer in customers:
+            await self.wake(customer)
+
+    async def wake(self, customer: Customer, delay: float = 0.0) -> None:
+        async with self.scope(customer.business) as session:
+            await self.queue.enqueue_once(
+                session,
+                WHATSAPP_TURN,
+                business_id=customer.business,
+                payload=customer.payload,
+                queueing_lock=turn_lock_name(customer.contact),
+                delay_seconds=delay,
+            )
+
+    async def add(
+        self, job: JobDefinition[Any], payload: Any, business: uuid.UUID
+    ) -> int:
+        async with self.scope(business) as session:
+            return await self.queue.enqueue(
+                session, job, business_id=business, payload=payload
+            )
+
+    @asynccontextmanager
+    async def serve(
+        self,
+        lane: Lane | None,
+        handlers: Sequence[Binding[Any]],
+        *,
+        drain: bool = False,
+        **changes: Any,
+    ) -> AsyncIterator["asyncio.Future[None]"]:
+        """A worker process of `lane`, stopped (its jobs cut after a second) when the
+        block ends. Its error, if it ends with one, is the block's."""
+        running = asyncio.ensure_future(
+            _run(
+                self.settings.model_copy(update=changes),
+                Options(lane=lane, drain=drain),
+                schema="procrastinate",
+                queue_role=self.principal.queue_role,
+                job_role=self.principal.role,
+                shutdown_timeout=1,
+                handlers=handlers,
+                sweep_interval=3600,
+            )
+        )
+        try:
+            yield running
+        finally:
+            running.cancel()
+            (ended,) = await asyncio.gather(running, return_exceptions=True)
+        assert ended is None or isinstance(ended, asyncio.CancelledError), ended
+
+    def jobs(self, columns: str = "status", where: str = "true") -> list[str]:
+        return self.sql(
+            f"select {columns} from procrastinate.procrastinate_jobs where {where} "
+            "order by id"
+        )
+
+    async def idle(self) -> None:
+        """Until no job waits or runs."""
+        await until(lambda: not self.jobs(where="status in ('todo', 'doing')"))
+
+    def connections(self) -> int:
+        """How many the worker's login has open on this database."""
+        (count,) = self.sql(
+            "select count(*) from pg_stat_activity where datname = current_database() "
+            f"and usename = '{self.principal.login}'"
+        )
+        return int(count)
+
+    def replies_to(self, customer: Customer) -> list[str]:
+        """What she was sent, without the salon's greeting on her first reply."""
+        return [
+            sent.message.body.rpartition("\n\n")[2]
+            for sent in self.messaging.sent
+            if sent.to == customer.address
+        ]
+
+
+async def until(done: Callable[[], bool]) -> None:
+    async with asyncio.timeout(WAIT_SECONDS):
+        while not done():
+            await asyncio.sleep(0.02)
+
+
+@pytest.fixture
+async def town(
+    principal_db: tuple[str, JobPrincipal],
+    auth_users: AuthUsers,
+    monkeypatch: pytest.MonkeyPatch,
+) -> AsyncIterator[Town]:
+    """An empty town, and this process configured as a worker's, with the fake port, a
+    calendar and a clock of its own and no quiet gap."""
+    database, principal = principal_db
+    # Of its own and only to seed and queue: a process's engines are its own.
+    engine = create_engine(settings_for(load_settings(), database), login="worker")
+    made = Town(database, principal, auth_users[0].id, engine)
+    monkeypatch.setattr(
+        whatsapp,
+        "_config",
+        [
+            whatsapp.WhatsappConfig(
+                limits=WIDE,
+                quiet_gap_seconds=0.0,
+                calendars=same_calendar_for_all(FakeCalendar()),
+                messaging=made.messaging,
+                clock=lambda: MONDAY_MORNING,
+            )
+        ],
+    )
+    monkeypatch.setattr(extract, "_gate", [])
+    monkeypatch.setattr(extract, "_port", [None])
+    # The processes of these tests share this one's signals: none may take them.
+    real = procrastinate.App.run_worker_async
+
+    async def without_signals(self: procrastinate.App, **kwargs: Any) -> None:
+        await real(self, **{**kwargs, "install_signal_handlers": False})
+
+    monkeypatch.setattr(procrastinate.App, "run_worker_async", without_signals)
+    try:
+        yield made
+    finally:
+        await engine.dispose()
+        made.sql(
+            "delete from procrastinate.procrastinate_jobs; "
+            "delete from procrastinate.procrastinate_workers; "
+            "delete from public.businesses"
+        )
+
+
+class Watched:
+    """A handler with a count of what runs beside what. `hold` keeps every job that
+    starts until `go`."""
+
+    def __init__(self, handler: Any = None, *, hold: bool = False) -> None:
+        self.handler = handler
+        self.started: list[JobContext] = []
+        self.running: Counter[uuid.UUID] = Counter()
+        self.most = 0
+        self.most_of: Counter[uuid.UUID] = Counter()
+        self.contacts: list[uuid.UUID | None] = []  # with a turn running now
+        self.overlaps: list[uuid.UUID | None] = []
+        self.go = asyncio.Event()
+        if not hold:
+            self.go.set()
+
+    def of(self, job: JobDefinition[Any]) -> Binding[Any]:
+        return Binding(job, self)
+
+    async def __call__(self, context: JobContext, payload: Any) -> None:
+        business = context.business_id
+        contact = getattr(payload, "contact_id", None)
+        self.started.append(context)
+        if contact in self.contacts:
+            self.overlaps.append(contact)
+        self.contacts.append(contact)
+        self.running[business] += 1
+        self.most = max(self.most, self.running.total())
+        self.most_of[business] = max(self.most_of[business], self.running[business])
+        try:
+            await self.go.wait()
+            if self.handler is not None:
+                await self.handler(context, payload)
+        finally:
+            self.running[business] -= 1
+            self.contacts.remove(contact)
+
+
+class Receptionist(Model):
+    """The scripted model of these tests: `say` answers a customer's line. What a call
+    cost is the port's price for a small turn."""
+
+    def __init__(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        say: Callable[[LLMRequest], Awaitable[Any]],
+    ) -> None:
+        super().__init__()
+        self.say = say
+        port = CallRunner(
+            self,
+            default_model="claude-haiku-5-5",
+            budget=Budget(Decimal(100)),
+            sinks=(),
+        )
+        monkeypatch.setattr(extract, "_port", [port])
+
+    async def send(self, request: LLMRequest, model: str) -> Any:
+        self.requests.append(request)
+        return await self.say(request)
+
+
+def line_of(request: LLMRequest) -> str:
+    """The customer's last words."""
+    content = request.messages[-1].content
+    if isinstance(content, str):
+        return content
+    return " ".join(getattr(block, "text", "") for block in content)
+
+
+def reply(said: str, outcome: str = "clarify") -> Any:
+    return scripted_reply(
+        answer(said, outcome=outcome, facts=()),
+        usage=Usage(input_tokens=1000, output_tokens=100),
+    )
+
+
+async def hello(request: LLMRequest) -> Any:
+    return reply("שלום, במה אפשר לעזור?")
+
+
+TURN = Binding(WHATSAPP_TURN, whatsapp.handle_whatsapp_turn)
+READING = ExtractPayload(source_id=OTHER, time_zone="Asia/Jerusalem")
+
+
+async def test_a_customer_is_answered_while_another_salon_reads_a_file(
+    town: Town, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Criterion 1: the reading never ends until the customer has her answer."""
+    ((customer,),) = town.salons(1)
+    Receptionist(monkeypatch, hello)
+    reading = Watched(hold=True)
+    handlers = (TURN, reading.of(EXTRACT))
+    await town.add(EXTRACT, READING, OTHER)
+    async with (
+        town.serve(Lane.CUSTOMERS, handlers),
+        town.serve(Lane.BACKGROUND, handlers, worker_background_jobs=1),
+    ):
+        await until(lambda: len(reading.started) == 1)
+        await town.write([customer], "שלום")
+        await until(lambda: bool(town.replies_to(customer)))
+        assert town.jobs("task_name", "status = 'doing'")[0] == EXTRACT.name
+        reading.go.set()
+        await town.idle()
+    assert town.jobs("status, attempts") == ["succeeded|1"] * 2
+
+
+async def test_eight_customers_are_answered_at_once_and_never_four_of_one_salon(
+    town: Town, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Criterion 2: 24 customers of 12 salons write at the same moment, and the salon
+    with 6 of them gets its three places and no more. Each answer waits until eight are
+    being written, and a little longer, in which a ninth would start."""
+    salons = town.salons(6, *[2] * 7, *[1] * 4)
+    everyone = [customer for salon in salons for customer in salon]
+    turns = Watched(whatsapp.handle_whatsapp_turn)
+    full = asyncio.Event()
+
+    async def say(request: LLMRequest) -> Any:
+        if turns.running.total() == 8:
+            full.set()
+        await asyncio.wait_for(full.wait(), WAIT_SECONDS)
+        await asyncio.sleep(0.2)
+        return await hello(request)
+
+    Receptionist(monkeypatch, say)
+    opened: list[int] = []
+    await town.write(everyone, "שלום")
+    async with town.serve(Lane.CUSTOMERS, (turns.of(WHATSAPP_TURN),)):
+
+        def answered() -> bool:
+            opened.append(town.connections())
+            return len(town.messaging.sent) == 24
+
+        await until(answered)
+        await town.idle()
+    assert all(len(town.replies_to(customer)) == 1 for customer in everyone)
+    assert (len(everyone), turns.most) == (24, 8)
+    assert turns.most_of[salons[0][0].business] == 3
+    assert max(turns.most_of.values()) == 3
+    assert town.jobs("status, attempts") == ["succeeded|1"] * 24
+    # The runbook's sum: 18 for the jobs, 7 and 1 for the queue; the test's engine
+    # seeds on one or two more.
+    assert max(opened) <= 18 + 7 + 1 + 2, max(opened)
+
+
+async def test_fifty_customers_of_one_salon_keep_no_other_salon_waiting(
+    town: Town,
+) -> None:
+    """Criterion 3, by the order of starts: the other salon's customer writes last and
+    her turn is the next to start, while the busy salon's three still run."""
+    turns = Watched(hold=True)
+    busy = [Customer(n, BUSINESS, OTHER) for n in range(50)]
+    for customer in busy:
+        await town.wake(customer)
+    async with town.serve(Lane.CUSTOMERS, (turns.of(WHATSAPP_TURN),)):
+        await until(lambda: len(turns.started) == 3)
+        await town.wake(Customer(50, OTHER, OTHER))
+        await until(lambda: len(turns.started) == 4)
+        assert [c.business_id for c in turns.started] == [BUSINESS] * 3 + [OTHER]
+        turns.go.set()
+        await town.idle()
+    assert turns.most_of == {BUSINESS: 3, OTHER: 1}
+    assert len(turns.started) == 51
+
+
+async def test_two_customer_processes_answer_every_message_once_and_in_order(
+    town: Town, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Criterion 4: 200 messages of 20 contacts, ten each, written while two processes
+    answer. A turn may take several messages; its reply names the last one it read."""
+    everyone = [c for salon in town.salons(5, 5, 5, 5) for c in salon]
+    turns = Watched(whatsapp.handle_whatsapp_turn)
+
+    async def say(request: LLMRequest) -> Any:
+        last = re.findall(r"הודעה (\d+)", line_of(request))[-1]
+        await asyncio.sleep(0.01)
+        return reply(f"קיבלתי את הודעה {last}, תודה.")
+
+    Receptionist(monkeypatch, say)
+    handlers = (turns.of(WHATSAPP_TURN),)
+    async with (
+        town.serve(Lane.CUSTOMERS, handlers),
+        town.serve(Lane.CUSTOMERS, handlers),
+    ):
+        for number in range(1, 11):
+            await town.write(everyone, f"הודעה {number}")
+        await town.idle()
+    assert turns.overlaps == [] and turns.most > 8  # both processes worked
+    taken = town.sql(
+        "select jsonb_array_elements_text(payload -> 'sources') "
+        "from public.conversation_events where kind = 'customer_message'"
+    )
+    assert sorted(taken) == sorted(f"wamid.in.{n}" for n in range(1, 201))
+    for customer in everyone:
+        said = [int(re.findall(r"\d+", body)[0]) for body in town.replies_to(customer)]
+        assert said == sorted(set(said)) and said[-1] == 10, said
+    assert town.jobs("distinct status, 0 as id") == ["succeeded|0"]
+
+
+async def test_the_background_lane_runs_a_card_first_then_readings_then_the_rest(
+    town: Town,
+) -> None:
+    """In scope 4, one job at a time, each of another business. Simulations go last
+    with the task's last step (`test_sample_job.py` pins their priority)."""
+    jobs = Watched()
+    kinds: tuple[JobDefinition[Any], ...] = (PING, EXTRACT, SAVE_CARD)
+    for job in kinds:
+        await town.add(job, VALID[job.name], uuid.uuid4())
+    async with town.serve(
+        Lane.BACKGROUND,
+        [jobs.of(job) for job in kinds],
+        drain=True,
+    ) as done:
+        await asyncio.wait_for(asyncio.shield(done), WAIT_SECONDS)
+    assert [c.job_name for c in jobs.started] == [
+        "billing.save_card",
+        "sources.extract",
+        "sample.ping",
+    ]
+
+
+async def test_a_drained_run_ends_only_when_the_queue_is_empty(town: Town) -> None:
+    """Three jobs of one business share its one place: a run of two at once would find
+    nothing to take beside the first and end there."""
+    jobs = Watched()
+    for _ in range(3):
+        await town.add(EXTRACT, READING, BUSINESS)
+    async with town.serve(Lane.BACKGROUND, [jobs.of(EXTRACT)], drain=True) as done:
+        await asyncio.wait_for(asyncio.shield(done), WAIT_SECONDS)
+    assert town.jobs() == ["succeeded"] * 3 and jobs.most == 1
+
+
+async def test_a_turn_put_off_lets_another_customer_of_its_place_go_first(
+    town: Town,
+) -> None:
+    turns = Watched()
+    later, now = (Customer(n, BUSINESS, OTHER) for n in (0, 3))  # one place, of three
+    await town.wake(later, delay=3600)
+    await town.wake(now)
+    assert len(set(town.jobs("lock, 0 as id"))) == 1
+    async with town.serve(
+        Lane.CUSTOMERS, [turns.of(WHATSAPP_TURN)], drain=True
+    ) as done:
+        await asyncio.wait_for(asyncio.shield(done), WAIT_SECONDS)
+    assert town.jobs() == ["todo", "succeeded"]
+
+
+async def test_two_customers_who_confirm_one_hour_together_get_one_booking(
+    town: Town, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """New with three turns of a salon at once: both say yes before either is booked.
+    One books; the other is told the time is taken."""
+    ((one, two),) = town.salons(2)
+    both = asyncio.Barrier(2)
+    results: list[str] = []
+    name = "דנה כהן"
+
+    async def say(request: LLMRequest) -> Any:
+        content = request.messages[-1].content
+        done = [b for b in content if isinstance(b, ToolResultBlock)]
+        if done:
+            result = json.loads(done[0].content)
+            results.append(str(result.get("error", "booked")))
+            if "error" in result:
+                return reply("השעה הזאת כבר נתפסה. להציע שעה אחרת?")
+            return reply("התור נקבע: שלישי 1.6 בשעה 10:00.", "booked")
+        if "כן" not in line_of(request):
+            return reply(f"לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, {name}?")
+        await asyncio.wait_for(both.wait(), WAIT_SECONDS)
+        return asking(
+            ToolCall(
+                id=f"toolu_{secrets.token_hex(4)}",
+                name="create_booking",
+                input={
+                    "service_id": str(HAIRCUT),
+                    "start": at(TUESDAY, 10).isoformat(),
+                    "name": name,
+                    "phone": "050-9999999",
+                },
+            )
+        )
+
+    Receptionist(monkeypatch, say)
+    async with town.serve(Lane.CUSTOMERS, (TURN,)):
+        await town.write([one, two], "אפשר תספורת אישה ביום שלישי בעשר?")
+        await until(lambda: len(town.messaging.sent) == 2)
+        await town.idle()
+        await town.write([one, two], "כן, קבעי")
+        await until(lambda: len(town.messaging.sent) == 4)
+        await town.idle()
+    assert sorted(results) == ["booked", "slot_taken"]
+    assert town.sql("select count(*) from public.bookings") == ["1"]
+    last = sorted(town.replies_to(customer)[-1][:9] for customer in (one, two))
+    assert last == sorted(["התור נקבע: שלישי"[:9], "השעה הזאת כבר"[:9]])
+
+
+# What is left behind: a lost write, an older worker's jobs ----------------------------
+
+
+async def test_a_job_whose_end_could_not_be_written_frees_its_place(
+    town: Town, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Design point 4. The first job's run ends and the write of its end fails, once: it
+    stays `doing` under a live worker, and the next job of the business waits behind it.
+    The sweep treats it like a stalled one, never before its time and never while the
+    job runs again."""
+    manager = procrastinate.manager.JobManager
+    real, lost = manager.finish_job, asyncio.Event()
+
+    async def fails_once(self: Any, *args: Any, **kwargs: Any) -> None:
+        if not lost.is_set():
+            lost.set()
+            raise procrastinate.exceptions.ConnectorException("a short fault")
+        await real(self, *args, **kwargs)
+
+    monkeypatch.setattr(manager, "finish_job", fails_once)
+    # The library leaves the fault in a task nobody reads, and the test runner fails a
+    # test for that: this one fault is expected.
+    loop = asyncio.get_running_loop()
+    others = loop.get_exception_handler()
+
+    def expected(loop: asyncio.AbstractEventLoop, context: dict[str, Any]) -> None:
+        if str(context.get("exception")) != "a short fault" and others is not None:
+            others(loop, context)
+
+    loop.set_exception_handler(expected)
+    jobs = Watched()
+    queue = ProcrastinateJobQueue(
+        town.settings,
+        [EXTRACT],
+        queue_role=town.principal.queue_role,
+        login="worker",
+        lane=Lane.BACKGROUND,
+        jobs=2,
+    )
+    first = await town.add(EXTRACT, READING, BUSINESS)
+    await queue.open()
+    running = asyncio.ensure_future(
+        queue.run_worker([jobs.of(EXTRACT)], town.scope, wait=True)
+    )
+    try:
+        await asyncio.wait_for(lost.wait(), WAIT_SECONDS)
+        second = await town.add(EXTRACT, READING, BUSINESS)
+        assert (await queue.recover_stalled_jobs()).retried == ()  # 30 s first
+        assert town.jobs() == ["doing", "todo"]
+
+        jobs.go.clear()  # its next run is held
+        swept = await queue.recover_stalled_jobs(seconds_since_end=0)
+        assert (swept.retried, swept.failed) == ((first,), ())
+        await until(lambda: len(jobs.started) == 2)
+        again = await queue.recover_stalled_jobs(seconds_since_end=0)
+        assert (again.retried, again.failed) == ((), ())
+
+        jobs.go.set()
+        await town.idle()
+    finally:
+        running.cancel()
+        await asyncio.gather(running, return_exceptions=True)
+        await queue.close()
+        gc.collect()  # the unread fault is told now, to the handler above
+        loop.set_exception_handler(others)
+    assert [(c.job_id, c.attempt) for c in jobs.started] == [
+        (first, 1),
+        (first, 2),
+        (second, 1),
+    ]
+    assert town.jobs("status, attempts") == ["succeeded|2", "succeeded|1"]
+
+
+VALID: dict[str, Any] = {
+    "sample.ping": PingPayload(note="old"),
+    "sources.extract": READING,
+    "sources.read_website": READING,
+    "channels.whatsapp_turn": WhatsappTurnPayload(
+        contact_id=uuid.UUID(int=5), connection_id=OTHER
+    ),
+    "simulation.scenario": SIMULATION_SCENARIO.payload_model(run_id=OTHER, index=1),
+    "billing.close_period": ClosePayload(),
+    "billing.collect": CollectPayload(),
+    "billing.save_card": SaveCardPayload(
+        attempt_id=OTHER, reference="r", started_at=datetime(2027, 1, 1, tzinfo=UTC)
+    ),
+    "calendar.reconcile": CALENDAR_RECONCILE.payload_model(),
+}
+
+
+async def test_jobs_that_older_code_queued_run_in_their_lane(town: Town) -> None:
+    """Criterion 6: every kind of job in `default`, as v1 and v2 write it, one with a
+    time to wait, one a dead worker left `doing` and one that is no valid job. Each lane
+    takes its own and leaves the other's."""
+
+    def old(function: str, name: str, payload: str, more: str = "") -> int:
+        (job, *_) = town.sql(
+            f"begin; {set_job_business_sql(str(BUSINESS), CURRENT)}; "
+            f"select 'id:' || procrastinate.{function}('{name}', '{payload}'{more}); "
+            "commit"
+        )[-1:]
+        return int(job.removeprefix("id:"))
+
+    turn = VALID[WHATSAPP_TURN.name].model_dump_json()
+    for name, payload in VALID.items():
+        old("aibos_enqueue_v1", name, payload.model_dump_json())
+    later = old(
+        "aibos_enqueue_v2", WHATSAPP_TURN.name, turn, ", 'whatsapp_turn:x', 3600"
+    )
+    broken = old("aibos_enqueue_v1", WHATSAPP_TURN.name, '{"note": "x"}')
+    lost = old("aibos_enqueue_v1", EXTRACT.name, READING.model_dump_json())
+    town.sql(
+        "with dead as (insert into procrastinate.procrastinate_workers "
+        "(last_heartbeat) values (now() - interval '1 minute') returning id) "
+        "update procrastinate.procrastinate_jobs set status = 'doing', "
+        f"worker_id = (select id from dead) where id = {lost}"
+    )
+    assert set(town.jobs("queue_name, lock, priority, 0 as id")) == {"default||0|0"}
+    jobs = Watched()
+    handlers = [jobs.of(b.definition) for b in lanes.HANDLERS]
+
+    async with town.serve(Lane.CUSTOMERS, handlers):
+        await until(
+            lambda: (
+                not town.jobs(
+                    where=f"task_name = '{WHATSAPP_TURN.name}' and id <> {later} "
+                    "and status in ('todo', 'doing')"
+                )
+            )
+        )
+    shown = "task_name, queue_name, priority, lock, lock_mode, status, attempts"
+    place = f"{BUSINESS}:customers:2|mutex"  # 5 % 3
+    of_customers = f"task_name = '{WHATSAPP_TURN.name}'"
+    assert town.jobs(shown, of_customers) == [
+        f"{WHATSAPP_TURN.name}|customers|40|{place}|succeeded|1",
+        f"{WHATSAPP_TURN.name}|customers|40|{place}|todo|0",
+        f"{WHATSAPP_TURN.name}|customers|40||mutex|failed|1",
+    ]
+    assert town.jobs("id", "status = 'failed'") == [str(broken)]
+    assert town.jobs("queueing_lock, scheduled_at > now()", f"id = {later}") == [
+        f"{BUSINESS}:whatsapp_turn:x|t"
+    ]
+    # The rest waits where it was; the dead worker's reading waits again.
+    rest = f"not ({of_customers})"
+    assert set(town.jobs("queue_name, status, 0 as id", rest)) == {"default|todo|0"}
+
+    async with town.serve(Lane.BACKGROUND, handlers):
+        await until(lambda: not town.jobs(where=f"{rest} and status <> 'succeeded'"))
+    place = f"{BUSINESS}:background:0|mutex"
+    assert sorted(town.jobs(shown, rest)) == sorted(
+        [
+            *(
+                f"{job.name}|background|{job.priority}|{place}|succeeded|1"
+                for job in (b.definition for b in lanes.HANDLERS)
+                if job.lane is Lane.BACKGROUND
+            ),
+            f"{EXTRACT.name}|background|20|{place}|succeeded|2",
+        ]
+    )
+
+
+# Spend --------------------------------------------------------------------------------
+
+
+async def test_a_salon_s_cap_is_passed_by_its_running_turns_and_no_further(
+    town: Town, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Criterion 7: three customers are being answered when the salon's day is almost
+    spent; the fourth waits for a place, and by then the cap is read with their cost."""
+    ((*three, fourth),) = town.salons(4)
+    asked, go = asyncio.Event(), asyncio.Event()
+
+    async def say(request: LLMRequest) -> Any:
+        if len(model.requests) == 3:
+            asked.set()
+        await asyncio.wait_for(go.wait(), WAIT_SECONDS)
+        return await hello(request)
+
+    model = Receptionist(monkeypatch, say)
+    spend(town, three[0].business, "0.9999")
+    async with town.serve(Lane.CUSTOMERS, (TURN,)):
+        await town.write([*three, fourth], "שלום")
+        await asyncio.wait_for(asked.wait(), WAIT_SECONDS)
+        assert town.messaging.sent == []
+        go.set()
+        await until(lambda: len(town.messaging.sent) == 4)
+        await town.idle()
+    assert len(model.requests) == 3
+    assert town.replies_to(fourth) == [texts.CAP_REACHED["he"]]
+    (over, one_turn) = town.sql(
+        "select sum(cost_usd) - 1.00 from public.llm_calls union all "
+        "select max(cost_usd) from public.llm_calls where cost_usd < 0.9"
+    )
+    assert Decimal(0) < Decimal(over) <= 3 * Decimal(one_turn)
+
+
+def spend(town: Town, business: uuid.UUID, dollars: str) -> None:
+    """What the salon's customers on WhatsApp have cost today."""
+    town.sql(
+        "with chat as (insert into public.conversations (business_id, snapshot_id, "
+        f"channel) select '{business}', snapshot_id, 'whatsapp' "
+        f"from public.active_snapshots where business_id = '{business}' returning id) "
+        "insert into public.llm_calls (business_id, conversation_id, provider, "
+        "requested_model, prompt_version, purpose, input_tokens, output_tokens, "
+        "cache_read_tokens, cache_creation_tokens, cost_usd, latency_ms, outcome) "
+        f"select '{business}', id, 'scripted', 'claude-haiku-5-5', 'v', "
+        f"'receptionist', 1, 1, 0, 0, {dollars}, 1, 'ok' from chat"
+    )
+
+
+async def test_the_platform_s_cap_is_passed_by_what_the_other_process_has_in_flight(
+    town: Town,
+) -> None:
+    """Criterion 7, the platform's cap (ADR-039) with one gate for each lane's process.
+    Neither sees the other's calls in flight; both see them once they are written."""
+    ((customer,),) = town.salons(1)
+    settings = town.settings.model_copy(
+        update={
+            "llm_platform_daily_cap_usd": 1.0,
+            "llm_platform_per_business_ceiling_usd": 1.0,
+        }
+    )
+    customers, background = (
+        build_platform_gate(settings, login="worker", connections=4) for _ in range(2)
+    )
+    call = Decimal("0.60")
+    try:
+        held = [await customers.acquire(call), await background.acquire(call)]
+        for gate in (customers, background):  # its own are counted
+            with pytest.raises(PlatformCapReached):
+                await gate.acquire(call)
+        spend(town, customer.business, "0.60")
+        spend(town, customer.business, "0.60")
+        for gate, reservation in zip((customers, background), held, strict=True):
+            gate.release(reservation, call)
+        for gate in (customers, background):
+            with pytest.raises(PlatformCapReached):
+                await gate.acquire(Decimal("0.01"))
+    finally:
+        for gate in (customers, background):
+            await _engine_of(gate).dispose()
+
+
+def _engine_of(gate: PlatformSpendGate) -> AsyncEngine:
+    reader: Any = gate.reader
+    engine: AsyncEngine = reader._factory.kw["bind"]
+    return engine
+
+
+# A process for each lane: killed, and stopped -----------------------------------------
+
+LOG = logging.getLogger("t379.lane")
+LANE_CHILD = """
+import os, sys
+from aibos_api.core.jobs.port import Lane
+from aibos_workers.worker import Options, run_process
+from tests.integration.test_worker_lanes import child_handlers
+raise SystemExit(
+    run_process(
+        Options(lane=Lane(sys.argv[1])),
+        queue_role=os.environ["T379_QUEUE_ROLE"],
+        job_role=os.environ["T379_JOB_ROLE"],
+        shutdown_timeout=1,
+        handlers=child_handlers(hang=sys.argv[2] == "hang"),
+        sweep_interval=0.5,
+    )
+)
+"""
+
+
+def child_handlers(*, hang: bool) -> tuple[Binding[Any], ...]:
+    """A job of each lane that says what becomes of it. With `hang` it never ends by
+    itself, as a reading whose work is a program of its own (T378)."""
+
+    async def handle(context: JobContext, payload: object) -> None:
+        said = {"extra": {"fields": {"job_id": context.job_id}}}
+        LOG.info("lane job started", **said)  # type: ignore[arg-type]
+        if hang:
+            try:
+                await asyncio.Event().wait()
+            finally:
+                LOG.info("lane job cut", **said)  # type: ignore[arg-type]
+        LOG.info("lane job done", **said)  # type: ignore[arg-type]
+
+    return tuple(Binding(job, handle) for job in LANE_JOB.values())
+
+
+LANE_JOB: dict[Lane, JobDefinition[Any]] = {
+    Lane.CUSTOMERS: WHATSAPP_TURN,
+    Lane.BACKGROUND: EXTRACT,
+}
+
+
+@pytest.fixture
+def start(town: Town) -> Iterator[Callable[..., Child]]:
+    """A worker process of a lane, on the throwaway database; killed after the test."""
+    processes: list[subprocess.Popen[str]] = []
+    url = town.settings.worker_database_url.get_secret_value()
+
+    def child(lane: Lane, *, hang: bool = False) -> Child:
+        process = subprocess.Popen(
+            [sys.executable, "-c", LANE_CHILD, lane.value, "hang" if hang else "run"],
+            cwd=REPO_ROOT,
+            env={
+                "PATH": os.environ["PATH"],
+                "DATABASE_URL": "postgresql://aibos_api:x@127.0.0.1:1/x",  # never used
+                "WORKER_DATABASE_URL": url,
+                "SUPABASE_URL": town.settings.supabase_url,
+                "APP_ENV": "local",
+                "LOG_LEVEL": "INFO",
+                "T379_QUEUE_ROLE": town.principal.queue_role,
+                "T379_JOB_ROLE": town.principal.role,
+            },
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        processes.append(process)
+        return Child(process, [db_password(url)])
+
+    yield child
+    for process in processes:
+        if process.poll() is None:
+            process.kill()
+        process.wait(timeout=10)
+
+
+def jobs_of(child: Child, message: str) -> list[int]:
+    return [x["job_id"] for x in child.json_lines() if x["message"] == message]
+
+
+@pytest.mark.parametrize("lane", list(Lane))
+async def test_killing_one_lane_s_process_leaves_the_other_working(
+    lane: Lane, town: Town, start: Callable[..., Child]
+) -> None:
+    """Criterion 5. The living lane does its own work, and puts the dead one's job back
+    once its heartbeat is old, without running it; the lane started again runs it."""
+    (other,) = [one for one in Lane if one is not lane]
+    job = LANE_JOB[lane]
+    lost = await town.add(job, VALID[job.name], BUSINESS)
+    dead, living = start(lane, hang=True), start(other)
+    await asyncio.to_thread(dead.wait_for_line, "lane job started")
+    await asyncio.to_thread(living.wait_for_line, "worker started")
+    dead.process.send_signal(signal.SIGKILL)
+    assert dead.finish(5) == -signal.SIGKILL
+
+    its_own = LANE_JOB[other]
+    done = await town.add(its_own, VALID[its_own.name], BUSINESS)
+    await until(
+        lambda: town.jobs("status, attempts", f"id = {done}") == ["succeeded|1"]
+    )
+    assert town.jobs("status, attempts", f"id = {lost}") == ["doing|0"]
+    town.sql(
+        "update procrastinate.procrastinate_workers set last_heartbeat = "
+        "now() - interval '1 minute' where id = (select worker_id from "
+        f"procrastinate.procrastinate_jobs where id = {lost})"
+    )
+    await asyncio.to_thread(living.wait_for_line, "stalled jobs recovered")
+    assert town.jobs("status, attempts", f"id = {lost}") == ["todo|1"]
+
+    again = start(lane)
+    await asyncio.to_thread(again.wait_for_line, "lane job done")
+    await town.idle()
+    for child in (living, again):
+        child.process.send_signal(signal.SIGTERM)
+        assert child.finish(5) == 0
+        child.assert_clean_output()
+    assert town.jobs("status, attempts", f"id = {lost}") == ["succeeded|2"]
+    assert jobs_of(living, "lane job started") == [done]
+    assert jobs_of(again, "lane job started") == [lost]
+
+
+@pytest.mark.parametrize("lane", list(Lane))
+async def test_a_stopped_lane_waits_then_cuts_its_job_which_runs_again(
+    lane: Lane, town: Town, start: Callable[..., Child]
+) -> None:
+    """The stop is the one-job worker's, for each lane: the running job gets the bound
+    (1 s here), then a cancel it can answer, and goes back in the queue."""
+    job = LANE_JOB[lane]
+    cut = await town.add(job, VALID[job.name], BUSINESS)
+    child = start(lane, hang=True)
+    await asyncio.to_thread(child.wait_for_line, "lane job started")
+    child.process.send_signal(signal.SIGTERM)
+    assert await asyncio.to_thread(child.finish, 10) == 0
+    child.assert_clean_output()
+    lines = [x["message"] for x in child.json_lines()]
+    assert jobs_of(child, "lane job cut") == [cut] and "lane job done" not in lines
+    waited = [n for n, said in enumerate(lines) if said.startswith("Waiting for job")]
+    assert waited and waited[0] < lines.index("lane job cut")
+    assert lines[-1] == "worker stopped"
+    assert town.jobs("status, attempts, worker_id") == ["todo|1|"]
+    assert town.sql("select count(*) from procrastinate.procrastinate_workers") == ["0"]
