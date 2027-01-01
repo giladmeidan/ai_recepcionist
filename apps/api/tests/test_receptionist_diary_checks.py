@@ -5,7 +5,8 @@ says something was saved (`loop.says_saved`), that the customer has said yes
 import asyncio
 import time
 import uuid
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -31,6 +32,7 @@ from aibos_api.modules.receptionist.turn import (
     said_yes_to,
 )
 from aibos_api.modules.tools.contracts import BookingSummary, LookedTime, ToolOutcome
+from aibos_api.modules.tools.diary_change import PresentAppointment
 
 from tests.support.booking_world import HAIRCUT, TUESDAY, document
 
@@ -348,3 +350,109 @@ def test_a_time_nobody_looked_for_is_told_but_not_where_the_salon_approves() -> 
     state = looks(None)
     state.approval = True
     assert state.wrong_with(offer, set(), set()) is None
+
+
+def which(
+    appointments: tuple[PresentAppointment, ...],
+    looked: list[LookedTime],
+    *choices: str,
+    team: tuple[str, ...] | None = ("מיכל", "דנה"),
+) -> list[str]:
+    """The choices as the customer gets them, under "which one to cancel?"."""
+    world = Surroundings(document(), lambda: NOW, appointments=appointments, team=team)
+    output = TurnOutput(
+        outcome="clarify", text="איזה תור לבטל?", choices=list(choices), facts=[]
+    )
+    state = DiaryLooks(world, looked, can_change=True)
+    return state.complete(Answer(output)).output.choices
+
+
+def test_choices_are_named_only_where_none_could_be_a_time_of_any_look() -> None:
+    def hers(number: int, name: str, start: datetime) -> PresentAppointment:
+        return PresentAppointment(
+            number,
+            uuid.uuid4(),
+            str(number),
+            name,
+            LOOKED.service_id,
+            "תספורת אישה",
+            start,
+            start + timedelta(hours=1),
+            LOOKED.person_id,
+            LOOKED.person,
+            True,
+        )
+
+    first, second = LOOKED.start, LOOKED.start + timedelta(days=1)
+    two = (hers(1, "תמר לוי", first), hers(2, "נועם לוי", second))
+    said = [f"{t:%H:%M}, {t.day}.{t.month}" for t in (first, second)]
+    named = [f"{a.name}, {a.start.day}.{a.start.month}, {a.start:%H:%M}" for a in two]
+    other = replace(LOOKED, person_id=uuid.uuid4(), person="דנה")
+    assert which(two, [], *said) == named
+    # The time of an earlier look that the customer has booked since is theirs.
+    assert which(two, [LOOKED], *said) == named
+    # The same hour with somebody else, from a look of an earlier turn.
+    assert which(two, [other], *said) == said
+    # Who works there could not be read: a name may be one of theirs.
+    assert which(two, [], *said, team=None) == said
+
+
+TOO_LATE = PresentAppointment(
+    1,
+    uuid.uuid4(),
+    "1",
+    "תמר לוי",
+    HAIRCUT,
+    "תספורת אישה",
+    LOOKED.start,
+    LOOKED.start + timedelta(hours=1),
+    LOOKED.person_id,
+    LOOKED.person,
+    False,
+)
+
+
+def left(
+    *appointments: PresentAppointment,
+    texts: tuple[str, ...] = ("אפשר לבטל את התור שלי מחר?", "אז תעבירי הודעה שלא אגיע"),
+    confirmed: frozenset[str] = frozenset({"message_taken"}),
+    facts: tuple[str, ...] = ("policies/1",),
+    tried: frozenset[str] = frozenset(),
+) -> str | None:
+    world = Surroundings(document(), lambda: NOW, appointments=appointments)
+    state = DiaryLooks(world, [], can_change=True, customer_texts=texts)
+    hers = TurnOutput(
+        outcome="message_taken",
+        text="ביטלתי את הבקשה ורשמתי לצוות.",
+        choices=["תודה"],
+        facts=list(facts),
+    )
+    found = state.message_left(hers, set(confirmed), set(tried))
+    assert found is None or not found.output.choices
+    return None if found is None else found.output.text
+
+
+def test_a_message_left_where_it_is_too_late_is_told_by_code() -> None:
+    assert left(TOO_LATE) == (
+        "רשמתי את ההודעה לצוות. התור ביום שלישי 1.6 בשעה 10:00, אצל נועה, על שם "
+        "תמר לוי, עדיין קבוע: לא בוצע בו שינוי. הצוות יחזור אליכם."
+    )
+    english = left(TOO_LATE, texts=("Cancel my appointment", "Please tell them"))
+    assert english is not None and "still stands" in english
+
+
+def test_any_other_turn_with_a_message_keeps_her_words() -> None:
+    assert left(replace(TOO_LATE, changeable=True)) is None
+    assert left() is None
+    assert left(TOO_LATE, TOO_LATE) is None
+    assert left(TOO_LATE, texts=("תגידי להם שאאחר קצת",)) is None
+    assert left(TOO_LATE, texts=("אפשר שיתקשרו אליי בטלפון?",)) is None
+    assert left(TOO_LATE, texts=("תתקשרו אליי בטל' 050-0000000",)) is None
+    # The change was asked about earlier, and they have moved on since.
+    earlier = ("אפשר לבטל את התור?", "טוב, אגיע", "תשאירי הודעה לגבי קרטין")
+    assert left(TOO_LATE, texts=earlier) is None
+    assert left(TOO_LATE, confirmed=frozenset()) is None
+    assert left(TOO_LATE, confirmed=frozenset({"message_taken", "booked"})) is None
+    assert left(TOO_LATE, tried=frozenset({"booking_unconfirmed"})) is None
+    # She answers something else of the salon too.
+    assert left(TOO_LATE, facts=("policies/1", "services/2")) is None

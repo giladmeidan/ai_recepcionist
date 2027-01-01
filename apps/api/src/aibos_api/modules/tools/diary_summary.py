@@ -42,7 +42,9 @@ from aibos_api.modules.tools.booking import (
     Enter,
     Scope,
     _existing_booking,
+    _gone,
     _invalid_fields,
+    _latest,
     _not_named_by_her,
     _Plan,
     _plan,
@@ -273,10 +275,17 @@ async def execute_diary_proposal(
     """Run one call of `propose_booking` on our own diary. It writes nothing but a
     refusal's row. The free time itself is not looked up again: only a time a look of
     this chat returned is taken, and `create_booking` checks it at the write."""
-    try:
-        return await _propose(scope, context, given, enter)
-    except _AlreadyMade as made:
-        plan = made.plan
+    gone: frozenset[str] = frozenset()
+    while True:
+        try:
+            return await _propose(scope, context, given, enter, gone)
+        except _AlreadyMade as made:
+            plan = made.plan
+        # T353, point 11: an appointment the desk or the customer cancelled or moved
+        # does not stand in the way of a new summary of that time.
+        if not await _gone(plan):
+            break
+        gone |= {plan.key}
     # The row alone does not say that the appointment still stands: the desk may have
     # cancelled or moved it. The diary is read with no transaction open.
     assert plan.diary is not None and plan.start is not None and plan.end is not None
@@ -304,7 +313,11 @@ class _AlreadyMade(Exception):
 
 
 async def _propose(
-    scope: Scope, context: ToolContext, given: object, enter: Enter | None
+    scope: Scope,
+    context: ToolContext,
+    given: object,
+    enter: Enter | None,
+    gone: frozenset[str],
 ) -> ToolOutcome:
     """`execute_diary_proposal`; raises `_AlreadyMade` with nothing written."""
     tool, hints = DIARY_PROPOSE_BOOKING, diary_hints(context)
@@ -371,6 +384,7 @@ async def _propose(
         assert plan.start is not None and context.now is not None
         if plan.start <= context.now:  # looked for in time, asked for too late
             return await no("time_not_offered")
+        plan = await _latest(session, context, plan, gone)
         if await _existing_booking(session, context, plan) is not None:
             raise _AlreadyMade(plan)
         if await succeeded_count(session, context, CREATE_BOOKING.name, this_turn=True):

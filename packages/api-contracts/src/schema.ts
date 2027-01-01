@@ -1196,7 +1196,8 @@ export interface paths {
         /**
          * List Diary Free Times
          * @description The free starts of every active person who does the treatment, for at most 14
-         *     local days. Empty for a treatment with no length. Any member.
+         *     local days. Empty for a treatment with no length, unless an appointment is being
+         *     moved. Any member.
          */
         get: operations["list_diary_free_times"];
         put?: never;
@@ -2359,6 +2360,7 @@ export interface components {
         AppointmentView: {
             /** Answers */
             answers: components["schemas"]["AppointmentAnswer"][];
+            customer_change: components["schemas"]["CustomerChange"] | null;
             /** Customer Name */
             customer_name: string;
             /**
@@ -3093,6 +3095,13 @@ export interface components {
             /** Time Zone */
             time_zone: string;
         };
+        /**
+         * CustomerChange
+         * @description What the customer themself did to an appointment through the receptionist
+         *     (T353). A change at the desk clears it.
+         * @enum {string}
+         */
+        CustomerChange: "moved" | "cancelled";
         /**
          * DateKind
          * @description What `source_date` is: the document's own date, or the day it was read.
@@ -12104,6 +12113,8 @@ export interface operations {
                 staff_id?: string | null;
                 /** @description True: the shortest notice and the last bookable day hold, as for a customer. False: for the desk, only the past is left out. */
                 for_customer?: boolean;
+                /** @description The appointment being moved: its own time counts as free, and the times are for its own length. */
+                moving?: string | null;
             };
             header?: never;
             path: {
