@@ -233,6 +233,7 @@ describe("the details panel's readings (T325)", () => {
     bookings: [] as InboxDetail["bookings"],
     messages_taken: [] as InboxDetail["messages_taken"],
     leads: [] as InboxDetail["leads"],
+    customer_name: null as string | null,
     handoffs: [] as InboxDetail["handoffs"],
     other_chats: [] as InboxDetail["other_chats"],
   };
@@ -262,6 +263,9 @@ describe("the details panel's readings (T325)", () => {
     expect(namesGiven(detail)).toEqual(["דנה", "דנה לוי"]);
     expect(servicesNamed(detail)).toEqual(["צבע", "תספורת"]);
     expect(namesGiven(base)).toEqual([]);
+    // The header's name, the newest over all her chats, comes first, even when this chat holds none (T367).
+    expect(namesGiven({ ...base, customer_name: "נועה" })).toEqual(["נועה"]);
+    expect(namesGiven({ ...detail, customer_name: "דנה לוי" })).toEqual(["דנה לוי", "דנה"]);
   });
 
   it("the counts are the list row's when her row is on the page, else what the chat holds", () => {

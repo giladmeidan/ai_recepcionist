@@ -183,11 +183,13 @@ const unique = (words: readonly string[]) => [
   ...new Set(words.map((word) => word.trim()).filter((word) => word !== "")),
 ];
 
-// The names the customer gave when she booked, left a message or a lead: only what she wrote, never a guess.
+// The names the customer gave when she booked, left a message or a lead: only what she wrote, never a guess. First the
+// header's, the newest over all her chats (T367): the messages and leads here are this chat's only.
 export function namesGiven(
-  detail: Pick<InboxDetail, "bookings" | "messages_taken" | "leads">,
+  detail: Pick<InboxDetail, "customer_name" | "bookings" | "messages_taken" | "leads">,
 ): string[] {
   return unique([
+    detail.customer_name ?? "",
     ...detail.bookings.map((booking) => booking.customer_name),
     ...detail.messages_taken.map((taken) => taken.customer_name),
     ...detail.leads.map((lead) => lead.customer_name),
