@@ -18,11 +18,14 @@ the code of `tools`, never from a body.
 THE SEND. The claim (the customer's message) runs in its OWN `async with scope()` block,
 which has COMMITTED before the turn's task is started (T105 review C1): every refusal,
 and a claim that cannot commit, is an ordinary JSON error, nothing is stored for one and
-no model is asked. (`UserSessionDep` stays in the signature: it checks the token and
-keeps every route under the rule that it is served through the user's session.) Inside
-that block, after the member is known and before anything is stored, the turn takes a
-slot of `core.turns.TurnRunner`: at most `MAX_RUNNING_PER_BUSINESS` turns per business
-and `MAX_RUNNING_TURNS` per process, else 429 `receptionist_busy` and nothing is stored
+no model is asked. All of it, the task's start included, runs in a dependency BEFORE
+`UserSessionDep` opens, so the request holds one connection at a time (T383).
+(`UserSessionDep` stays in the signature: it checks the token and keeps every route
+under the rule that it is served through the user's session. If it then fails, the turn
+still runs and is stored, and the same `message_key` returns it.) After the member is
+known and before anything is stored, the turn takes a slot of `core.turns.TurnRunner`:
+at most `MAX_RUNNING_PER_BUSINESS` turns per business, over every copy of the API, and
+`MAX_RUNNING_TURNS` per process, else 429 `receptionist_busy` and nothing is stored
 (review S1). The model is checked first (`LLMDep`: 503 `model_unavailable`, nothing
 stored). The turn then runs in a task the app holds (`core.turns.TurnRunner`), up to
 90 s, which the stream only listens to: a browser that leaves cancels nothing. Its
@@ -54,6 +57,7 @@ from aibos_api.core.openapi import (
     ROLE_RESPONSES,
     event_stream_response,
 )
+from aibos_api.core.rate_limit import LimitStore
 from aibos_api.core.settings import Settings
 from aibos_api.core.turns import Slot, TurnRunner
 from aibos_api.modules.identity.businesses import Role, require_role
@@ -243,32 +247,17 @@ async def read_chat(
     return await get_conversation(session, business_id, conversation_id)
 
 
-@router.post(
-    "/conversations/{conversation_id}/messages",
-    response_class=StreamingResponse,
-    openapi_extra=EVENT_STREAM,
-    responses={
-        **event_stream_response(
-            ChatEvent,
-            "A stream of server-sent events: `partial` (the text so far), `action` "
-            "(after its commit), then one `done` or `failed` with the stored turn.",
-        ),
-        **AUTH_RESPONSES,
-        **_NOT_FOUND,
-        **_BUSY,
-        **_VALIDATION,
-    },
-)
-async def send_chat_message(
+async def answer_chat_message(
     business_id: uuid.UUID,
     conversation_id: uuid.UUID,
     body: SendMessageRequest,
     request: Request,
-    _session: UserSessionDep,
     scope: UserScopeDep,
     llm: LLMDep,
-) -> StreamingResponse:
-    """One customer message, answered as an event stream (see `events.py`)."""
+) -> EventChannel:
+    """The claim and the start of the turn's task, a dependency that runs before
+    `UserSessionDep`; the answer is the channel the stream listens to. The body is this
+    dependency's, so a body that is wrong is a 422 before anything here runs."""
     simple = simple_settings(request.app.state.settings)
     inbound = Inbound(
         conversation_id=conversation_id,
@@ -280,11 +269,12 @@ async def send_chat_message(
         reply_seen=simple is not None,
     )
     runner: TurnRunner = request.app.state.turn_runner
-    begun, slot = await _claim(scope, runner, business_id, inbound)
+    store = request.app.state.limits.store
+    begun, slot = await _claim(scope, store, runner, business_id, inbound)
     channel = EventChannel()
     if begun.stored is not None:
         # A retried key: the stored ending, and the model is not asked again.
-        slot.release()
+        await slot.release()
         channel.put(_closing(begun.stored))
         channel.close()
     else:
@@ -302,6 +292,30 @@ async def send_chat_message(
             ),
             slot,
         )
+    return channel
+
+
+@router.post(
+    "/conversations/{conversation_id}/messages",
+    response_class=StreamingResponse,
+    openapi_extra=EVENT_STREAM,
+    responses={
+        **event_stream_response(
+            ChatEvent,
+            "A stream of server-sent events: `partial` (the text so far), `action` "
+            "(after its commit), then one `done` or `failed` with the stored turn.",
+        ),
+        **AUTH_RESPONSES,
+        **_NOT_FOUND,
+        **_BUSY,
+        **_VALIDATION,
+    },
+)
+async def send_chat_message(
+    channel: Annotated[EventChannel, Depends(answer_chat_message)],
+    _session: UserSessionDep,
+) -> StreamingResponse:
+    """One customer message, answered as an event stream (see `events.py`)."""
     return StreamingResponse(
         _body(channel),
         media_type="text/event-stream",
@@ -310,24 +324,31 @@ async def send_chat_message(
 
 
 async def _claim(
-    scope: UserScope, runner: TurnRunner, business_id: uuid.UUID, inbound: Inbound
+    scope: UserScope,
+    store: LimitStore,
+    runner: TurnRunner,
+    business_id: uuid.UUID,
+    inbound: Inbound,
 ) -> tuple[BegunTurn, Slot]:
     """Claim the turn in a transaction of its own and COMMIT it before returning, so the
     turn's task starts only on a claim that is stored. Before anything is stored a slot
     is taken (429 `receptionist_busy` when the business or the process is at its limit);
-    a member is checked first, so a stranger's answer is the 404 whatever the load. The
-    slot is given back if anything fails. A database that cannot be used is the same 503
-    every user route gives; anything else is raised as it is."""
+    a member is checked first, in a transaction of its own, so a stranger's answer is
+    the 404 whatever the load. The slot is given back if anything fails. A database that
+    cannot be used is the same 503 every user route gives; anything else is raised as it
+    is."""
     slot: Slot | None = None
     try:
+        async with scope() as check:
+            await require_member(check, business_id)
+        slot = await runner.reserve(store, scope, business_id)
         async with scope() as claim:
             await require_member(claim, business_id)
-            slot = runner.reserve(business_id)
             begun = await begin_turn(claim, business_id, inbound)
         return begun, slot
     except BaseException as error:
         if slot is not None:
-            slot.release()
+            await slot.release()
         if isinstance(error, AppError) or not isinstance(error, Exception):
             raise
         if is_database_unavailable(error):

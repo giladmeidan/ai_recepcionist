@@ -1477,7 +1477,7 @@ async def test_two_sends_at_once_one_409_and_every_refusal_gives_its_slot_back(
             mine.call("POST", MESSAGES, {"message_key": key, "text": PRICE})
         )
         await asyncio.wait_for(app.entered.wait(), 10)
-        assert runner._held == {mine.id: 1}
+        assert runner._held == 1
         other = {"message_key": str(uuid.uuid4()), "text": "עוד"}
         busy = await mine.call("POST", MESSAGES, other)
         assert refused(busy) == (409, "turn_in_progress", [])
@@ -1496,7 +1496,7 @@ async def test_two_sends_at_once_one_409_and_every_refusal_gives_its_slot_back(
         reader = Salon(app.http, throwaway, auth_users[1], "viewer")
         forbidden = await reader.call("POST", MESSAGES, other)
         assert refused(forbidden) == (403, "forbidden", [])
-        assert runner._held == {mine.id: 1}  # only the running turn holds one
+        assert runner._held == 1  # only the running turn holds one
         app.release.set()
         answered = await asyncio.wait_for(first, 10)
         assert parse(answered.text)[-1][0] == "done"
@@ -1504,5 +1504,5 @@ async def test_two_sends_at_once_one_409_and_every_refusal_gives_its_slot_back(
             if runner.running == 0:
                 break
             await asyncio.sleep(0.02)
-        assert runner._held == {} and runner.running == 0
+        assert runner._held == 0 and runner.running == 0
         assert len(model.requests) == 2  # the refused sends asked no model

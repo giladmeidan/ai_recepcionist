@@ -12,15 +12,20 @@ shares it and a restart forgets none, and time is the database's. `LimitStore` i
 port; `rate_limit_fake.MemoryLimits` is its fake, and `SlidingWindow` is what the fake
 counts with. The real app never falls back to the fake.
 
+A PLACE IS NEVER LEFT BEHIND BY A CALLER WHO IS CANCELLED: the take and the give-back
+run in tasks of their own (`hold_place`, `Place`), which the caller only waits for. The
+lease frees what even that cannot, as a copy that died.
+
 IT FAILS CLOSED. A count that cannot be read is a 503 `database_unavailable`: the change
 is refused, never let through.
 """
 
+import asyncio
 import logging
 import math
 import uuid
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -32,6 +37,17 @@ from aibos_api.core.errors import AppError, ErrorCode
 from aibos_api.core.settings import Settings
 
 _log = logging.getLogger("aibos_api.rate_limit")
+
+# How long a place lasts when nobody gives it back. A model may work 90 s (60 s for the
+# preferences), with short reads and writes around it; after as long as this both chats
+# call an answer dead (`STALE_TURN_SECONDS`). Never renewed.
+PLACE_LEASE_SECONDS = 120.0
+# How long a holder waits for its place to be given back. The work goes on by itself
+# after that. Part of the stop that must fit in `scripts/start.sh`'s kill.
+LEAVE_SECONDS = 1.0
+
+# The takes and give-backs under way (an unreferenced task can be collected mid-way).
+_under_way: set[asyncio.Task[Any]] = set()
 
 # Opens one short transaction as the signed-in user (`identity.UserScope`): each count
 # is a transaction of its own, over before the request's session opens.
@@ -241,3 +257,59 @@ class RequestLimits:
                 settings.draft_start_rate_window_seconds,
             ),
         )
+
+
+def _by_itself[T](work: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
+    """`work` in a task of its own: a cancelled caller does not cancel it."""
+    task = asyncio.get_running_loop().create_task(work)
+    _under_way.add(task)
+    task.add_done_callback(_under_way.discard)
+    return task
+
+
+class Place:
+    """One of a salon's places, held until it is given back or its lease ends."""
+
+    def __init__(self, store: LimitStore, scope: Scope, place: uuid.UUID) -> None:
+        self._store, self._scope, self._place = store, scope, place
+        self._leaving: asyncio.Task[None] | None = None
+
+    def give_back(self) -> "asyncio.Task[None]":
+        """Start giving it back, without waiting. Twice is once."""
+        if self._leaving is None:
+            self._leaving = _by_itself(
+                self._store.leave_place(self._scope, self._place)
+            )
+        return self._leaving
+
+    async def release(self) -> None:
+        """Give it back, waiting `LEAVE_SECONDS` at most."""
+        await asyncio.wait({self.give_back()}, timeout=LEAVE_SECONDS)
+
+
+async def hold_place(
+    store: LimitStore, scope: Scope, kind: str, business_id: uuid.UUID, *, limit: int
+) -> Place | None:
+    """`LimitStore.take_place` for `PLACE_LEASE_SECONDS`; None when all are taken. A
+    caller cancelled while the take is on its way leaks nothing: the place is given
+    back when the take ends."""
+    taking = _by_itself(
+        store.take_place(
+            scope, kind, business_id, limit=limit, lease_seconds=PLACE_LEASE_SECONDS
+        )
+    )
+    try:
+        found = await asyncio.shield(taking)
+    except asyncio.CancelledError:
+        taking.add_done_callback(lambda done: _nobody_wants(store, scope, done))
+        raise
+    return None if found is None else Place(store, scope, found)
+
+
+def _nobody_wants(
+    store: LimitStore, scope: Scope, taken: "asyncio.Task[uuid.UUID | None]"
+) -> None:
+    # A take that failed took nothing (and `exception` marks it as seen).
+    failed = taken.cancelled() or taken.exception() is not None
+    if not failed and (place := taken.result()) is not None:
+        Place(store, scope, place).give_back()

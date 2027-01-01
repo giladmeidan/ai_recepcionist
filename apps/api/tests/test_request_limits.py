@@ -1,6 +1,7 @@
 """T051: request limits. The body cap (step 1) and, in later steps, the per-account
 rate limits and the business cap's refusals."""
 
+import asyncio
 import json
 from collections.abc import AsyncIterator, Callable, Iterator, MutableMapping
 from contextlib import ExitStack, asynccontextmanager
@@ -11,11 +12,13 @@ from uuid import UUID, uuid4
 
 import pytest
 from aibos_api.app import create_app
+from aibos_api.core import rate_limit
 from aibos_api.core.body_limit import EXEMPT, BodyLimitMiddleware, is_exempt
 from aibos_api.core.errors import AppError, ErrorCode
 from aibos_api.core.rate_limit import DatabaseLimits, RequestLimits, SlidingWindow
 from aibos_api.core.rate_limit_fake import MemoryLimits
 from aibos_api.core.settings import ENV_FILE, Settings
+from aibos_api.core.turns import TurnRunner
 from aibos_api.modules.identity.businesses import require_room_for_one_more
 from aibos_api.modules.identity.limits import (
     brain_write_limit,
@@ -28,6 +31,8 @@ from aibos_api.modules.identity.service import (
     get_user_scope,
     get_user_session,
 )
+from aibos_api.modules.onboarding import messages as setup_chat
+from aibos_api.modules.receptionist import conversations as practice_chat
 from fastapi import FastAPI, Request
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, iter_route_contexts
@@ -752,6 +757,147 @@ async def test_limiter_the_fake_holds_places_for_their_lease() -> None:
 
 
 # --- the business cap (step 3) --------------------------------------------------------
+
+
+# --- a salon's places and the answers that hold them (T383) ---------------------------
+
+
+def test_limiter_a_place_lasts_as_long_as_both_chats_call_an_answer_running() -> None:
+    assert (
+        rate_limit.PLACE_LEASE_SECONDS
+        == practice_chat.STALE_TURN_SECONDS
+        == setup_chat.STALE_TURN_SECONDS
+        == 120
+    )
+
+
+class Held(MemoryLimits):
+    """A store whose take, or give-back, counts and then does not answer until `go`:
+    a commit that is still on its way."""
+
+    def __init__(self, what: str) -> None:
+        super().__init__(clock=lambda: 0.0)
+        self.what = what
+        self.reached, self.go = asyncio.Event(), asyncio.Event()
+
+    async def _hold(self, what: str) -> None:
+        if what == self.what:
+            self.reached.set()
+            await self.go.wait()
+
+    async def take_place(self, *args: Any, **kwargs: Any) -> UUID | None:
+        place = await super().take_place(*args, **kwargs)
+        await self._hold("take")
+        return place
+
+    async def leave_place(self, *args: Any) -> None:
+        await self._hold("leave")
+        await super().leave_place(*args)
+
+
+async def _until(done: Callable[[], bool]) -> None:
+    async with asyncio.timeout(2):
+        while not done():
+            await asyncio.sleep(0)
+
+
+async def _answer() -> None:
+    return None
+
+
+def _held_by(store: MemoryLimits) -> int:
+    return len(store._places)
+
+
+@pytest.mark.anyio
+async def test_limiter_a_refused_or_failed_place_gives_the_copys_own_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runner, store = TurnRunner(), MemoryLimits(clock=lambda: 0.0)
+    slots = [await runner.reserve(store, _no_scope, BUSINESS) for _ in range(5)]
+    with pytest.raises(AppError) as refused:
+        await runner.reserve(store, _no_scope, BUSINESS)
+    assert (refused.value.code, refused.value.status_code) == (
+        ErrorCode.RECEPTIONIST_BUSY,
+        429,
+    )
+    assert refused.value.headers == {"Retry-After": "5"}
+    assert runner._held == 5
+
+    async def broken(*args: Any, **kwargs: Any) -> UUID | None:
+        raise AppError(ErrorCode.DATABASE_UNAVAILABLE, 503, "no")
+
+    monkeypatch.setattr(store, "take_place", broken)
+    with pytest.raises(AppError) as unread:
+        await runner.reserve(store, _no_scope, BUSINESS)
+    assert unread.value.status_code == 503 and runner._held == 5
+
+    # The copy's own limit is read first: a full copy asks the store for nothing.
+    monkeypatch.setattr("aibos_api.core.turns.MAX_RUNNING_TURNS", 5)
+    with pytest.raises(AppError) as full:
+        await runner.reserve(store, _no_scope, uuid4())
+    assert full.value.status_code == 429
+
+    for slot in slots:
+        await slot.release()
+        await slot.release()  # twice is once
+    assert runner._held == 0 and _held_by(store) == 0
+
+
+@pytest.mark.anyio
+async def test_limiter_a_caller_cancelled_while_it_takes_a_place_leaks_nothing() -> (
+    None
+):
+    runner, store = TurnRunner(), Held("take")
+    asking = asyncio.create_task(runner.reserve(store, _no_scope, BUSINESS))
+    await store.reached.wait()
+    assert _held_by(store) == 1
+    asking.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asking
+    assert runner._held == 0
+    store.go.set()
+    await _until(lambda: _held_by(store) == 0)
+
+
+@pytest.mark.anyio
+async def test_limiter_an_answer_cancelled_before_it_starts_gives_its_place_back() -> (
+    None
+):
+    runner, store = TurnRunner(), MemoryLimits(clock=lambda: 0.0)
+    slot = await runner.reserve(store, _no_scope, BUSINESS)
+    task = runner.start(_answer(), slot)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await _until(lambda: _held_by(store) == 0)
+    assert runner._held == 0 and runner.running == 0
+
+
+@pytest.mark.anyio
+async def test_limiter_an_answer_is_running_until_its_place_is_given_back() -> None:
+    runner, store = TurnRunner(), Held("leave")
+    runner.start(_answer(), await runner.reserve(store, _no_scope, BUSINESS))
+    await store.reached.wait()
+    assert (runner.running, _held_by(store)) == (1, 1)
+    store.go.set()
+    await _until(lambda: runner.running == 0)
+    assert _held_by(store) == 0
+
+
+@pytest.mark.anyio
+async def test_limiter_a_give_back_that_hangs_holds_nobody_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It goes on by itself, and the lease frees the place if it never ends: so a stop
+    waits for it no longer than `LEAVE_SECONDS`."""
+    monkeypatch.setattr(rate_limit, "LEAVE_SECONDS", 0.05)
+    runner, store = TurnRunner(), Held("leave")
+    slot = await runner.reserve(store, _no_scope, BUSINESS)
+    await asyncio.wait_for(slot.release(), 1)
+    assert runner._held == 0 and _held_by(store) == 1
+    store.go.set()
+    await _until(lambda: _held_by(store) == 0)
 
 
 class CountingSession:

@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from aibos_api import app as app_module
 from aibos_api.app import create_app
+from aibos_api.core import rate_limit
 from aibos_api.core import turns as runner_module
 from aibos_api.core.errors import install_error_handlers
 from aibos_api.core.settings import Settings
@@ -152,12 +153,15 @@ def test_start_sh_gives_uvicorn_time_to_close_streams_before_its_own_kill() -> N
     """C4: uvicorn waits for open connections before it runs the lifespan shutdown
     (which ends the running turns), and `scripts/start.sh` sends `kill -9` after
     `STOP_SECONDS`. The wait for connections, the runner's grace and a moment to write
-    the `interrupted` endings must fit inside that."""
+    the `interrupted` endings must fit inside that, and (T383) the wait for a turn's
+    place to be given back."""
     script = (REPO / "scripts" / "start.sh").read_text()
     wait = re.search(r"--timeout-graceful-shutdown\s+(\d+)", script)
     stop = re.search(r"^STOP_SECONDS=(\d+)", script, re.MULTILINE)
     assert wait is not None, "uvicorn must be started with --timeout-graceful-shutdown"
     assert stop is not None
-    assert int(wait.group(1)) + runner_module.SHUTDOWN_GRACE_SECONDS + 2 <= int(
+    assert int(
+        wait.group(1)
+    ) + runner_module.SHUTDOWN_GRACE_SECONDS + rate_limit.LEAVE_SECONDS + 2 <= int(
         stop.group(1)
     )

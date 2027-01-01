@@ -18,16 +18,30 @@ import pytest
 from aibos_api.app import create_app
 from aibos_api.core.db import create_engine, create_session_factory
 from aibos_api.modules.identity.service import UserContext, user_session_scope
+from aibos_api.modules.llm import ScriptedLLM
+from aibos_api.modules.llm.runner import CallRunner
 
 from tests.integration.test_brain_routes import PUBLISH, Salon
 from tests.integration.test_businesses import (  # noqa: F401 - fixtures
     AuthUsers,
     Seed,
     Target,
+    bearer,
     seed,
     throwaway,
     throwaway_db,
 )
+from tests.integration.test_interview import (
+    MESSAGES,
+    PRICE,
+    PRICE_FACT,
+    asked,
+    extracted,
+)
+from tests.integration.test_preferences import CASUAL, ROUTE, interview
+from tests.integration.test_preferences import answer as preference
+from tests.integration.test_receptionist_routes import StreamingModel, names, parse
+from tests.integration.test_receptionist_turn import publish_as_postgres
 from tests.integration.test_snapshots import fill
 
 pytestmark = pytest.mark.anyio
@@ -64,10 +78,14 @@ class Copy:
     """One copy of the server, and a client that reaches only it."""
 
     def __init__(
-        self, target: Target, stack: AsyncExitStack, connections: int | None
+        self,
+        target: Target,
+        stack: AsyncExitStack,
+        connections: int | None,
+        llm: CallRunner | None,
     ) -> None:
         settings = target.settings.model_copy(update=LIMITS)
-        self.app = create_app(settings)
+        self.app = create_app(settings, llm=llm)
         engine = create_engine(settings, connections=connections)
         stack.push_async_callback(engine.dispose)
         self.factory = create_session_factory(engine)
@@ -75,6 +93,7 @@ class Copy:
         transport = httpx.ASGITransport(app=self.app, raise_app_exceptions=False)
         self.client = httpx.AsyncClient(transport=transport, base_url="http://t")
         stack.push_async_callback(self.client.aclose)
+        stack.push_async_callback(self.app.state.turn_runner.shutdown, 0.1)
 
 
 Start = Callable[..., Awaitable[Copy]]
@@ -85,8 +104,12 @@ async def start() -> AsyncIterator[Callable[..., Copy]]:
     """`start(target)`: one more copy, on an engine of its own."""
     async with AsyncExitStack() as stack:
 
-        def make(target: Target, connections: int | None = None) -> Copy:
-            return Copy(target, stack, connections)
+        def make(
+            target: Target,
+            connections: int | None = None,
+            llm: CallRunner | None = None,
+        ) -> Copy:
+            return Copy(target, stack, connections, llm)
 
         yield make
 
@@ -212,3 +235,206 @@ async def test_a_place_taken_through_one_copy_is_counted_by_the_other(
     assert await take(copies[1]) is None
     await copies[1].app.state.limits.store.leave_place(scope(copies[1]), place)
     assert await take(copies[1]) is not None
+
+
+# --- a salon's places (criterion 3) ---------------------------------------------------
+
+
+def places(target: Target) -> list[str]:
+    """The kinds of the places held now (lease not over)."""
+    return target.sql(
+        "select kind from private.limit_uses where kind in "
+        "('turn', 'preferences_suggest') and expires_at > clock_timestamp()"
+    )
+
+
+async def until(done: Callable[[], bool]) -> None:
+    async with asyncio.timeout(20):
+        while not done():
+            await asyncio.sleep(0.02)
+
+
+async def idle(*copies: Copy) -> None:
+    await until(lambda: all(c.app.state.turn_runner.running == 0 for c in copies))
+
+
+def live_salon(copy: Copy, target: Target, users: AuthUsers) -> Salon:
+    """A salon of user A with a published version to chat on."""
+    salon = Salon(copy.client, target, users[0], "owner")
+    publish_as_postgres(target, salon.id, users[0].id, 1, "120.00")
+    return salon
+
+
+async def post(salon: Salon, copy: Copy, path: str, body: Any) -> httpx.Response:
+    return await copy.client.post(
+        f"/v1/businesses/{salon.id}{path}", json=body, headers=bearer(salon.user)
+    )
+
+
+async def chat(salon: Salon, copy: Copy) -> str:
+    made = await post(salon, copy, "/conversations", {})
+    assert made.status_code == 201, made.text
+    return f"/conversations/{made.json()['conversation_id']}/messages"
+
+
+def message(text: str = PRICE, key: str | None = None) -> dict[str, str]:
+    return {"message_key": key or str(uuid.uuid4()), "text": text}
+
+
+def ending(answered: httpx.Response) -> str:
+    assert answered.status_code == 200, answered.text
+    return names(parse(answered.text)[0])[-1]
+
+
+def refusal(answered: httpx.Response) -> tuple[int, str]:
+    return answered.status_code, answered.json()["error"]["code"]
+
+
+async def test_five_answers_of_a_salon_run_across_two_copies_and_the_sixth_is_busy(
+    start: Callable[..., Copy],
+    throwaway: Target,  # noqa: F811
+    auth_users: AuthUsers,
+) -> None:
+    model = StreamingModel()
+    model.hold = True
+    copies = [start(throwaway, llm=model.runner()) for _ in range(2)]
+    salon = live_salon(copies[0], throwaway, auth_users)
+    chats = [await chat(salon, copies[0]) for _ in range(6)]
+
+    sends = [
+        asyncio.create_task(post(salon, copies[n % 2], path, message()))
+        for n, path in enumerate(chats)
+    ]
+    await until(lambda: len(model.requests) == 5 and any(s.done() for s in sends))
+    ((n, busy),) = [(n, s.result()) for n, s in enumerate(sends) if s.done()]
+    assert refusal(busy) == (429, "receptionist_busy")
+    assert busy.headers["retry-after"] == "5"
+    assert throwaway.sql(
+        "select count(*) from public.conversation_events where conversation_id = "
+        f"'{chats[n].split('/')[2]}'"
+    ) == ["0"]
+    assert len(places(throwaway)) == 5
+
+    model.release.set()
+    answers = await asyncio.gather(*sends)
+    assert sorted(a.status_code for a in answers) == [200] * 5 + [429]
+    await idle(*copies)
+    assert places(throwaway) == [] and len(model.requests) == 5
+
+
+async def test_a_dead_copys_places_are_free_after_the_time_limit_of_an_answer(
+    start: Callable[..., Copy],
+    throwaway: Target,  # noqa: F811
+    auth_users: AuthUsers,
+) -> None:
+    dead = start(throwaway)
+    copy = start(throwaway, llm=StreamingModel().runner())
+    salon = live_salon(copy, throwaway, auth_users)
+    path = await chat(salon, copy)
+
+    def scope() -> Any:
+        return user_session_scope(dead.factory, UserContext(user_id=salon.user.id))
+
+    for _ in range(5):  # answers it was giving when it stopped: never given back
+        assert await dead.app.state.limits.store.take_place(
+            scope, "turn", salon.id, limit=5, lease_seconds=120
+        )
+    assert refusal(await post(salon, copy, path, message()))[0] == 429
+    time_passes(throwaway, 110)
+    assert refusal(await post(salon, copy, path, message()))[0] == 429
+    time_passes(throwaway, 10)
+    assert ending(await post(salon, copy, path, message())) == "done"
+
+
+@pytest.mark.parametrize("route", ["practice", "setup"])
+async def test_a_place_is_given_back_however_the_answer_ends(
+    route: str,
+    start: Callable[..., Copy],
+    throwaway: Target,  # noqa: F811
+    auth_users: AuthUsers,
+) -> None:
+    copy = start(throwaway)
+    salon = live_salon(copy, throwaway, auth_users)
+    path = MESSAGES if route == "setup" else await chat(salon, copy)
+    state = copy.app.state
+    state.llm = (
+        ScriptedLLM([extracted([PRICE_FACT]), asked()])
+        if route == "setup"
+        else StreamingModel().runner()
+    )
+
+    key = str(uuid.uuid4())
+    assert ending(await post(salon, copy, path, message(key=key))) == "done"
+    await idle(copy)
+    assert places(throwaway) == []
+    # A repeated key asks no model: given back at once, not by a task.
+    assert ending(await post(salon, copy, path, message(key=key))) == "done"
+    assert places(throwaway) == []
+
+    state.llm = ScriptedLLM([RuntimeError("boom")])
+    assert ending(await post(salon, copy, path, message("עוד"))) == "failed"
+    await idle(copy)
+    assert places(throwaway) == []
+
+    held = StreamingModel()
+    held.hold = True
+    state.llm = held.runner()
+    running = asyncio.create_task(post(salon, copy, path, message("ועוד")))
+    await asyncio.wait_for(held.entered.wait(), 10)
+    assert places(throwaway) == ["turn"]
+    # A claim that fails (an answer is running in this chat) gives its own back.
+    second = await post(salon, copy, path, message("שוב"))
+    assert refusal(second) == (409, "turn_in_progress")
+    assert places(throwaway) == ["turn"]
+    await state.turn_runner.shutdown(0.1)  # the answer is cancelled
+    assert ending(await running) == "failed"
+    assert places(throwaway) == [] and state.turn_runner._held == 0
+
+
+async def test_an_answer_and_a_suggestion_need_one_connection_each(
+    start: Callable[..., Copy],
+    throwaway: Target,  # noqa: F811
+    auth_users: AuthUsers,
+) -> None:
+    """The place is a transaction of its own, over before the claim or the route's
+    session opens: a request that held two would answer 503."""
+    copy = start(throwaway, connections=1)
+    salon = live_salon(copy, throwaway, auth_users)
+    path = await chat(salon, copy)
+    state = copy.app.state
+    for where, llm in (
+        (path, StreamingModel().runner()),
+        (MESSAGES, ScriptedLLM([extracted([PRICE_FACT]), asked()])),
+    ):
+        state.llm = llm
+        assert ending(await post(salon, copy, where, message())) == "done"
+        await idle(copy)
+        assert places(throwaway) == [], where
+
+    state.llm = ScriptedLLM([preference(tone="חם")])
+    suggested = await post(salon, copy, ROUTE, None)
+    assert suggested.status_code == 200, suggested.text
+    assert suggested.json()["reason"] == "suggested"
+    assert places(throwaway) == []
+
+
+async def test_a_salon_has_one_suggestion_at_a_time_across_two_copies(
+    start: Callable[..., Copy],
+    throwaway: Target,  # noqa: F811
+    auth_users: AuthUsers,
+) -> None:
+    model = StreamingModel()
+    model.hold = True
+    model.queue = [preference(tone="חם")]
+    copies = [start(throwaway, llm=model.runner()) for _ in range(2)]
+    salon = Salon(copies[0].client, throwaway, auth_users[0], "owner")
+    interview(salon, CASUAL)
+
+    first = asyncio.create_task(post(salon, copies[0], ROUTE, None))
+    await asyncio.wait_for(model.entered.wait(), 10)
+    assert places(throwaway) == ["preferences_suggest"]
+    second = await post(salon, copies[1], ROUTE, None)
+    assert refusal(second) == (429, "preferences_suggest_busy")
+    model.release.set()
+    assert (await first).status_code == 200
+    assert places(throwaway) == [] and len(model.requests) == 1
