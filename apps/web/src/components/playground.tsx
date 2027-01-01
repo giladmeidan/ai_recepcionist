@@ -26,6 +26,7 @@ import { getPathname } from "../i18n/navigation";
 import { useStillHere } from "./business-navigation";
 import { ChatComposer, ChatIcon } from "./chat-parts";
 import { Transcript } from "./playground-parts";
+import { useDocumentFixes, useItemNames } from "./publish-gates";
 
 // The playground (T105): a version picker and "new chat", then the transcript of one chat and its composer.
 // What happens on the page, step by step, is the reducer's (`chat/state.ts`) and the two long-running things
@@ -35,10 +36,12 @@ import { Transcript } from "./playground-parts";
 // arrives from it is dropped by the reducer. The chat's id is in the address (`?chat=`), so a reload shows
 // the same chat. Nothing the model or the customer wrote is ever markup.
 const MAX_CHARS = 2000;
-type StartProblem = Exclude<StartState["status"], "ok">;
+type StartProblem = Exclude<StartState, { status: "ok" }>;
 
 export type PlaygroundProps = {
   businessId: string;
+  // Whether "טיוטה" is offered: an owner or administrator (T368). The API checks it again.
+  canTryDraft: boolean;
   versions: VersionChoice[];
   truncated: boolean;
   // The chat named in the address, read on the server.
@@ -55,6 +58,35 @@ const RETRYABLE: readonly RefusalKind[] = [
   "unavailable",
   "overloaded",
 ];
+
+// Why no chat was opened. A draft that is not ready names what stops it in the words of "פרסום", with its links.
+function StartProblemText({ problem, businessId }: { problem: StartProblem; businessId: string }) {
+  const t = useTranslations("Playground");
+  const names = useItemNames("document");
+  const fixes = useDocumentFixes(businessId);
+  if (problem.status !== "draft_not_ready") return t(`startError.${problem.status}`);
+  return (
+    <>
+      <p>{t("startError.draft_not_ready")}</p>
+      <ul className="mt-1 list-disc ps-5">
+        {names(problem.blockers).map((name, index) => (
+          <li key={`${index}-${name}`}>{name}</li>
+        ))}
+      </ul>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {fixes(problem.blockers).map((fix) => (
+          <a
+            key={fix.href}
+            href={fix.href}
+            className={buttonVariants({ variant: "secondary", size: "sm" })}
+          >
+            {fix.label}
+          </a>
+        ))}
+      </div>
+    </>
+  );
+}
 
 function NoticeText({
   notice,
@@ -120,7 +152,14 @@ function NoticeText({
   );
 }
 
-export function Playground({ businessId, versions, truncated, initial, problem }: PlaygroundProps) {
+export function Playground({
+  businessId,
+  canTryDraft,
+  versions,
+  truncated,
+  initial,
+  problem,
+}: PlaygroundProps) {
   const t = useTranslations("Playground");
   const locale = useLocale();
   const [state, dispatch] = useReducer(reduce, undefined, () =>
@@ -128,8 +167,13 @@ export function Playground({ businessId, versions, truncated, initial, problem }
   );
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<StartProblem | null>(null);
-  // The version the NEXT chat will run on ("" is the live one). The open chat has its own, shown above it.
-  const [pick, setPick] = useState("");
+  const liveVersion = versions.find((version) => version.is_live)?.version;
+  // What the NEXT chat will run on ("" is the live version). The draft is picked when nothing is live, and when the
+  // page opens on a draft chat: its bar says a change needs a new chat, so the button must open one on the draft. The
+  // open chat has its own, shown above it.
+  const [pick, setPick] = useState(
+    liveVersion === undefined || (canTryDraft && initial?.chat.version === null) ? "draft" : "",
+  );
   const composer = useRef<HTMLTextAreaElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -191,9 +235,10 @@ export function Playground({ businessId, versions, truncated, initial, problem }
   const pickedVersion = versions.find(
     (version) => (version.is_live ? "" : String(version.version)) === pick,
   )?.version;
-  const newChatLabel = t("newChatOn", { version: pickedVersion ?? "" });
-  const liveVersion = versions.find((version) => version.is_live)?.version;
-  const live = state.chat !== null && state.chat.version === liveVersion;
+  const newChatLabel =
+    pick === "draft" ? t("newChatOnDraft") : t("newChatOn", { version: pickedVersion ?? "" });
+  // A draft chat has no version and is never live, also when nothing is (T368).
+  const live = liveVersion !== undefined && state.chat?.version === liveVersion;
 
   function openChat(chat: Chat) {
     // Whatever the old chat was doing is left behind: its stream is closed (the API's turn goes on and is
@@ -222,10 +267,10 @@ export function Playground({ businessId, versions, truncated, initial, problem }
         window.history.replaceState(null, "", href);
         openChat(result.chat);
       } else {
-        setStartError(result.status);
+        setStartError(result);
       }
     } catch {
-      setStartError("unavailable");
+      setStartError({ status: "unavailable" });
     } finally {
       setStarting(false);
     }
@@ -273,6 +318,8 @@ export function Playground({ businessId, versions, truncated, initial, problem }
     locale,
   });
   const hint = `${ids}-hint`;
+  // The chat bar's words describe the composer too, where the focus goes when a chat opens.
+  const bar = `${ids}-bar`;
   const parity = (state.announcement?.n ?? 0) % 2;
   const announce = (slot: 0 | 1) => {
     const said = state.announcement;
@@ -314,6 +361,7 @@ export function Playground({ businessId, versions, truncated, initial, problem }
               onChange={(event) => setPick(event.target.value)}
               disabled={starting}
             >
+              {canTryDraft && <option value="draft">{t("versionDraft")}</option>}
               {versions.map((version) => (
                 <option key={version.version} value={version.is_live ? "" : version.version}>
                   {t(version.is_live ? "versionLive" : "versionOld", { version: version.version })}
@@ -333,11 +381,11 @@ export function Playground({ businessId, versions, truncated, initial, problem }
           </Button>
         </form>
         <p className={cn("mt-3 text-small text-muted-foreground", compact && "max-sm:hidden")}>
-          {t("versionHelp")}
+          {t(pick === "draft" ? "draftHelp" : "versionHelp")}
           {truncated && <> {t("versionsTruncated")}</>}
         </p>
         <div role="alert" className="text-small text-destructive not-empty:mt-3">
-          {startError !== null && t(`startError.${startError}`)}
+          {startError !== null && <StartProblemText problem={startError} businessId={businessId} />}
         </div>
       </Card>
 
@@ -372,6 +420,7 @@ export function Playground({ businessId, versions, truncated, initial, problem }
       ) : (
         <div className="flex flex-col rounded-xl border bg-card shadow-xs">
           <Transcript
+            barId={bar}
             chat={state.chat}
             live={live}
             turns={state.turns}
@@ -385,6 +434,7 @@ export function Playground({ businessId, versions, truncated, initial, problem }
           <ChatComposer
             id={`${ids}-text`}
             hintId={hint}
+            describedBy={bar}
             label={t("composerLabel")}
             hint={t("composerHint")}
             hintWhere="keyboard"

@@ -7,11 +7,17 @@ job role).
 
 import uuid
 from collections.abc import AsyncIterator
+from typing import Any
 
+import httpx
 import pytest
+from aibos_api.app import create_app
 from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
 from aibos_api.core.errors import AppError
 from aibos_api.core.jobs.business import business_scope
+from aibos_api.modules.integrations.calendars import same_calendar_for_all
+from aibos_api.modules.integrations.fake_calendar import FakeCalendar
+from aibos_api.modules.llm import ToolCall
 from aibos_api.modules.receptionist import (
     get_conversation,
     start_conversation,
@@ -37,15 +43,28 @@ from tests.integration.test_businesses import (
     AuthUsers,
     Seed,
     Target,
+    bearer,
     seed,
     worker_engine,
 )
 from tests.integration.test_channel_tables import built, throwaway
+from tests.integration.test_receptionist_turn import Model, asking
 from tests.integration.test_snapshots import fill, set_price
+from tests.integration.test_whatsapp_diary import (
+    ASKS,
+    Salon,
+    booked,
+    create,
+    look,
+    summary,
+    wrote,
+)
+from tests.integration.test_whatsapp_turn import api_engine, said
+from tests.support.booking_world import HAIRCUT, MONDAY_MORNING, TUESDAY, at
 from tests.support.publishable import READER, publish_draft, run_on_draft
 from tests.support.throwaway_db import JobPrincipal
 
-__all__ = ["built", "throwaway"]
+__all__ = ["api_engine", "built", "throwaway"]
 
 pytestmark = pytest.mark.anyio
 
@@ -262,3 +281,137 @@ async def test_the_job_starts_a_simulation_chat_on_a_draft_the_playground_cannot
         with pytest.raises(AppError) as refused:
             await start_conversation(session, a, channel="playground", version=1)
         assert refused.value.status_code == 404
+
+
+# --- a practice chat on the draft (T368) ----------------------------------------------
+
+
+async def test_a_draft_chat_leaves_the_versions_and_the_live_pointer_as_they_were(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    """Criterion 7."""
+    owner = auth_users[0].id
+    (business,) = seed(throwaway, Seed(owner))
+    fill(throwaway, business)
+    async with scope(sessions, owner) as session:
+        await publish_draft(session, business)
+    set_price(throwaway, business, "190")
+
+    async def seen() -> Any:
+        async with scope(sessions, owner) as session:
+            view = await publish_view(session, business, READER)
+            return (
+                await list_versions(session, business),
+                view.history,
+                view.next_version,
+                await get_live_summary(session, business),
+            )
+
+    before = await seen()
+    async with scope(sessions, owner) as session:
+        chat = await start_conversation(
+            session, business, channel="playground", draft=True
+        )
+    assert chat.version is None and await seen() == before
+    async with scope(sessions, owner) as session:
+        with pytest.raises(AppError) as refused:
+            await rollback(session, business, 2)
+        assert refused.value.status_code == 404
+    assert throwaway.sqlstates(
+        {
+            "point_at_it": (
+                "update public.active_snapshots set snapshot_id = (select snapshot_id "
+                "from public.conversations "
+                f"where id = '{chat.conversation_id}') "
+                f"where business_id = '{business}'"
+            )
+        }
+    ) == {"point_at_it": "23503"}
+
+
+async def play(
+    salon: Salon, model: Model, calendars: Any, turns: list[str]
+) -> dict[str, Any]:
+    """The owner opens a chat on the draft over the app's routes and sends `turns`."""
+    settings = salon.target.settings.model_copy(update={"app_env": "local"})
+    app = create_app(settings, llm=model.runner(), clock=lambda: MONDAY_MORNING)
+    app.state.session_factory = create_session_factory(salon.api_engine)
+    if calendars is not None:
+        app.state.calendars = calendars
+    base = f"/v1/businesses/{salon.business}/conversations"
+    headers = bearer(salon.users[0])
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://t") as http:
+        made = await http.post(base, headers=headers, json={"draft": True})
+        assert made.status_code == 201, made.text
+        assert made.json()["version"] is None
+        url = f"{base}/{made.json()['conversation_id']}/messages"
+        for words in turns:
+            body = {"message_key": str(uuid.uuid4()), "text": words}
+            sent = await http.post(url, headers=headers, json=body)
+            assert sent.status_code == 200, sent.text
+    await app.state.turn_runner.shutdown(0.1)
+    return dict(made.json())
+
+
+@pytest.mark.parametrize("calendar", ["demo", "our own diary"])
+async def test_an_owner_s_draft_chat_books_for_a_business_that_never_published(
+    calendar: str,
+    throwaway: Target,
+    auth_users: AuthUsers,
+    engine: AsyncEngine,
+    api_engine: AsyncEngine,
+    built: tuple[str, JobPrincipal],
+) -> None:
+    """Criterion 14."""
+    salon = Salon(
+        throwaway,
+        auth_users,
+        engine,
+        built[1].role,
+        api_engine=api_engine,
+        live=False,
+    )
+    throwaway.sql(
+        "insert into public.business_hours "
+        "(business_id, weekday, opens_at, closes_at) "
+        f"select '{salon.business}', d, '09:00', '17:00' from generate_series(0, 4) d; "
+        "insert into public.receptionist_configuration (business_id, book) "
+        f"values ('{salon.business}', true)"
+    )
+    model, phone = Model(), "050-7654321"
+    demo = FakeCalendar()
+    if calendar == "demo":
+        throwaway.sql(
+            f"delete from public.diary_settings where business_id = '{salon.business}'"
+        )
+        start = at(TUESDAY, 10).isoformat()
+        details = {"name": "דנה כהן", "phone": phone}
+        booking = ToolCall(
+            id="toolu_1",
+            name="create_booking",
+            input={"service_id": str(HAIRCUT), "start": start, **details},
+        )
+        read_back = f"לאשר תספורת אישה, שלישי 1.6 ב-10:00, דנה כהן, {phone}?"
+        model.queue += [
+            said(read_back),
+            asking(booking),
+            booked(),
+        ]
+    else:
+        model.queue += [look("נועה"), *wrote(summary("נועה") + f" {phone}")]
+        made = create("נועה")
+        (call,) = made.tool_calls
+        call.input["phone"] = phone
+        model.queue += [made, booked()]
+    await play(
+        salon,
+        model,
+        same_calendar_for_all(demo) if calendar == "demo" else None,
+        [f"{ASKS} {phone}", "כן"],
+    )
+    assert salon.total("bookings") == 1
+    if calendar == "demo":
+        assert len(demo.events) == 1
+    else:
+        assert salon.appointments() == ["01 10 נועה booked"]

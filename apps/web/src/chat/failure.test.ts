@@ -84,6 +84,7 @@ describe("what each code means to the owner", () => {
       receptionist_busy: "overloaded",
       model_unavailable: "modelUnavailable",
       not_published: "notPublished",
+      draft_not_ready: "unavailable",
       unauthenticated: "signedOut",
       validation_error: "invalidText",
       bad_request: "invalidText",
