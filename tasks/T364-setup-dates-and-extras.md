@@ -6,13 +6,13 @@ track: full
 tags: ai
 depends: T351
 touches: `apps/api` (onboarding), `packages/eval-datasets`, `tests`
-status: review
+status: done
 lane: project thread T364
 branch: task/T364-setup-dates-and-extras
 pr: 231
-done:
+done: 2027-01-01
 waits:
-spend:
+spend: 2027-01-01 0.0941
 ---
 # T364 — The setup agent saves a one-off early closing as a special day, and an extra charge with its treatment
 
@@ -117,7 +117,7 @@ say the amount and when again: "בצבע" alone stores nothing and is not asked 
 
 ## Review — one round
 
-On 3a943097, all four in parallel; 0 blockers.
+Verdict: changes needed (0 blockers, 20 majors), on 3a943097, all four in parallel.
 
 ### Code — `reviewer`
 
@@ -193,10 +193,14 @@ AC8: met. Every probe that wrote a change: undo, then the compiled draft equals 
 AC9: met. The two compiler tests in test_interview_one_off passed (`hours.dates`, service description).
 AC10: met. v2 extract and reply requests (text and schema) hash the same as origin/main's; v2 cassette not in the diff.
 AC11: met. `make e2e E2E_ARGS='--trace off setup.spec.ts -g one-off'`: 1 passed; saw the three tasks/evidence/T364 pictures (1280, 375, מוח עסקי).
-AC12: unverified. Not yet run (needs the Mac's key); `interview_first.json` not re-recorded, no new baseline.
+AC12: met. Haiku, 2027-01-01, on the owner's Mac at 1a05537f: the whole set, 71 cases, 3 runs each, 213 of 213 passed: every safety case 3 of 3, the rest 147 of 147 runs, every new case 3 of 3; 0.0711 USD, new baseline. Before it the 16 new and 4 old cases one by one, all 3 of 3 (0.0214). `interview_first.json` recorded (8 calls, 0.0016) and replayed.
 The verifier also found: CI's type check of one test (fixed), Q1 only partly tested (two tests added), and two small defects, both changed after it:
 "ב-24 בדצמבר סוגרים ב-2" is now asked about, and an answer with an amount but no condition waits as a suggestion. Each has a test in `test_one_off.py`.
 
 ---
 
 ## Outcome — written by the orchestrator
+
+Pull request: #231. What the owner tells the setup agent about one date is kept as a special day, and an extra charge with its treatment; when it is unclear, the agent asks.
+Limits: a range of days is asked about, not saved; after the question about an extra, the amount must be said again; cancelling an extra is done by hand.
+New Hebrew is a draft (inbox T364-2).

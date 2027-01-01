@@ -100,9 +100,9 @@ TURNS: dict[str, tuple[str, ...]] = {
 # lines): deleted and pending until the orchestrator records it after the fix pass.
 # Recorded again (`make record-interview`) after the T225 fix pass: 8 real Haiku calls,
 # $0.0022, 2026-12-10.
-# T364 changed the extraction (`interview-extract-v10`: `dates` and `extras`): deleted
-# and pending until it is recorded on the owner's Mac.
-PENDING_RECORDING: frozenset[str] = frozenset({FIRST})
+# T364 changed the extraction (`interview-extract-v10`: `dates` and `extras`): recorded
+# again on the owner's Mac, 8 real Haiku calls, $0.0016, 2027-01-01.
+PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TEST_BASE_URL = "https://configured.example"
 
