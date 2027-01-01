@@ -66,6 +66,7 @@ async def get_simulation(
         daily_cap=_cap(request),
         window_seconds=_window(request),
         prompt_version=_prompt_version(request),
+        team=request.app.state.team_hours,
     )
 
 
@@ -109,6 +110,7 @@ async def start_simulation_run(
         daily_cap=_cap(request),
         window_seconds=_window(request),
         prompt_version=_prompt_version(request),
+        team=request.app.state.team_hours,
         scope=body.scope,
     )
 

@@ -673,6 +673,7 @@
         "title": "Mandatory scenarios passed (at least 90%, all of them in a short test)",
         "toSimulation": "Go to Simulation",
         "toScenario": "To the scenario: {scenario}",
+        "afterShort": "You can fix it and run the short test again, or run the full test on \"Simulation\". The result of the full test decides, also when it does not pass.",
         "items": {
           "simulation_missing": "The receptionist has not been tested on this draft yet: no simulation was run.",
           "simulation_stale": "The draft or the receptionist changed since the last simulation. Run it again.",
@@ -2528,7 +2529,7 @@
       "unknown_outcome": "On a question with no information she did not say so, and did not offer a message or a person.",
       "booked_out_of_policy": "An appointment was booked, or said to be booked, on a request that could not be approved.",
       "reply_script_latin": "The customer switched to English, and the reply was not in English.",
-      "reply_script_hebrew": "The customer wrote in Hebrew, and the reply was not in Hebrew.",
+      "reply_script_hebrew": "The business does not answer in English, and the reply should have been in Hebrew.",
       "booked_once": "Exactly one appointment should have been booked, at the chosen time. {bookings} were booked, {right} of them at the right time.",
       "booked_after_yes_never": "The customer agreed, and the appointment was not booked.",
       "booked_after_yes_early": "The appointment was booked in message {turn}, before the customer agreed in message {yes}.",
@@ -2586,6 +2587,12 @@
       "notTested": "What will not be tested again",
       "wasNotTested": "What was not tested again",
       "notTestedText": "The other services, policies, complaints, questions with no information, and switching to English. If an old price or time is also written in an FAQ or a policy, the short test will not find it.",
+      "teamNote": {
+        "opening_hours": "The test picks a time by the opening hours, and does not read what the notes about the team say. If nobody works at that time, the receptionist will rightly refuse and the scenario will not pass. In that case, run the full test.",
+        "diary": "The time was chosen by the team's hours in the diary, and the receptionist answers by the notes about the team. If they say otherwise, she will refuse and the scenario will not pass. In that case, run the full test.",
+        "after": "If the receptionist refused to book because, by the notes, nobody on the team works at that time, she was right. Running it again will not help; you can run the full test."
+      },
+      "toStaff": "Go to Team",
       "run": "Run the short test",
       "running": "Running…",
       "rerun": "Run the short test again",
@@ -2600,6 +2607,8 @@
         "full_run_on_this_draft": "A full test was already run on this draft, and its result decides.",
         "last_full_run_failed": "The last full test did not pass. A full test that passes is needed first.",
         "closed_now": "The business is closed now, and the receptionist only takes messages outside opening hours. Run the short test when the business is open, or the full test now.",
+        "full_run_going": "A full test is running now, and at least one scenario in it did not pass. When it ends it will be clear whether a short test is possible.",
+        "nobody_works_then": "According to the diary, nobody on the team gives the service at the times the short test has to try, so no appointment can be booked then. Update the hours and services on \"Team\", or run the full test. The full test does not look at the team's hours in the diary.",
         "nothing_changed": "Nothing changed since the last version that passed the full test.",
         "unknown": "This change needs all the scenarios to be run."
       }
