@@ -296,6 +296,15 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   `sources/limits.py` (`DAILY_UPLOAD_CAP`, the file limits), the SDK's retries, the turn slots. Caps per business or set
   by the owner need a table. Criterion 1 seeds no `simulation_results` row for the simulation cap (QA Q4).
 
+- **T381** `ai` · *before the pilot*
+
+  A model call cut at the turn's deadline is recorded at its full reservation, on each try of a message that is tried
+  again: a slow hour at the provider can fill the 1 USD business cap in about 7 chats. With T323's entry above.
+
+- **T381** `ui` · *when the transcript is next touched*
+
+  The fixed lines the customer gets during a fault are not shown in the chat in "שיחות".
+
 - **WhatsApp protection plan** `ai` `security` · *a month of pilot traffic on how often T320's checks fire*
 
   Not in T320–T323 (plan section 6): automatic temporary blocks (30 minutes, then 24 hours) from repeated stops; a
