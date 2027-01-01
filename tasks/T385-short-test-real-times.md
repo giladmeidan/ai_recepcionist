@@ -6,7 +6,7 @@ track: full
 tags: ai ui
 depends: T369
 touches: simulation diary integrations web
-status: review
+status: verifying
 lane:
 branch: task/T385-short-test-real-times
 pr:
@@ -82,35 +82,35 @@ Needed? no: fixes inside the scope the owner approved for T369 (option B), no pr
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
-| E1 | major | `service.py` `team_note` | On our diary too she answers by the notes; where they disagree the run fails with no warning | fixed in COMMIT2 |
-| E2 | minor | `scenarios.py` `_try_day` | The refused time was asked for the first service, not the one picked | fixed in COMMIT2 |
-| E3 | minor | `scenarios.py` `_try_day` | A first service that does not fit the day gave up a day others fit | fixed in COMMIT2 |
-| E4 | minor | `TeamPicks` | New hours at both ends: only one is tried (said in the runbook) | fixed in COMMIT2 |
+| E1 | major | `service.py` `team_note` | On our diary too she answers by the notes; where they disagree the run fails with no warning | fixed in 78f5aef7 |
+| E2 | minor | `scenarios.py` `_try_day` | The refused time was asked for the first service, not the one picked | fixed in 78f5aef7 |
+| E3 | minor | `scenarios.py` `_try_day` | A first service that does not fit the day gave up a day others fit | fixed in 78f5aef7 |
+| E4 | minor | `TeamPicks` | New hours at both ends: only one is tried (said in the runbook) | fixed in 78f5aef7 |
 
 ### ux-reviewer: changes needed
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
-| U1 | major | `simulation-screen.tsx` | "A full test is running" stayed after it ended on the open screen | fixed in COMMIT2 |
-| U2 | minor | `simulation-screen.tsx` | A short test started from its card was announced as someone else's | fixed in COMMIT2 |
-| U3 | minor | `nobody_works_then` | Named the wrong screen, with no link | fixed in COMMIT2 |
-| U4 | minor | `simulation-screen.tsx` | After a failed run nothing said that she may have refused rightly | fixed in COMMIT2 |
-| U5 | minor | `publish-screen.tsx` | Could offer a second short test above a card that says there is none | fixed in COMMIT2 |
-| U6 | minor | en.json | "she" with nobody named | fixed in COMMIT2 |
+| U1 | major | `simulation-screen.tsx` | "A full test is running" stayed after it ended on the open screen | fixed in 78f5aef7 |
+| U2 | minor | `simulation-screen.tsx` | A short test started from its card was announced as someone else's | fixed in 78f5aef7 |
+| U3 | minor | `nobody_works_then` | Named the wrong screen, with no link | fixed in 78f5aef7 |
+| U4 | minor | `simulation-screen.tsx` | After a failed run nothing said that she may have refused rightly | fixed in 78f5aef7 |
+| U5 | minor | `publish-screen.tsx` | Could offer a second short test above a card that says there is none | fixed in 78f5aef7 |
+| U6 | minor | en.json | "she" with nobody named | fixed in 78f5aef7 |
 
 ### qa-reviewer: ready
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
-| Q1 | minor | `test_simulation_short.py` | A team with no notes is not pinned | fixed in COMMIT2 |
-| Q2 | minor | same | Our diary's own note is not pinned | fixed in COMMIT2 |
-| Q3 | minor | same | A changed date is not pinned | fixed in COMMIT2 |
-| Q4 | minor | same | Time off in the second week is not pinned | fixed in COMMIT2 |
-| Q5 | minor | `simulation-screen.test.tsx` | The Hebrew reason is not rendered by any test | fixed in COMMIT2 |
+| Q1 | minor | `test_simulation_short.py` | A team with no notes is not pinned | fixed in 78f5aef7 |
+| Q2 | minor | same | Our diary's own note is not pinned | fixed in 78f5aef7 |
+| Q3 | minor | same | A changed date is not pinned | fixed in 78f5aef7 |
+| Q4 | minor | same | Time off in the second week is not pinned | fixed in 78f5aef7 |
+| Q5 | minor | `simulation-screen.test.tsx` | The Hebrew reason is not rendered by any test | fixed in 78f5aef7 |
 
 ---
 
-## Verification — `verifier`
+## Verification — written by `verifier` (full track only)
 
 ---
 
