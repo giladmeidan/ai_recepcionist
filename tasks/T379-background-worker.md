@@ -11,7 +11,7 @@ lane: project thread
 branch: task/T379-background-worker
 pr:
 done:
-waits: the owner's yes to the scope
+waits:
 spend:
 ---
 # T379: Customers' WhatsApp replies never wait behind a file reading
@@ -74,4 +74,4 @@ The migration and the merge (standing yes). No paid test.
 3. Simulations last in the background, so they can take longer when files are being read? **Yes.**
 
 ### Owner approval
-Needed: yes (`schema`). Given on: —
+Needed: yes (`schema`). Given on: 2027-01-01, 08:36 UTC, "Yes, build it" on the card for this plan, with its recommendations (project thread "Find parts not ready for production").
