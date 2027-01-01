@@ -138,6 +138,13 @@ Pins raised, none loosened: column grants, audit actions, diary writes 16 to 19.
 Ran: `make test` `10173 passed, 2 skipped`, web `6215 passed`; diary, job-role and audit integration files `561 passed, 2 skipped`;
 `make tenant-isolation` `2313 passed`; lint, typecheck 0; imports `27 kept, 0 broken`; contract-check in sync. The whole integration stage is CI's.
 
+**Part 3, web (2027-01-01):** the page and menu line, the mark and window (give, undo), "סקירה", `he`/`en`, `diary-gift.spec.ts`.
+Client in new `api/diary-gift.ts`. The AI's answer in that test is scripted in `tests/e2e/support/chat_api.py` (no paid call).
+Kit over canvas: the AI and "given" buttons are secondary; the wait says months for the chosen number, not "half a year".
+The menu's expected count in `app-sidebar.test.tsx` went 6 to 7. Wording question: T373-1. Pictures: `evidence/T373/` (`design-*` are the canvas).
+Ran: web `6317 passed`; `diary`, `overview` and `diary-gift` browser tests `5 passed`, then `diary-gift` again `1 passed`; lint,
+typecheck, build 0; imports `27 kept, 0 broken`. **Not done:** demo, `--set gift`, docs, paid run, `make demo-gift` (AC 20).
+
 ---
 
 ## Review — one round

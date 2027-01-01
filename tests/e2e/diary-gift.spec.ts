@@ -201,16 +201,28 @@ test("מתנה ללקוח קבוע: set, due, given, undo, off, and the suggeste
 
   // Undo: due again.
   await page.goto(`${root}/diary`);
-  await grid.getByRole("button", { name: /^גל אביטן/ }).click();
-  await button(dialog, g("window.undo")).click();
+  await grid.getByRole("button", { name: /^גל אביטן/ }).press("Enter");
+  await button(dialog, g("window.undo")).press("Enter");
   await expect(box).toHaveAttribute("data-gift", "due");
   await expect(box.getByRole("heading")).toBeFocused();
-  await button(dialog, he("Diary.appointment.close")).click();
+  await page.keyboard.press("Escape");
   await expect(gal).toBeVisible();
 
   // On a phone, the list says it too.
   await page.setViewportSize({ width: 390, height: 900 });
   await expect(page.locator('[data-list] [data-mark="gift"]')).toHaveCount(1);
+
+  // The day and the window in English, once.
+  await page.goto(`${webUrl}/en${root}/diary`);
+  await expect(page.locator('[data-list] [data-mark="gift"]')).toHaveText(en.Diary.day.gift);
+  await noSidewaysScroll(page);
+  await shot(page, "gift-day-en-390");
+  await page
+    .locator("[data-list]")
+    .getByRole("button", { name: /גל אביטן/ })
+    .press("Enter");
+  await expect(button(dialog, en.Diary.gift.window.give)).toBeVisible();
+  await shot(page, "gift-window-due-en-390", false);
 
   // ---- a changed number, and off ----------------------------------------------------------------------------------
   await page.setViewportSize({ width: 1280, height: 900 });
