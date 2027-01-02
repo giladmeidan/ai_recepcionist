@@ -1,7 +1,13 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { addDays, instantAt, localDay } from "../../apps/web/src/business/diary-time";
 import en from "../../apps/web/messages/en.json";
-import { connectWhatsapp, emailOf, runBusinessSql, runTag } from "./support/admin-sql";
+import {
+  connectWhatsapp,
+  emailOf,
+  runBusinessSql,
+  runTag,
+  setDiaryMode,
+} from "./support/admin-sql";
 import { callApi } from "./support/api";
 import { signUp } from "./support/auth";
 import { newBusiness } from "./support/details";
@@ -93,7 +99,7 @@ test("יומן: block, no-show, add, move and cancel by the business's clock", a
   });
   const api = `/v1/businesses/${id}`;
   const path = `/businesses/${id}/diary`;
-  await callApi(page, "PUT", `${api}/diary/mode`, { mode: "own" });
+  setDiaryMode(id, "own");
 
   // Nobody on the team yet: the diary leads there.
   await page.goto(path);
@@ -424,7 +430,7 @@ test("יומן: block, no-show, add, move and cancel by the business's clock", a
   await expect(grid.locator('[data-busy="blocked"]')).toHaveCount(0);
 
   // Google: the page says so and offers nothing.
-  await callApi(page, "PUT", `${api}/diary/mode`, { mode: "google" });
+  setDiaryMode(id, "google");
   await page.reload();
   await expect(page.getByRole("main")).toContainText(d("day.google"));
   await expect(page.getByRole("main").getByRole("button")).toHaveCount(0);
@@ -442,7 +448,7 @@ test("יומן: what the customer changed is marked, until the desk moves it", a
   });
   const api = `/v1/businesses/${id}`;
   const path = `/businesses/${id}/diary?day=${later}`;
-  await callApi(page, "PUT", `${api}/diary/mode`, { mode: "own" });
+  setDiaryMode(id, "own");
   const cut = (
     await callApi<{ id: string }>(page, "POST", `${api}/brain/services`, {
       name: "תספורת",

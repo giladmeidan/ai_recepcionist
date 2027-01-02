@@ -1312,27 +1312,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/businesses/{business_id}/diary/mode": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Set Diary Mode
-         * @description Book through Google or in our diary. No appointment is moved, copied or
-         *     cancelled. Owner or administrator only.
-         */
-        put: operations["set_diary_mode"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/businesses/{business_id}/diary/settings": {
         parameters: {
             query?: never;
@@ -1397,6 +1376,163 @@ export interface paths {
          */
         put: operations["save_diary_staff"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/diary/switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Diary Switch
+         * @description What is ahead in Google, for the owner to decide on. Google is read now, for up
+         *     to 20 seconds. Nothing is written. Owner or administrator only.
+         */
+        get: operations["get_diary_switch"];
+        put?: never;
+        /**
+         * Switch To Own Diary
+         * @description Move to our diary as the owner decided: appointments, blocks and mode together,
+         *     or nothing. `outcome` is `switched`, or `changed` with the new list when anything is
+         *     different from what was pressed on. Again after it moved: `switched`. Owner or
+         *     administrator only.
+         */
+        post: operations["switch_to_own_diary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/diary/switch/back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Diary Switch Back
+         * @description What going back to Google will do, or how far it is (`paused_at`). Google that
+         *     cannot be read is said in `google`. Nothing is written. Owner or administrator
+         *     only.
+         */
+        get: operations["get_diary_switch_back"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/diary/switch/back/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy Diary To Google
+         * @description Copy the next few appointments (at most 5, about half a minute at worst). Call it
+         *     with the `after` it answered until that is null. Safe to call again. Owner or
+         *     administrator only.
+         */
+        post: operations["copy_diary_to_google"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/diary/switch/back/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish Diary Switch Back
+         * @description Book in Google from now on. Google is read first: `outcome` is `switched`, or
+         *     `incomplete` with what is still missing there, and then the pause goes on. Again
+         *     after it changed: `switched`. Owner or administrator only.
+         */
+        post: operations["finish_diary_switch_back"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/diary/switch/back/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Leave Own Diary
+         * @description Back to Google with nothing copied, on the owner's own confirmation. Owner or
+         *     administrator only.
+         */
+        post: operations["leave_own_diary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/diary/switch/back/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Diary Switch Back
+         * @description Pause the diary, so that what is copied stands still. Again: where it stands.
+         *     Owner or administrator only.
+         */
+        post: operations["start_diary_switch_back"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/diary/switch/back/stay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stay On Own Diary
+         * @description End the pause at once, and then take this attempt's copies out of Google; what is
+         *     not gone is named, and the same call tries it again. Owner or administrator only.
+         */
+        post: operations["stay_on_own_diary"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2574,6 +2710,172 @@ export interface components {
             /** Version */
             version: number;
         };
+        BackAnswer: components["schemas"]["SwitchDone"] | components["schemas"]["BackIncomplete"];
+        /**
+         * BackAppointment
+         * @description An appointment of our diary, at its time here, with the event of its own that
+         *     stands in Google, if it is about one: its id, its times there and `version`, which
+         *     says exactly what the owner saw. `booked`: False for one that was cancelled here, or
+         *     whose customer did not come.
+         */
+        BackAppointment: {
+            /**
+             * Appointment Id
+             * Format: uuid
+             */
+            appointment_id: string;
+            /** Booked */
+            booked: boolean;
+            /** Customer Name */
+            customer_name: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /** Event Id */
+            event_id?: string | null;
+            /**
+             * Google All Day
+             * @default false
+             */
+            google_all_day: boolean;
+            /** Google Ends At */
+            google_ends_at?: string | null;
+            /**
+             * Google Series
+             * @default false
+             */
+            google_series: boolean;
+            /** Google Starts At */
+            google_starts_at?: string | null;
+            /** Person */
+            person: string;
+            /** Service Name */
+            service_name: string;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /** Version */
+            version?: string | null;
+        };
+        /**
+         * BackChoice
+         * @description The owner's word on one conflict, about the version they saw and no other.
+         */
+        BackChoice: {
+            /** Event Id */
+            event_id: string;
+            keep: components["schemas"]["Keep"];
+            /** Version */
+            version: string;
+        };
+        /**
+         * BackCopyRequest
+         * @description `after`: the last batch's own `after`; None begins again.
+         */
+        BackCopyRequest: {
+            /** After */
+            after?: string | null;
+            /**
+             * Choices
+             * @default []
+             */
+            choices: components["schemas"]["BackChoice"][];
+        };
+        /**
+         * BackFinishRequest
+         * @description `choices`: the owner's word on the conflicts, all of them each time: nothing of
+         *     them is stored.
+         */
+        BackFinishRequest: {
+            /**
+             * Choices
+             * @default []
+             */
+            choices: components["schemas"]["BackChoice"][];
+        };
+        /**
+         * BackIncomplete
+         * @description The mode did not change: Google does not have everything. What is left.
+         */
+        BackIncomplete: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            outcome: "incomplete";
+            view: components["schemas"]["BackView"];
+        };
+        /**
+         * BackLeaveRequest
+         * @description `confirmed`: the owner's own yes to leaving with nothing copied.
+         */
+        BackLeaveRequest: {
+            /**
+             * Confirmed
+             * @default false
+             */
+            confirmed: boolean;
+        };
+        /**
+         * BackStay
+         * @description The salon stays on our diary and books again. `left`: copies that Google could
+         *     not be asked to remove; `edited`: copies the owner changed, which stay there;
+         *     `unknown`: copies Google never answered for and does not have now, which may still
+         *     come. "Stay" again after a few minutes tells.
+         */
+        BackStay: {
+            /** Edited */
+            edited: components["schemas"]["BackAppointment"][];
+            /** Left */
+            left: components["schemas"]["BackAppointment"][];
+            /** Unknown */
+            unknown: components["schemas"]["BackAppointment"][];
+        };
+        /**
+         * BackStep
+         * @description What one batch did. `after` is where the next one goes on, None when this was the
+         *     last. `failed`: Google did not confirm them; a run from the start tries them
+         *     again.
+         */
+        BackStep: {
+            /** After */
+            after: string | null;
+            /** Conflicts */
+            conflicts: components["schemas"]["BackAppointment"][];
+            /** Copied */
+            copied: number;
+            /** Failed */
+            failed: components["schemas"]["BackAppointment"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * BackView
+         * @description Where the way back stands. Read before it starts it says what will happen; during
+         *     it, what is left. All but `paused_at`, `total` and `copied` need Google
+         *     (`google` is `read`), and are empty without it.
+         */
+        BackView: {
+            /** Conflicts */
+            conflicts: components["schemas"]["BackAppointment"][];
+            /** Copied */
+            copied: number;
+            google: components["schemas"]["GoogleRead"];
+            /** Paused At */
+            paused_at: string | null;
+            /** Removals */
+            removals: components["schemas"]["BackAppointment"][];
+            /** To Add */
+            to_add: number;
+            /** To Move */
+            to_move: number;
+            /** Total */
+            total: number;
+        };
         /**
          * BillingView
          * @description `subscription` is null until one is started. `placeholder_prices`: the catalog
@@ -2586,6 +2888,11 @@ export interface components {
             placeholder_prices: boolean;
             subscription: components["schemas"]["SubscriptionView"] | null;
         };
+        /**
+         * BlockFor
+         * @enum {string}
+         */
+        BlockFor: "everyone" | "person" | "nobody";
         /**
          * BlockRequest
          * @description The reason is optional and one of four codes (the screen words them).
@@ -3243,7 +3550,11 @@ export interface components {
          * @enum {string}
          */
         DetailKind: "shekels" | "hours";
-        /** DiarySettings */
+        /**
+         * DiarySettings
+         * @description `paused_at`: since when nothing in our diary can be booked or changed, because
+         *     its appointments are being copied back to Google (T354); None: no pause.
+         */
         DiarySettings: {
             /** @default never */
             approval: components["schemas"]["Approval"];
@@ -3274,6 +3585,8 @@ export interface components {
             min_notice_minutes: number;
             /** @default google */
             mode: components["schemas"]["Mode"];
+            /** Paused At */
+            paused_at?: string | null;
             /**
              * Questions
              * @default []
@@ -3588,7 +3901,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "draft_not_ready" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable" | "not_paused" | "window_closed" | "already_paused" | "chat_over" | "contact_blocked" | "no_phone" | "request_too_large" | "rate_limited" | "business_limit_reached" | "diary_off" | "diary_mode_refused" | "time_taken" | "time_not_free" | "appointment_state" | "diary_draft_unchecked";
+        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "draft_not_ready" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable" | "not_paused" | "window_closed" | "already_paused" | "chat_over" | "contact_blocked" | "no_phone" | "request_too_large" | "rate_limited" | "business_limit_reached" | "diary_off" | "diary_mode_refused" | "diary_switch_refused" | "diary_paused" | "time_taken" | "time_not_free" | "appointment_state" | "diary_draft_unchecked";
         /** ErrorDetail */
         ErrorDetail: {
             /** Loc */
@@ -3601,6 +3914,17 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             error: components["schemas"]["ErrorBody"];
+        };
+        /**
+         * EventChoice
+         * @description Whose time an event, or a whole series, blocks. `staff_id` for one person.
+         */
+        EventChoice: {
+            block: components["schemas"]["BlockFor"];
+            /** Key */
+            key: string;
+            /** Staff Id */
+            staff_id?: string | null;
         };
         /**
          * FactRef
@@ -3879,6 +4203,12 @@ export interface components {
              */
             status: "connected" | "needs_reconnect";
         };
+        /**
+         * GoogleRead
+         * @description What the view knows of Google.
+         * @enum {string}
+         */
+        GoogleRead: "read" | "none" | "unreadable";
         /** GroupReadiness */
         GroupReadiness: {
             /** Done */
@@ -4443,6 +4773,11 @@ export interface components {
             /** Quantity */
             quantity: number;
         };
+        /**
+         * Keep
+         * @enum {string}
+         */
+        Keep: "google" | "ours";
         /** LeadView */
         LeadView: {
             /**
@@ -4652,10 +4987,6 @@ export interface components {
          * @enum {string}
          */
         Mode: "google" | "own";
-        /** ModeRequest */
-        ModeRequest: {
-            mode: components["schemas"]["Mode"];
-        };
         /**
          * MoveRequest
          * @description The length does not change. No `staff_id`: the same person.
@@ -5104,6 +5435,19 @@ export interface components {
              * Format: date-time
              */
             start: string;
+        };
+        /** PersonChoice */
+        PersonChoice: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Staff Id
+             * Format: uuid
+             */
+            staff_id: string;
         };
         /**
          * PhoneView
@@ -6324,6 +6668,163 @@ export interface components {
              * Format: uuid
              */
             service_id: string;
+        };
+        SwitchAnswer: components["schemas"]["SwitchDone"] | components["schemas"]["SwitchChanged"];
+        /**
+         * SwitchAppointment
+         * @description An appointment whose event still stands in Google, at the event's time now: a
+         *     booking the receptionist made (`id` is the booking's), or one that is in our diary
+         *     already and was changed in Google since (`id` is the appointment's). `staff_id` is
+         *     filled in only where nothing is guessed: the one active person, or whoever had it in
+         *     our diary before. `too_long`: it is an all-day event now, or longer than a day, and
+         *     cannot be an appointment until it is changed in Google.
+         */
+        SwitchAppointment: {
+            /** Customer Name */
+            customer_name: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Phone */
+            phone: string;
+            /** Service Name */
+            service_name: string;
+            /** Staff Id */
+            staff_id?: string | null;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * Too Long
+             * @default false
+             */
+            too_long: boolean;
+        };
+        /**
+         * SwitchChanged
+         * @description Nothing was written: something changed since the list that was pressed on. The
+         *     new one, to decide on again.
+         */
+        SwitchChanged: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            outcome: "changed";
+            seen: components["schemas"]["SwitchList"];
+        };
+        /**
+         * SwitchDone
+         * @description The business books in the other calendar from now on, or did already.
+         */
+        SwitchDone: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            outcome: "switched";
+            settings: components["schemas"]["DiarySettings"];
+        };
+        /**
+         * SwitchEvent
+         * @description Another event that takes time, or a whole series as one line: `starts_at` and
+         *     `ends_at` are the next one's, `times` how many there are in the days read.
+         */
+        SwitchEvent: {
+            /** All Day */
+            all_day: boolean;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /** Key */
+            key: string;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /** Times */
+            times: number;
+            /** Title */
+            title: string;
+        };
+        /**
+         * SwitchList
+         * @description What is ahead in Google, read from `seen_at` to `until`. The press sends back
+         *     `seen_at` and `fingerprint`, which say exactly what the owner saw.
+         */
+        SwitchList: {
+            /** Already Here */
+            already_here: number;
+            /** Appointments */
+            appointments: components["schemas"]["SwitchAppointment"][];
+            /** Blocks Kept */
+            blocks_kept: number;
+            /** Cancelled Here */
+            cancelled_here: components["schemas"]["SwitchAppointment"][];
+            /** Events */
+            events: components["schemas"]["SwitchEvent"][];
+            /** Fingerprint */
+            fingerprint: string;
+            /** Gone */
+            gone: components["schemas"]["SwitchAppointment"][];
+            /** Google Read */
+            google_read: boolean;
+            /** Not Read */
+            not_read: components["schemas"]["SwitchAppointment"][];
+            /** Removed */
+            removed: components["schemas"]["SwitchAppointment"][];
+            /**
+             * Seen At
+             * Format: date-time
+             */
+            seen_at: string;
+            /**
+             * Until
+             * Format: date-time
+             */
+            until: string;
+        };
+        /**
+         * SwitchPress
+         * @description The owner's press. An event with no choice blocks everyone; an appointment with
+         *     no person is refused. `come_back`: those of `cancelled_here` to book again, each
+         *     with its person; the others stay cancelled.
+         */
+        SwitchPress: {
+            /**
+             * Appointments
+             * @default []
+             */
+            appointments: components["schemas"]["PersonChoice"][];
+            /**
+             * Come Back
+             * @default []
+             */
+            come_back: components["schemas"]["PersonChoice"][];
+            /**
+             * Events
+             * @default []
+             */
+            events: components["schemas"]["EventChoice"][];
+            /** Fingerprint */
+            fingerprint: string;
+            /**
+             * Seen At
+             * Format: date-time
+             */
+            seen_at: string;
         };
         /** TakeOverView */
         TakeOverView: {
@@ -11423,7 +11924,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description diary_off, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state (`type` is the state, or `key_used`: the key made another booking). Nothing was written. */
+            /** @description diary_off, diary_paused, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state (`type` is the state, or `key_used`: the key made another booking). Nothing was written. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11586,7 +12087,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description diary_off, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state (`type` is the state, or `key_used`: the key made another booking). Nothing was written. */
+            /** @description diary_off, diary_paused, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state (`type` is the state, or `key_used`: the key made another booking). Nothing was written. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11784,7 +12285,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description diary_off, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state (`type` is the state, or `key_used`: the key made another booking). Nothing was written. */
+            /** @description diary_off, diary_paused, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state (`type` is the state, or `key_used`: the key made another booking). Nothing was written. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11883,7 +12384,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description diary_off, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state (`type` is the state, or `key_used`: the key made another booking). Nothing was written. */
+            /** @description diary_off, diary_paused, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state (`type` is the state, or `key_used`: the key made another booking). Nothing was written. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -12968,104 +13469,6 @@ export interface operations {
             };
         };
     };
-    set_diary_mode: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                business_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ModeRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DiarySettings"];
-                };
-            };
-            /** @description No valid access token. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description The caller's role may not do this. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not there, or not the caller's (the same answer). */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description diary_mode_refused: `own` is for the local setup only. diary_draft_unchecked: the draft has items to check, one detail each. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description The input is not valid. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Error. The body is the error envelope; error.code says which. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
     get_diary_settings: {
         parameters: {
             query?: never;
@@ -13477,6 +13880,774 @@ export interface operations {
             };
         };
     };
+    get_diary_switch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SwitchList"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description diary_switch_refused, `type` is the reason: already_ours, no_team, google_unreadable, too_many_events, booking_in_progress. Or diary_mode_refused (`own` is for the local setup only), or diary_draft_unchecked (one detail per item to check). Nothing was written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    switch_to_own_diary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SwitchPress"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SwitchAnswer"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description diary_switch_refused, `type` is the reason: already_ours, no_team, google_unreadable, too_many_events, booking_in_progress, unknown_choice, person_missing, person_not_active, event_too_long, same_hour. Or diary_mode_refused (`own` is for the local setup only), or diary_draft_unchecked (one detail per item to check). Nothing was written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_diary_switch_back: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description diary_switch_refused, `type` is the reason: already_google. Nothing was written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    copy_diary_to_google: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackCopyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackStep"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description diary_switch_refused, `type` is the reason: already_google, not_paused, no_google, google_unreadable. Nothing was written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    finish_diary_switch_back: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackFinishRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackAnswer"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description diary_switch_refused, `type` is the reason: not_paused, no_google, google_unreadable. Nothing was written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    leave_own_diary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackLeaveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiarySettings"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description diary_switch_refused, `type` is the reason: not_confirmed. Nothing was written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    start_diary_switch_back: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description diary_switch_refused, `type` is the reason: already_google, no_google, google_unreadable. Nothing was written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    stay_on_own_diary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackStay"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description diary_switch_refused, `type` is the reason: already_google. Nothing was written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     list_diary_time_off: {
         parameters: {
             query: {
@@ -13598,7 +14769,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description entry_limit_reached. */
+            /** @description entry_limit_reached or diary_paused. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -13684,6 +14855,15 @@ export interface operations {
             };
             /** @description Not there, or not the caller's (the same answer). */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description diary_paused. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

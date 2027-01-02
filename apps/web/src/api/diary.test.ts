@@ -200,14 +200,51 @@ describe("writes", () => {
     expect(gone.mock.calls[0]).toMatchObject([`${BASE}/time-off/${OTHER}`, { method: "DELETE" }]);
   });
 
-  it("switches the mode, and says when it is refused", async () => {
-    const fetcher = answering(200, { mode: "own" });
+  // T354: until the switch has its page, only a business with nothing to decide on.
+  const KINDS = ["appointments", "events", "removed", "cancelled_here", "gone", "not_read"];
+  const SEEN = {
+    seen_at: "2027-01-05T08:00:00Z",
+    fingerprint: "a".repeat(64),
+    ...Object.fromEntries(KINDS.map((name) => [name, [] as unknown[]])),
+  };
+  const inTurn = (...bodies: unknown[]) => {
+    const fetcher = vi.fn<Fetch>();
+    for (const body of bodies) {
+      fetcher.mockResolvedValueOnce(new Response(JSON.stringify(body), { status: 200 }));
+    }
+    return fetcher;
+  };
+
+  it("moves to our diary by pressing on the list as it is now, and says when it is refused", async () => {
+    const fetcher = inTurn({ outcome: "changed", seen: SEEN }, { outcome: "switched" });
     expect(await setDiaryMode(TOKEN, ID, "own", options(fetcher))).toEqual({ status: "ok" });
-    expect(fetcher.mock.calls[0]).toMatchObject([`${BASE}/mode`, { method: "PUT" }]);
+    expect(fetcher.mock.calls[1]).toMatchObject([`${BASE}/switch`, { method: "POST" }]);
+    expect(JSON.parse(String(fetcher.mock.calls[1]![1].body))).toEqual({
+      seen_at: SEEN.seen_at,
+      fingerprint: SEEN.fingerprint,
+    });
     const refused = answering(409, error("diary_mode_refused"));
     expect(await setDiaryMode(TOKEN, ID, "own", options(refused))).toEqual({
       status: "mode_refused",
     });
+  });
+
+  it.each(KINDS)("does not move over %s that the owner has not seen", async (name) => {
+    const fetcher = inTurn({ outcome: "changed", seen: { ...SEEN, [name]: [{}] } });
+    expect(await setDiaryMode(TOKEN, ID, "own", options(fetcher))).toEqual({ status: "error" });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes back to Google only with no appointment ahead", async () => {
+    const fetcher = inTurn({ total: 0 }, { mode: "google" });
+    expect(await setDiaryMode(TOKEN, ID, "google", options(fetcher))).toEqual({ status: "ok" });
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+      `${BASE}/switch/back`,
+      `${BASE}/switch/back/leave`,
+    ]);
+    const ahead = inTurn({ total: 1 });
+    expect(await setDiaryMode(TOKEN, ID, "google", options(ahead))).toEqual({ status: "error" });
+    expect(ahead).toHaveBeenCalledTimes(1);
   });
 });
 

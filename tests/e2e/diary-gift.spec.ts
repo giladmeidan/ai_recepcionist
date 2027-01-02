@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { addDays, instantAt, localDay } from "../../apps/web/src/business/diary-time";
 import en from "../../apps/web/messages/en.json";
 import words from "../../apps/web/messages/he.json";
-import { addMember, emailOf, runBusinessSql, runTag } from "./support/admin-sql";
+import { addMember, emailOf, runBusinessSql, runTag, setDiaryMode } from "./support/admin-sql";
 import { callApi } from "./support/api";
 import { signUp } from "./support/auth";
 import { he } from "./support/messages";
@@ -107,7 +107,7 @@ test("מתנה ללקוח קבוע: set, due, given, undo, off, and the suggeste
   });
   const api = `/v1/businesses/${id}`;
   const root = `/businesses/${id}`;
-  await callApi(page, "PUT", `${api}/diary/mode`, { mode: "own" });
+  setDiaryMode(id, "own");
   const service = (
     await callApi<{ id: string }>(page, "POST", `${api}/brain/services`, {
       name: "תספורת",

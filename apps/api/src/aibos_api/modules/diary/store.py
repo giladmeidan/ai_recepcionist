@@ -22,8 +22,8 @@ MANAGERS = frozenset({Role.OWNER, Role.ADMINISTRATOR})
 
 _NO_OVERLAP = "diary_appointments_no_overlap"
 _RULES = (
-    "mode, template, min_notice_minutes, horizon_days, gap_minutes, step_minutes, "
-    "cancel_until_minutes, customer_picks_staff, approval, questions"
+    "mode, paused_at, template, min_notice_minutes, horizon_days, gap_minutes, "
+    "step_minutes, cancel_until_minutes, customer_picks_staff, approval, questions"
 )
 _BOOKED_BETWEEN = (
     "business_id = :b and status = 'booked' "
@@ -72,9 +72,8 @@ async def paused_since(
 async def refuse_paused(session: AsyncSession, business_id: uuid.UUID) -> None:
     if await paused_since(session, business_id) is not None:
         raise refused(
-            ErrorCode.DIARY_OFF,
+            ErrorCode.DIARY_PAUSED,
             "The appointments are being copied back to Google.",
-            ["paused"],
         )
 
 

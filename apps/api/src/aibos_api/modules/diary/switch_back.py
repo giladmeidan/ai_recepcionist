@@ -60,7 +60,12 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
+from aibos_api.modules.audit.service import (
+    AuditAction,
+    AuditTarget,
+    AuditValue,
+    record,
+)
 from aibos_api.modules.diary.calendar_adapter import request_key_of
 from aibos_api.modules.diary.copies import (
     KEPT,
@@ -481,13 +486,22 @@ async def start_back(
         await require_role(session, business_id, MANAGERS)
         await take_write_lock(session, business_id)
         await _own(session, business_id)
-        await session.execute(
-            text(
-                "update public.diary_settings set paused_at = clock_timestamp(), "
-                "updated_at = now() where business_id = :b and paused_at is null"
-            ),
-            {"b": business_id},
-        )
+        if await paused_since(session, business_id) is None:
+            await session.execute(
+                text(
+                    "update public.diary_settings set paused_at = clock_timestamp(), "
+                    "updated_at = now() where business_id = :b"
+                ),
+                {"b": business_id},
+            )
+            account = await google_account(session, business_id)
+            rows = await ahead(session, business_id, now, account)
+            await _audit(
+                session,
+                business_id,
+                AuditAction.DIARY_COPY_STARTED,
+                {"appointments": len(rows)},
+            )
     # Read again: a booking may have come first.
     return await back_view(scope, business_id, now, google=google, bookings=bookings)
 
@@ -813,15 +827,29 @@ async def _to_google(
         ),
         {"b": business_id},
     )
+    await _audit(
+        session,
+        business_id,
+        AuditAction.DIARY_MODE_CHANGED,
+        {"mode": Mode.GOOGLE.value, "copied": bool(counts), **counts},
+    )
+    return await read_settings(session, business_id)
+
+
+async def _audit(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    action: AuditAction,
+    payload: Mapping[str, AuditValue],
+) -> None:
     await record(
         session,
         business_id=business_id,
-        action=AuditAction.DIARY_MODE_CHANGED,
+        action=action,
         target_type=AuditTarget.BUSINESS,
         target_id=business_id,
-        payload={"mode": Mode.GOOGLE.value, "copied": bool(counts), **counts},
+        payload=payload,
     )
-    return await read_settings(session, business_id)
 
 
 async def leave_without_google(
@@ -865,6 +893,13 @@ async def stay_here(
             )
         account = await google_account(session, business_id)
         back = await given_up(session, business_id)
+        if paused_at is not None:
+            await _audit(
+                session,
+                business_id,
+                AuditAction.DIARY_COPY_STOPPED,
+                {"copies": len(back)},
+            )
     left = {one.link.event_id: one for one in back if one.link is not None}
     edited: list[Linked] = []
     unknown: list[Linked] = []

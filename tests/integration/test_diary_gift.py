@@ -326,7 +326,7 @@ async def test_a_rule_that_is_not_one_is_422_and_nothing_is_written(
 
 
 async def test_on_google_the_rule_is_not_saved(gift: Gift) -> None:
-    await gift.ok("PUT", "/mode", {"mode": "google"})
+    await gift.google()
     body = {"visits": 5, "gift": GIFT, "on": True}
     assert code(await gift.call("PUT", "/gift", body))[:2] == (409, "diary_off")
     assert gift.stored() == ["-|-|-"]
@@ -502,7 +502,7 @@ async def test_a_refused_press_writes_nothing(
     if what == "off":
         await gift.rule(on=False)
     if what == "google":
-        await gift.ok("PUT", "/mode", {"mode": "google"})
+        await gift.google()
     answer = await gift.give(target)
     assert code(answer) == (409, "appointment_state", [refusal])
     # Undo of what holds no mark changes nothing, or is refused the same way.
@@ -616,7 +616,7 @@ async def test_off_or_on_google_no_history_is_read_and_the_day_is_as_before(
     today = gift.visit(0, "07:00")
     if what == "google":
         await gift.on(3)
-        await gift.ok("PUT", "/mode", {"mode": "google"})
+        await gift.google()
     with statements() as seen:
         day = await gift.day()
         rule = await gift.ok("GET", "/gift")
@@ -633,7 +633,7 @@ async def test_off_or_on_google_no_history_is_read_and_the_day_is_as_before(
             assert code(answer)[:2] == (409, "diary_off")
         assert history_reads(seen) == []
         # Back to our diary: the count is what it was.
-        await gift.ok("PUT", "/mode", {"mode": "own"})
+        await gift.own()
         assert (await gift.marks())[today][:2] == (1, False)
     assert gift.model.requests == []
 

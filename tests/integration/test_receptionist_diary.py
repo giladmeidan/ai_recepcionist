@@ -510,7 +510,7 @@ async def test_a_simulation_and_a_diary_switched_off_book_nothing(
     simulated = await world.book(chat, 10, "נועה", simulation=True)
     assert simulated.error_code == "not_available"
     assert (await world.look(chat, simulation=True)).error_code == "not_available"
-    await world.diary.ok("PUT", "/mode", {"mode": "google"})
+    await world.diary.google()
     assert (await world.book(chat, 10, "נועה")).error_code == "no_calendar"
     assert (await world.look(chat)).error_code == "no_calendar"
     assert_counts(world, 0, 0)

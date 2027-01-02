@@ -61,6 +61,7 @@ from aibos_api.modules.channels.whatsapp_connect import (
 from aibos_api.modules.diary.calendar_adapter import OwnDiaries
 from aibos_api.modules.diary.router import router as diary_router
 from aibos_api.modules.diary.router import shared_router as diary_shared_router
+from aibos_api.modules.diary.switch_routes import router as diary_switch_router
 from aibos_api.modules.diary.team_hours import DiaryTeamHours
 from aibos_api.modules.identity.router import router as identity_router
 from aibos_api.modules.identity.service import create_token_verifier
@@ -85,6 +86,7 @@ from aibos_api.modules.simulation.service import RunsReader, agent_prompt_versio
 from aibos_api.modules.snapshots.router import router as snapshots_router
 from aibos_api.modules.sources.jobs import SOURCE_JOBS
 from aibos_api.modules.sources.router import router as sources_router
+from aibos_api.modules.tools.switch_reads import SwitchBookings
 
 # One request to Google (a refresh, a free/busy, an insert): inside the 10 s bound of
 # one calendar call in `tools.booking`.
@@ -305,6 +307,9 @@ def create_app(
     )
     # Who of the team works when, for the short test of a small change (T385).
     app.state.team_hours = DiaryTeamHours()
+    # Her own bookings, as a switch of diaries asks for them (T354): `diary` knows only
+    # the Protocol.
+    app.state.own_bookings = SwitchBookings()
     # Fetches nothing until the first token, so the app starts while Auth is down.
     app.state.token_verifier = create_token_verifier(settings)
     # Inside the request-context middleware, so a 413 carries the request ID; before
@@ -329,6 +334,7 @@ def create_app(
     app.include_router(billing_router)
     app.include_router(diary_router)
     app.include_router(diary_shared_router)
+    app.include_router(diary_switch_router)
     install_event_streams(app)
     return app
 

@@ -487,6 +487,380 @@
         "title": "AvailabilityRead",
         "type": "object"
       },
+      "BackAnswer": {
+        "discriminator": {
+          "mapping": {
+            "incomplete": "#/components/schemas/BackIncomplete",
+            "switched": "#/components/schemas/SwitchDone"
+          },
+          "propertyName": "outcome"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SwitchDone"
+          },
+          {
+            "$ref": "#/components/schemas/BackIncomplete"
+          }
+        ]
+      },
+      "BackAppointment": {
+        "additionalProperties": false,
+        "description": "An appointment of our diary, at its time here, with the event of its own that\nstands in Google, if it is about one: its id, its times there and `version`, which\nsays exactly what the owner saw. `booked`: False for one that was cancelled here, or\nwhose customer did not come.",
+        "properties": {
+          "appointment_id": {
+            "format": "uuid",
+            "title": "Appointment Id",
+            "type": "string"
+          },
+          "booked": {
+            "title": "Booked",
+            "type": "boolean"
+          },
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "ends_at": {
+            "format": "date-time",
+            "title": "Ends At",
+            "type": "string"
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "google_all_day": {
+            "default": false,
+            "title": "Google All Day",
+            "type": "boolean"
+          },
+          "google_ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Google Ends At"
+          },
+          "google_series": {
+            "default": false,
+            "title": "Google Series",
+            "type": "boolean"
+          },
+          "google_starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Google Starts At"
+          },
+          "person": {
+            "title": "Person",
+            "type": "string"
+          },
+          "service_name": {
+            "title": "Service Name",
+            "type": "string"
+          },
+          "starts_at": {
+            "format": "date-time",
+            "title": "Starts At",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "appointment_id",
+          "service_name",
+          "customer_name",
+          "person",
+          "starts_at",
+          "ends_at",
+          "booked"
+        ],
+        "title": "BackAppointment",
+        "type": "object"
+      },
+      "BackChoice": {
+        "additionalProperties": false,
+        "description": "The owner's word on one conflict, about the version they saw and no other.",
+        "properties": {
+          "event_id": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Event Id",
+            "type": "string"
+          },
+          "keep": {
+            "$ref": "#/components/schemas/Keep"
+          },
+          "version": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "version",
+          "keep"
+        ],
+        "title": "BackChoice",
+        "type": "object"
+      },
+      "BackCopyRequest": {
+        "additionalProperties": false,
+        "description": "`after`: the last batch's own `after`; None begins again.",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "choices": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BackChoice"
+            },
+            "maxItems": 500,
+            "title": "Choices",
+            "type": "array"
+          }
+        },
+        "title": "BackCopyRequest",
+        "type": "object"
+      },
+      "BackFinishRequest": {
+        "additionalProperties": false,
+        "description": "`choices`: the owner's word on the conflicts, all of them each time: nothing of\nthem is stored.",
+        "properties": {
+          "choices": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BackChoice"
+            },
+            "maxItems": 500,
+            "title": "Choices",
+            "type": "array"
+          }
+        },
+        "title": "BackFinishRequest",
+        "type": "object"
+      },
+      "BackIncomplete": {
+        "additionalProperties": false,
+        "description": "The mode did not change: Google does not have everything. What is left.",
+        "properties": {
+          "outcome": {
+            "const": "incomplete",
+            "default": "incomplete",
+            "title": "Outcome",
+            "type": "string"
+          },
+          "view": {
+            "$ref": "#/components/schemas/BackView"
+          }
+        },
+        "required": [
+          "view"
+        ],
+        "title": "BackIncomplete",
+        "type": "object"
+      },
+      "BackLeaveRequest": {
+        "additionalProperties": false,
+        "description": "`confirmed`: the owner's own yes to leaving with nothing copied.",
+        "properties": {
+          "confirmed": {
+            "default": false,
+            "title": "Confirmed",
+            "type": "boolean"
+          }
+        },
+        "title": "BackLeaveRequest",
+        "type": "object"
+      },
+      "BackStay": {
+        "additionalProperties": false,
+        "description": "The salon stays on our diary and books again. `left`: copies that Google could\nnot be asked to remove; `edited`: copies the owner changed, which stay there;\n`unknown`: copies Google never answered for and does not have now, which may still\ncome. \"Stay\" again after a few minutes tells.",
+        "properties": {
+          "edited": {
+            "items": {
+              "$ref": "#/components/schemas/BackAppointment"
+            },
+            "title": "Edited",
+            "type": "array"
+          },
+          "left": {
+            "items": {
+              "$ref": "#/components/schemas/BackAppointment"
+            },
+            "title": "Left",
+            "type": "array"
+          },
+          "unknown": {
+            "items": {
+              "$ref": "#/components/schemas/BackAppointment"
+            },
+            "title": "Unknown",
+            "type": "array"
+          }
+        },
+        "required": [
+          "left",
+          "edited",
+          "unknown"
+        ],
+        "title": "BackStay",
+        "type": "object"
+      },
+      "BackStep": {
+        "additionalProperties": false,
+        "description": "What one batch did. `after` is where the next one goes on, None when this was the\nlast. `failed`: Google did not confirm them; a run from the start tries them\nagain.",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "conflicts": {
+            "items": {
+              "$ref": "#/components/schemas/BackAppointment"
+            },
+            "title": "Conflicts",
+            "type": "array"
+          },
+          "copied": {
+            "title": "Copied",
+            "type": "integer"
+          },
+          "failed": {
+            "items": {
+              "$ref": "#/components/schemas/BackAppointment"
+            },
+            "title": "Failed",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "after",
+          "total",
+          "copied",
+          "failed",
+          "conflicts"
+        ],
+        "title": "BackStep",
+        "type": "object"
+      },
+      "BackView": {
+        "additionalProperties": false,
+        "description": "Where the way back stands. Read before it starts it says what will happen; during\nit, what is left. All but `paused_at`, `total` and `copied` need Google\n(`google` is `read`), and are empty without it.",
+        "properties": {
+          "conflicts": {
+            "items": {
+              "$ref": "#/components/schemas/BackAppointment"
+            },
+            "title": "Conflicts",
+            "type": "array"
+          },
+          "copied": {
+            "title": "Copied",
+            "type": "integer"
+          },
+          "google": {
+            "$ref": "#/components/schemas/GoogleRead"
+          },
+          "paused_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused At"
+          },
+          "removals": {
+            "items": {
+              "$ref": "#/components/schemas/BackAppointment"
+            },
+            "title": "Removals",
+            "type": "array"
+          },
+          "to_add": {
+            "title": "To Add",
+            "type": "integer"
+          },
+          "to_move": {
+            "title": "To Move",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "paused_at",
+          "google",
+          "total",
+          "copied",
+          "to_add",
+          "to_move",
+          "removals",
+          "conflicts"
+        ],
+        "title": "BackView",
+        "type": "object"
+      },
       "BillingView": {
         "additionalProperties": false,
         "description": "`subscription` is null until one is started. `placeholder_prices`: the catalog\nis invented, so a screen must not present an amount as a real price.",
@@ -517,6 +891,15 @@
         ],
         "title": "BillingView",
         "type": "object"
+      },
+      "BlockFor": {
+        "enum": [
+          "everyone",
+          "person",
+          "nobody"
+        ],
+        "title": "BlockFor",
+        "type": "string"
       },
       "BlockRequest": {
         "additionalProperties": false,
@@ -1980,6 +2363,7 @@
       },
       "DiarySettings": {
         "additionalProperties": false,
+        "description": "`paused_at`: since when nothing in our diary can be booked or changed, because\nits appointments are being copied back to Google (T354); None: no pause.",
         "properties": {
           "approval": {
             "$ref": "#/components/schemas/Approval",
@@ -2021,6 +2405,18 @@
           "mode": {
             "$ref": "#/components/schemas/Mode",
             "default": "google"
+          },
+          "paused_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused At"
           },
           "questions": {
             "default": [],
@@ -3021,6 +3417,8 @@
           "business_limit_reached",
           "diary_off",
           "diary_mode_refused",
+          "diary_switch_refused",
+          "diary_paused",
           "time_taken",
           "time_not_free",
           "appointment_state",
@@ -3072,6 +3470,39 @@
           "error"
         ],
         "title": "ErrorEnvelope",
+        "type": "object"
+      },
+      "EventChoice": {
+        "additionalProperties": false,
+        "description": "Whose time an event, or a whole series, blocks. `staff_id` for one person.",
+        "properties": {
+          "block": {
+            "$ref": "#/components/schemas/BlockFor"
+          },
+          "key": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Key",
+            "type": "string"
+          },
+          "staff_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Staff Id"
+          }
+        },
+        "required": [
+          "key",
+          "block"
+        ],
+        "title": "EventChoice",
         "type": "object"
       },
       "FactRef": {
@@ -3762,6 +4193,16 @@
         ],
         "title": "GoogleCalendarCard",
         "type": "object"
+      },
+      "GoogleRead": {
+        "description": "What the view knows of Google.",
+        "enum": [
+          "read",
+          "none",
+          "unreadable"
+        ],
+        "title": "GoogleRead",
+        "type": "string"
       },
       "GroupReadiness": {
         "properties": {
@@ -5262,6 +5703,14 @@
         "title": "ItemView",
         "type": "object"
       },
+      "Keep": {
+        "enum": [
+          "google",
+          "ours"
+        ],
+        "title": "Keep",
+        "type": "string"
+      },
       "LeadView": {
         "additionalProperties": false,
         "properties": {
@@ -5860,19 +6309,6 @@
         ],
         "title": "Mode",
         "type": "string"
-      },
-      "ModeRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "mode": {
-            "$ref": "#/components/schemas/Mode"
-          }
-        },
-        "required": [
-          "mode"
-        ],
-        "title": "ModeRequest",
-        "type": "object"
       },
       "MoveRequest": {
         "additionalProperties": false,
@@ -6872,6 +7308,27 @@
           "end"
         ],
         "title": "PeriodView",
+        "type": "object"
+      },
+      "PersonChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "staff_id": {
+            "format": "uuid",
+            "title": "Staff Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "staff_id"
+        ],
+        "title": "PersonChoice",
         "type": "object"
       },
       "PhoneView": {
@@ -9877,6 +10334,304 @@
           "minutes"
         ],
         "title": "SuggestedLength",
+        "type": "object"
+      },
+      "SwitchAnswer": {
+        "discriminator": {
+          "mapping": {
+            "changed": "#/components/schemas/SwitchChanged",
+            "switched": "#/components/schemas/SwitchDone"
+          },
+          "propertyName": "outcome"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SwitchDone"
+          },
+          {
+            "$ref": "#/components/schemas/SwitchChanged"
+          }
+        ]
+      },
+      "SwitchAppointment": {
+        "additionalProperties": false,
+        "description": "An appointment whose event still stands in Google, at the event's time now: a\nbooking the receptionist made (`id` is the booking's), or one that is in our diary\nalready and was changed in Google since (`id` is the appointment's). `staff_id` is\nfilled in only where nothing is guessed: the one active person, or whoever had it in\nour diary before. `too_long`: it is an all-day event now, or longer than a day, and\ncannot be an appointment until it is changed in Google.",
+        "properties": {
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "ends_at": {
+            "format": "date-time",
+            "title": "Ends At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "phone": {
+            "title": "Phone",
+            "type": "string"
+          },
+          "service_name": {
+            "title": "Service Name",
+            "type": "string"
+          },
+          "staff_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Staff Id"
+          },
+          "starts_at": {
+            "format": "date-time",
+            "title": "Starts At",
+            "type": "string"
+          },
+          "too_long": {
+            "default": false,
+            "title": "Too Long",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "service_name",
+          "customer_name",
+          "phone",
+          "starts_at",
+          "ends_at"
+        ],
+        "title": "SwitchAppointment",
+        "type": "object"
+      },
+      "SwitchChanged": {
+        "additionalProperties": false,
+        "description": "Nothing was written: something changed since the list that was pressed on. The\nnew one, to decide on again.",
+        "properties": {
+          "outcome": {
+            "const": "changed",
+            "default": "changed",
+            "title": "Outcome",
+            "type": "string"
+          },
+          "seen": {
+            "$ref": "#/components/schemas/SwitchList"
+          }
+        },
+        "required": [
+          "seen"
+        ],
+        "title": "SwitchChanged",
+        "type": "object"
+      },
+      "SwitchDone": {
+        "additionalProperties": false,
+        "description": "The business books in the other calendar from now on, or did already.",
+        "properties": {
+          "outcome": {
+            "const": "switched",
+            "default": "switched",
+            "title": "Outcome",
+            "type": "string"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/DiarySettings"
+          }
+        },
+        "required": [
+          "settings"
+        ],
+        "title": "SwitchDone",
+        "type": "object"
+      },
+      "SwitchEvent": {
+        "additionalProperties": false,
+        "description": "Another event that takes time, or a whole series as one line: `starts_at` and\n`ends_at` are the next one's, `times` how many there are in the days read.",
+        "properties": {
+          "all_day": {
+            "title": "All Day",
+            "type": "boolean"
+          },
+          "ends_at": {
+            "format": "date-time",
+            "title": "Ends At",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "starts_at": {
+            "format": "date-time",
+            "title": "Starts At",
+            "type": "string"
+          },
+          "times": {
+            "title": "Times",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "starts_at",
+          "ends_at",
+          "all_day",
+          "times"
+        ],
+        "title": "SwitchEvent",
+        "type": "object"
+      },
+      "SwitchList": {
+        "additionalProperties": false,
+        "description": "What is ahead in Google, read from `seen_at` to `until`. The press sends back\n`seen_at` and `fingerprint`, which say exactly what the owner saw.",
+        "properties": {
+          "already_here": {
+            "title": "Already Here",
+            "type": "integer"
+          },
+          "appointments": {
+            "items": {
+              "$ref": "#/components/schemas/SwitchAppointment"
+            },
+            "title": "Appointments",
+            "type": "array"
+          },
+          "blocks_kept": {
+            "title": "Blocks Kept",
+            "type": "integer"
+          },
+          "cancelled_here": {
+            "items": {
+              "$ref": "#/components/schemas/SwitchAppointment"
+            },
+            "title": "Cancelled Here",
+            "type": "array"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/SwitchEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "gone": {
+            "items": {
+              "$ref": "#/components/schemas/SwitchAppointment"
+            },
+            "title": "Gone",
+            "type": "array"
+          },
+          "google_read": {
+            "title": "Google Read",
+            "type": "boolean"
+          },
+          "not_read": {
+            "items": {
+              "$ref": "#/components/schemas/SwitchAppointment"
+            },
+            "title": "Not Read",
+            "type": "array"
+          },
+          "removed": {
+            "items": {
+              "$ref": "#/components/schemas/SwitchAppointment"
+            },
+            "title": "Removed",
+            "type": "array"
+          },
+          "seen_at": {
+            "format": "date-time",
+            "title": "Seen At",
+            "type": "string"
+          },
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seen_at",
+          "until",
+          "fingerprint",
+          "google_read",
+          "appointments",
+          "events",
+          "removed",
+          "cancelled_here",
+          "already_here",
+          "gone",
+          "not_read",
+          "blocks_kept"
+        ],
+        "title": "SwitchList",
+        "type": "object"
+      },
+      "SwitchPress": {
+        "additionalProperties": false,
+        "description": "The owner's press. An event with no choice blocks everyone; an appointment with\nno person is refused. `come_back`: those of `cancelled_here` to book again, each\nwith its person; the others stay cancelled.",
+        "properties": {
+          "appointments": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PersonChoice"
+            },
+            "maxItems": 500,
+            "title": "Appointments",
+            "type": "array"
+          },
+          "come_back": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PersonChoice"
+            },
+            "maxItems": 500,
+            "title": "Come Back",
+            "type": "array"
+          },
+          "events": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/EventChoice"
+            },
+            "maxItems": 500,
+            "title": "Events",
+            "type": "array"
+          },
+          "fingerprint": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "seen_at": {
+            "format": "date-time",
+            "title": "Seen At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seen_at",
+          "fingerprint"
+        ],
+        "title": "SwitchPress",
         "type": "object"
       },
       "TakeOverView": {
@@ -18092,7 +18847,7 @@
                 }
               }
             },
-            "description": "diary_off, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state (`type` is the state, or `key_used`: the key made another booking). Nothing was written."
+            "description": "diary_off, diary_paused, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state (`type` is the state, or `key_used`: the key made another booking). Nothing was written."
           },
           "422": {
             "content": {
@@ -18320,7 +19075,7 @@
                 }
               }
             },
-            "description": "diary_off, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state (`type` is the state, or `key_used`: the key made another booking). Nothing was written."
+            "description": "diary_off, diary_paused, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state (`type` is the state, or `key_used`: the key made another booking). Nothing was written."
           },
           "422": {
             "content": {
@@ -18598,7 +19353,7 @@
                 }
               }
             },
-            "description": "diary_off, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state (`type` is the state, or `key_used`: the key made another booking). Nothing was written."
+            "description": "diary_off, diary_paused, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state (`type` is the state, or `key_used`: the key made another booking). Nothing was written."
           },
           "422": {
             "content": {
@@ -18737,7 +19492,7 @@
                 }
               }
             },
-            "description": "diary_off, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state (`type` is the state, or `key_used`: the key made another booking). Nothing was written."
+            "description": "diary_off, diary_paused, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state (`type` is the state, or `key_used`: the key made another booking). Nothing was written."
           },
           "422": {
             "content": {
@@ -20219,135 +20974,6 @@
         ]
       }
     },
-    "/v1/businesses/{business_id}/diary/mode": {
-      "put": {
-        "description": "Book through Google or in our diary. No appointment is moved, copied or\ncancelled. Owner or administrator only.",
-        "operationId": "set_diary_mode",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "business_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Business Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ModeRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DiarySettings"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "No valid access token."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "The caller's role may not do this."
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Not there, or not the caller's (the same answer)."
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "diary_mode_refused: `own` is for the local setup only. diary_draft_unchecked: the draft has items to check, one detail each."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "The input is not valid."
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Error. The body is the error envelope; error.code says which."
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Set Diary Mode",
-        "tags": [
-          "diary"
-        ]
-      }
-    },
     "/v1/businesses/{business_id}/diary/settings": {
       "get": {
         "description": "The mode (`google` until it is changed) and the booking rules. Any member.",
@@ -20899,6 +21525,996 @@
         ]
       }
     },
+    "/v1/businesses/{business_id}/diary/switch": {
+      "get": {
+        "description": "What is ahead in Google, for the owner to decide on. Google is read now, for up\nto 20 seconds. Nothing is written. Owner or administrator only.",
+        "operationId": "get_diary_switch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwitchList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "diary_switch_refused, `type` is the reason: already_ours, no_team, google_unreadable, too_many_events, booking_in_progress. Or diary_mode_refused (`own` is for the local setup only), or diary_draft_unchecked (one detail per item to check). Nothing was written."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Diary Switch",
+        "tags": [
+          "diary"
+        ]
+      },
+      "post": {
+        "description": "Move to our diary as the owner decided: appointments, blocks and mode together,\nor nothing. `outcome` is `switched`, or `changed` with the new list when anything is\ndifferent from what was pressed on. Again after it moved: `switched`. Owner or\nadministrator only.",
+        "operationId": "switch_to_own_diary",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchPress"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwitchAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "diary_switch_refused, `type` is the reason: already_ours, no_team, google_unreadable, too_many_events, booking_in_progress, unknown_choice, person_missing, person_not_active, event_too_long, same_hour. Or diary_mode_refused (`own` is for the local setup only), or diary_draft_unchecked (one detail per item to check). Nothing was written."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Switch To Own Diary",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/diary/switch/back": {
+      "get": {
+        "description": "What going back to Google will do, or how far it is (`paused_at`). Google that\ncannot be read is said in `google`. Nothing is written. Owner or administrator\nonly.",
+        "operationId": "get_diary_switch_back",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "diary_switch_refused, `type` is the reason: already_google. Nothing was written."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Diary Switch Back",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/diary/switch/back/copy": {
+      "post": {
+        "description": "Copy the next few appointments (at most 5, about half a minute at worst). Call it\nwith the `after` it answered until that is null. Safe to call again. Owner or\nadministrator only.",
+        "operationId": "copy_diary_to_google",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackCopyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackStep"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "diary_switch_refused, `type` is the reason: already_google, not_paused, no_google, google_unreadable. Nothing was written."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Copy Diary To Google",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/diary/switch/back/finish": {
+      "post": {
+        "description": "Book in Google from now on. Google is read first: `outcome` is `switched`, or\n`incomplete` with what is still missing there, and then the pause goes on. Again\nafter it changed: `switched`. Owner or administrator only.",
+        "operationId": "finish_diary_switch_back",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackFinishRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "diary_switch_refused, `type` is the reason: not_paused, no_google, google_unreadable. Nothing was written."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Finish Diary Switch Back",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/diary/switch/back/leave": {
+      "post": {
+        "description": "Back to Google with nothing copied, on the owner's own confirmation. Owner or\nadministrator only.",
+        "operationId": "leave_own_diary",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackLeaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiarySettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "diary_switch_refused, `type` is the reason: not_confirmed. Nothing was written."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Leave Own Diary",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/diary/switch/back/start": {
+      "post": {
+        "description": "Pause the diary, so that what is copied stands still. Again: where it stands.\nOwner or administrator only.",
+        "operationId": "start_diary_switch_back",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "diary_switch_refused, `type` is the reason: already_google, no_google, google_unreadable. Nothing was written."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Start Diary Switch Back",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/diary/switch/back/stay": {
+      "post": {
+        "description": "End the pause at once, and then take this attempt's copies out of Google; what is\nnot gone is named, and the same call tries it again. Owner or administrator only.",
+        "operationId": "stay_on_own_diary",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackStay"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "diary_switch_refused, `type` is the reason: already_google. Nothing was written."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Stay On Own Diary",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
     "/v1/businesses/{business_id}/diary/time-off": {
       "get": {
         "description": "The time off that overlaps the range (at most 62 days). Any member.",
@@ -21081,7 +22697,7 @@
                 }
               }
             },
-            "description": "entry_limit_reached."
+            "description": "entry_limit_reached or diary_paused."
           },
           "422": {
             "content": {
@@ -21194,6 +22810,16 @@
               }
             },
             "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "diary_paused."
           },
           "422": {
             "content": {

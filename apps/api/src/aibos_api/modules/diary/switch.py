@@ -39,9 +39,11 @@ THE SECOND TIME (criterion 8). Google was the record meanwhile. Each appointment
 here already is known by its link (`copies.py`), whether it came from Google or was
 copied there (`switch_back.py`), so it is never a block or a second appointment.
   - Nobody touched its event since we last read it, or it has the appointment's times:
-    silent, and our diary's word stands. One that was cancelled here is listed in
-    `cancelled_here`: it stays cancelled unless the press brings it back.
+    silent, and our diary's word stands.
   - Its event was changed: listed like a new one, at Google's time, and brought to it.
+  - It was cancelled here and its event still stands, changed there or not: listed in
+    `cancelled_here`, at Google's time. It stays cancelled unless the press brings it
+    back.
   - Its event was deleted in Google: listed in `removed`, and the press cancels it.
   - It never had an event there: it stays as it is.
   - Its event is in another Google account than the connected one, or none is
@@ -234,6 +236,10 @@ class _Moving:
         )
 
     @property
+    def cancelled_here(self) -> bool:
+        return self.here is not None and not self.here.booked
+
+    @property
     def too_long(self) -> bool:
         return self.event.all_day or self.event.end - self.event.start > _LONGEST
 
@@ -247,7 +253,7 @@ class _Found:
     event_ids: list[str]
     account: str | None
     moving: list[_Moving]
-    # Cancelled here, and their events stand as they were.
+    # Cancelled here, and their events stand, as they were or changed.
     cancelled: list[_Moving]
     # Here already at Google's times, its event at another version than we knew.
     newer: list[_Moving]
@@ -620,11 +626,11 @@ def _sort_out(
         if event.event_id not in taken:
             others.setdefault(event.series_id or event.event_id, []).append(event)
     new = sorted(
-        (m for m in moving if not m.stays),
+        (m for m in moving if not m.stays and not m.cancelled_here),
         key=lambda m: (m.event.start, m.booking.id),
     )
     cancelled = sorted(
-        (m for m in moving if m.stays and m.here is not None and not m.here.booked),
+        (m for m in moving if m.cancelled_here),
         key=lambda m: (m.event.start, m.booking.id),
     )
     seen = [

@@ -35,7 +35,7 @@ from aibos_api.modules.diary.models import (
     MoveRequest,
     TimeOffRequest,
 )
-from aibos_api.modules.diary.staff import add_time_off, remove_time_off, set_mode
+from aibos_api.modules.diary.staff import add_time_off, remove_time_off
 from aibos_api.modules.diary.switch import SwitchReason
 from aibos_api.modules.diary.switch_back import (
     back_view,
@@ -592,12 +592,11 @@ async def test_an_event_the_owner_changed_is_never_written_over(
     assert events[theirs].start == at(WEDNESDAY, 10)
     assert events[drop].cancelled and not events[leave].cancelled
 
-    # There again: what the owner left as Google has it is listed as Google has it.
+    # There again: what the owner left as Google has it is listed as Google has it, and
+    # the one that is cancelled here waits for their word.
     shown = await salon.look()
-    assert [a.starts_at for a in shown.appointments] == [
-        at(WEDNESDAY, 10),
-        at(WEDNESDAY, 12),
-    ]
+    assert [a.starts_at for a in shown.appointments] == [at(WEDNESDAY, 10)]
+    assert [a.starts_at for a in shown.cancelled_here] == [at(WEDNESDAY, 12)]
     assert shown.events == [] and shown.already_here == 1
 
 
@@ -827,8 +826,7 @@ async def test_stay_when_google_does_not_answer(salon: Back) -> None:
 
     # Left standing, and the appointment moves on here.
     await salon.moved(noa, 15)
-    async with salon.google.scope()() as session:
-        await leave_mode(session, salon)
+    await salon.back()
     shown = await salon.look()
     assert not (shown.events or shown.appointments or shown.removed)
     await salon.press(decided(shown))
@@ -836,10 +834,6 @@ async def test_stay_when_google_does_not_answer(salon: Back) -> None:
     # And the next way back leaves each there once, under ids of its own.
     await salon.go_back()
     assert salon.hours() == salon.diary() and len(salon.standing()) == 2
-
-
-async def leave_mode(session: AsyncSession, salon: Back) -> None:
-    await set_mode(session, salon.business, Mode.GOOGLE, settings=salon.settings)
 
 
 async def test_a_removal_that_lands_late_takes_no_later_copy_with_it(
@@ -1048,24 +1042,17 @@ async def test_no_path_changes_an_appointment_during_the_pause(salon: Back) -> N
         async with salon.google.scope()() as session:
             await mark_no_show(session, salon.business, noa, True, at(TUESDAY, 10))
 
-    async def old_switch() -> None:
-        async with salon.google.scope()() as session:
-            await leave_mode(session, salon)
-
-    for call, code in (
-        (salon.desk(11, salon.noa), ErrorCode.DIARY_OFF),
-        (salon.moved(noa, 11), ErrorCode.DIARY_OFF),
-        (salon.cancelled(noa), ErrorCode.DIARY_OFF),
-        (missed(), ErrorCode.DIARY_OFF),
-        (add_off(), ErrorCode.DIARY_OFF),
-        (drop_off(), ErrorCode.DIARY_OFF),
-        (old_switch(), ErrorCode.DIARY_MODE_REFUSED),
+    for call in (
+        salon.desk(11, salon.noa),
+        salon.moved(noa, 11),
+        salon.cancelled(noa),
+        missed(),
+        add_off(),
+        drop_off(),
     ):
         with pytest.raises(AppError) as error:
             await call
-        assert error.value.code is code, call
-        if code is ErrorCode.DIARY_OFF:
-            assert [d.type for d in error.value.details or []] == ["paused"]
+        assert error.value.code is ErrorCode.DIARY_PAUSED, call
 
     # A new turn of hers has no calendar, so she takes a message.
     assert await salon.calendar() is None
@@ -1115,7 +1102,7 @@ async def test_twenty_rounds_of_a_booking_and_the_pause_at_once(salon: Back) -> 
                 try:
                     await salon.desk(hour, salon.noa, day=day)
                 except AppError as error:
-                    assert error.code is ErrorCode.DIARY_OFF
+                    assert error.code is ErrorCode.DIARY_PAUSED
                     return False
                 return True
             outcome = await salon.chat(hour, "נועה", day=day)

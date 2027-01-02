@@ -214,10 +214,12 @@ def expected_contracts(table: dict[str, set[str]]) -> dict[str, dict[str, Any]]:
                     )
                 ]
                 # T309: the channel's inbox routes are in a file of their own, and so
-                # are the owner's own-number routes (T318).
+                # are the owner's own-number routes (T318) and the diary's switch
+                # (T354).
                 + [
                     f"{MODULES}.channels.connect_routes",
                     f"{MODULES}.channels.inbox_routes",
+                    f"{MODULES}.diary.switch_routes",
                 ]
             ),
             "allowed_importers": ["aibos_api.app"],

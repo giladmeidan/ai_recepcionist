@@ -161,6 +161,11 @@ class AuditAction(StrEnum):
     # phone, a time or an owner's question.
     DIARY_RULES_UPDATED = "diary_rules.updated"
     DIARY_MODE_CHANGED = "diary_mode.changed"
+    # T354: the pause in which the diary's appointments are copied back to Google began
+    # (how many are ahead), and the owner stayed (how many copies to take back). Google
+    # as the calendar again is `diary_mode.changed`.
+    DIARY_COPY_STARTED = "diary_copy.started"
+    DIARY_COPY_STOPPED = "diary_copy.stopped"
     DIARY_STAFF_CREATED = "diary_staff.created"
     DIARY_STAFF_UPDATED = "diary_staff.updated"
     DIARY_TIME_OFF_ADDED = "diary_time_off.added"

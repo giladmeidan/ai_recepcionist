@@ -138,6 +138,9 @@ export const REFUSAL_OF: Record<ApiErrorCode | RelayErrorCode, RefusalKind> = {
   // playground never meets them.
   diary_off: "unavailable",
   diary_mode_refused: "unavailable",
+  // T354: the words for these are the switch page's.
+  diary_switch_refused: "unavailable",
+  diary_paused: "unavailable",
   time_taken: "unavailable",
   time_not_free: "unavailable",
   appointment_state: "unavailable",

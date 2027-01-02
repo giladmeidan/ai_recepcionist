@@ -289,6 +289,20 @@ export async function saveDiaryRules(
   return result.status === "ok" ? { status: "ok" } : result;
 }
 
+// The switch reads Google, and may wait for a booking that is being made.
+const SWITCH_MS = 40_000;
+type SwitchChanged = Schemas["SwitchChanged"];
+const TO_DECIDE = [
+  "appointments",
+  "events",
+  "removed",
+  "cancelled_here",
+  "gone",
+  "not_read",
+] as const;
+
+// Until the switch has its page (T354), the card's button moves only a business with nothing to decide on: with an
+// appointment or an event ahead, in either direction, it changes nothing and is an error.
 export async function setDiaryMode(
   accessToken: string,
   businessId: string,
@@ -296,9 +310,36 @@ export async function setDiaryMode(
   options: Options = {},
 ): Promise<{ status: "ok" } | DiaryFailure | Unchecked> {
   if (!UUID_PATTERN.test(businessId)) return { status: "error" };
-  const route = `${base(businessId)}/mode`;
-  const result = await writeDiary("PUT", route, accessToken, options, 200, { mode });
-  return result.status === "ok" ? { status: "ok" } : result;
+  const route = `${base(businessId)}/switch`;
+  const waits = { timeoutMs: SWITCH_MS, ...options };
+  if (mode === "google") {
+    const ahead = await read(`${route}/back`, accessToken, waits, (body) =>
+      isRecord(body) && typeof body.total === "number" ? { total: body.total } : null,
+    );
+    if (ahead.status !== "ok") return ahead;
+    if (ahead.value.total > 0) return { status: "error" };
+    const body = { confirmed: true };
+    const left = await writeDiary("POST", `${route}/back/leave`, accessToken, waits, 200, body);
+    return left.status === "ok" ? { status: "ok" } : left;
+  }
+  const press = async (seen_at: string, fingerprint: string) => {
+    const result = await writeDiary("POST", route, accessToken, waits, 200, {
+      seen_at,
+      fingerprint,
+    });
+    return result.status === "ok"
+      ? { status: "ok" as const, answer: result.body as Schemas["SwitchDone"] | SwitchChanged }
+      : result;
+  };
+  // Pressed on no list at all: a refusal, or the list as it is now.
+  const first = await press(new Date().toISOString(), "0".repeat(64));
+  if (first.status !== "ok") return first;
+  if (first.answer.outcome !== "changed") return { status: "error" };
+  const { seen } = first.answer;
+  if (TO_DECIDE.some((name) => seen[name].length > 0)) return { status: "error" };
+  const second = await press(seen.seen_at, seen.fingerprint);
+  if (second.status !== "ok") return second;
+  return { status: second.answer.outcome === "switched" ? "ok" : "error" };
 }
 
 // The free starts of one treatment on one day, as the desk sees them: only the past is left out. `staffId` null:

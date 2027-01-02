@@ -1,9 +1,10 @@
 """diary's HTTP edge (T347, T350, ADR-046). Only `app.py` imports this.
 
 Any member reads. Owner, administrator and operator change appointments; owner and
-administrator change the rules, the mode, staff and time off. Appointments are written
-only while the business's mode is `own`. Times are instants with an offset; days are the
-business's local dates.
+administrator change the rules, staff and time off. The mode changes only through a
+switch (`switch_routes.py`). Appointments are written only while it is `own`, and not
+while they are being copied back to Google (`diary_paused`). Times are instants with an
+offset; days are the business's local dates.
 """
 
 import uuid
@@ -45,7 +46,6 @@ from aibos_api.modules.diary.models import (
     GiftTermsView,
     GiftWindow,
     Instant,
-    ModeRequest,
     MoveRequest,
     NoShowRequest,
     Rules,
@@ -76,8 +76,9 @@ _APPOINTMENT: dict[int | str, dict[str, Any]] = {
     409: {
         "model": ErrorEnvelope,
         "description": (
-            "diary_off, time_taken (another appointment holds it), time_not_free (one "
-            "detail per broken rule, `type` is the rule) or appointment_state (`type` "
+            "diary_off, diary_paused, time_taken (another appointment holds it), "
+            "time_not_free (one detail per broken rule, `type` is the rule) or "
+            "appointment_state (`type` "
             "is the state, or `key_used`: the key made another booking). Nothing was "
             "written."
         ),
@@ -124,31 +125,6 @@ async def save_diary_rules(
 ) -> DiarySettings:
     """Replace the booking rules; the mode stays. Owner or administrator only."""
     return await staff.save_rules(session, business_id, body)
-
-
-@router.put(
-    "/mode",
-    dependencies=_LIMITED,
-    responses={
-        **_WRITE,
-        409: {
-            "model": ErrorEnvelope,
-            "description": (
-                "diary_mode_refused: `own` is for the local setup only. "
-                "diary_draft_unchecked: the draft has items to check, one detail "
-                "each."
-            ),
-        },
-    },
-)
-async def set_diary_mode(
-    business_id: uuid.UUID, body: ModeRequest, request: Request, session: UserSessionDep
-) -> DiarySettings:
-    """Book through Google or in our diary. No appointment is moved, copied or
-    cancelled. Owner or administrator only."""
-    return await staff.set_mode(
-        session, business_id, body.mode, settings=_settings(request)
-    )
 
 
 @router.get("/staff", responses=BUSINESS_RESPONSES)
@@ -227,7 +203,10 @@ async def list_diary_time_off(
     status_code=201,
     responses={
         **_WRITE,
-        409: {"model": ErrorEnvelope, "description": "entry_limit_reached."},
+        409: {
+            "model": ErrorEnvelope,
+            "description": "entry_limit_reached or diary_paused.",
+        },
     },
 )
 async def add_diary_time_off(
@@ -249,7 +228,13 @@ async def add_diary_time_off(
 
 
 @router.delete(
-    "/time-off/{time_off_id}", dependencies=_LIMITED, status_code=204, responses=_WRITE
+    "/time-off/{time_off_id}",
+    dependencies=_LIMITED,
+    status_code=204,
+    responses={
+        **_WRITE,
+        409: {"model": ErrorEnvelope, "description": "diary_paused."},
+    },
 )
 async def remove_diary_time_off(
     business_id: uuid.UUID, time_off_id: uuid.UUID, session: UserSessionDep

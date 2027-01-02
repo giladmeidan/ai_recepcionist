@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { runTag } from "./support/admin-sql";
+import { runTag, setDiaryMode } from "./support/admin-sql";
 import { callApi } from "./support/api";
 import { newBusiness } from "./support/details";
 import { he } from "./support/messages";
@@ -111,10 +111,13 @@ test("צוות: three people with hours, breaks and days off; inactive and activ
   await expect(ours.getByRole("alert")).toHaveText(d("results.unavailable"));
   await expect(button(ours, d("mode.toOwn"))).toBeFocused();
   await page.unroute(/\/integrations$/);
+  // The switch is refused while nobody is in our diary (T354).
   await button(mode, d("mode.toOwn")).click();
+  await expect(ours.getByRole("alert")).toHaveText(d("results.error"));
+  await expect(mode).toHaveAttribute("data-diary-mode", "google");
+  setDiaryMode(id, "own");
+  await page.reload();
   await expect(mode).toHaveAttribute("data-diary-mode", "own");
-  await expect(mode.getByText(d("mode.switched.own"))).toBeFocused();
-  await expect(mode).toContainText(d("mode.switched.own"));
   await expect(entry).toBeVisible();
   await mode.getByRole("link", { name: d("mode.staff"), exact: true }).click();
   await page.waitForURL(`${webUrl}${path}`);

@@ -303,3 +303,14 @@ export function connectWhatsapp(businessId: string): string {
   );
   return account;
 }
+
+// Which calendar a business books in (T354), for a spec about something else: the app's own way is the switch, which
+// asks for a team first and decides about every appointment ahead. Only for a business a test made.
+export function setDiaryMode(businessId: string, mode: "google" | "own"): void {
+  if (!UUID.test(businessId)) throw new Error("not a business id");
+  runAdminSql(
+    `insert into public.diary_settings (business_id, mode) values ('${businessId}', '${mode}')
+     on conflict (business_id) do update set mode = excluded.mode`,
+    businessDatabase(),
+  );
+}

@@ -30,7 +30,7 @@ from aibos_api.modules.diary.models import (
     Mode,
     TimeOffRequest,
 )
-from aibos_api.modules.diary.staff import add_time_off, set_mode
+from aibos_api.modules.diary.staff import add_time_off
 from aibos_api.modules.diary.switch import (
     SwitchReason,
     SwitchRefused,
@@ -69,6 +69,7 @@ from tests.integration.test_google_booking import (
     throwaway_db,
 )
 from tests.support.booking_world import HAIRCUT, MONDAY_MORNING, TUESDAY, at
+from tests.support.diary_mode import set_mode
 from tests.support.throwaway_db import JobPrincipal
 
 __all__ = ["engine", "google_built", "sessions", "throwaway", "throwaway_db"]
@@ -201,8 +202,8 @@ class Salon:
         assert isinstance(done, DiarySettings) and done.mode is Mode.OWN
 
     async def back(self) -> None:
-        async with self.google.scope()() as session:
-            await set_mode(session, self.business, Mode.GOOGLE, settings=self.settings)
+        """Google again with no copy: what was there then is Google's only."""
+        set_mode(self.target.sql, self.business, "google")
 
     async def other_account(self) -> None:
         """The owner connects another Google account, which has none of the events."""
@@ -795,7 +796,7 @@ async def test_moved_a_second_time_google_s_state_wins_and_nothing_is_doubled(
 ) -> None:
     """Back on Google two changed places, one cancelled at the desk before was written
     on there since, one cancelled at the desk was touched by nobody, and one did not
-    change; a block moved and one is gone."""
+    change; a block moved and one is gone. The two cancelled here stay cancelled."""
     events = [(await salon.booked(hour))[1] for hour in (9, 10, 11, 14, 16)]
     salon.writes("lunch", at(TUESDAY, 13))
     salon.writes("doctor", at(TUESDAY, 15))
@@ -826,7 +827,10 @@ async def test_moved_a_second_time_google_s_state_wins_and_nothing_is_doubled(
     assert [(a.starts_at, a.staff_id) for a in seen.appointments] == [
         (at(TUESDAY, 9), salon.noa),  # who had it, not a guess
         (at(TUESDAY, 10), salon.noa),
-        (at(TUESDAY, 11), salon.noa),
+    ]
+    assert [a.starts_at for a in seen.cancelled_here] == [
+        at(TUESDAY, 11),
+        at(TUESDAY, 16),
     ]
     assert seen.already_here == 1
     done = await salon.press(decided(seen, salon.noa))
@@ -835,9 +839,9 @@ async def test_moved_a_second_time_google_s_state_wins_and_nothing_is_doubled(
     assert salon.appointments() == [
         f"{noa} 06-01 09:00-10:00 booked",
         f"{noa} 06-01 10:00-11:00 booked",
-        f"{noa} 06-01 11:00-12:00 booked",
+        f"{noa} 06-01 11:00-12:00 cancelled",  # the desk's word stands
         f"{noa} 06-01 14:00-15:00 booked",
-        f"{noa} 06-01 16:00-17:00 cancelled",  # the desk's word stands
+        f"{noa} 06-01 16:00-17:00 cancelled",
     ]
     assert salon.blocks() == [
         "everyone 06-01 08:00-09:00",  # typed by hand: it stays
@@ -861,9 +865,10 @@ async def test_a_switch_without_google_keeps_the_earlier_blocks(salon: Salon) ->
 
 
 async def test_cancelled_here_and_still_in_google_is_asked_about(salon: Salon) -> None:
-    """Review S3: an appointment cancelled at the desk, whose event nobody touched. It
-    is named; it stays cancelled unless the owner brings it back, with a person."""
-    events = [(await salon.booked(hour))[1] for hour in (9, 10)]
+    """Review S3: appointments cancelled at the desk, whose events stand in Google: two
+    that nobody touched and two the owner moved there since. All are named, at Google's
+    time; each stays cancelled unless the owner brings it back, with a person."""
+    events = [(await salon.booked(hour))[1] for hour in (9, 10, 11, 16)]
     await salon.move(salon.noa)
     keys = ", ".join(f"'{request_key_of(e)}'" for e in events)
     salon.target.sql(
@@ -871,6 +876,10 @@ async def test_cancelled_here_and_still_in_google_is_asked_about(salon: Salon) -
         f"where request_key in ({keys})"
     )
     await salon.back()
+    for event, hour in ((events[2], 14), (events[3], 15)):
+        salon.fake.events[event].edit(
+            start=at(TUESDAY, hour), end=at(TUESDAY, hour + 1)
+        )
     seen = await salon.look()
     assert (seen.appointments, seen.events, seen.already_here) == ([], [], 0)
     assert [
@@ -878,19 +887,27 @@ async def test_cancelled_here_and_still_in_google_is_asked_about(salon: Salon) -
     ] == [
         (at(TUESDAY, 9), NAME, salon.noa),
         (at(TUESDAY, 10), NAME, salon.noa),
+        (at(TUESDAY, 14), NAME, salon.noa),
+        (at(TUESDAY, 15), NAME, salon.noa),
     ]
-    _, second = seen.cancelled_here
+    _, second, _, moved = seen.cancelled_here
     nobody = decided(seen).model_copy(
         update={"come_back": [PersonChoice(id=uuid.uuid4(), staff_id=salon.noa)]}
     )
     assert (await refused(salon.press(nobody))).reason is SwitchReason.UNKNOWN_CHOICE
     press = decided(seen).model_copy(
-        update={"come_back": [PersonChoice(id=second.id, staff_id=salon.dana)]}
+        update={
+            "come_back": [
+                PersonChoice(id=one.id, staff_id=salon.dana) for one in (second, moved)
+            ]
+        }
     )
     assert isinstance(await salon.press(press), DiarySettings)
     assert salon.appointments() == [
         f"{salon.noa} 06-01 09:00-10:00 cancelled",
         f"{salon.dana} 06-01 10:00-11:00 booked",
+        f"{salon.noa} 06-01 11:00-12:00 cancelled",
+        f"{salon.dana} 06-01 15:00-16:00 booked",
     ]
 
 

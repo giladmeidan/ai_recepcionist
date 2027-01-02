@@ -1660,6 +1660,7 @@ NOT_PER_TABLE = {
     "test_a_viewer_or_operator_of_a_cannot_read_its_calendar_secret_or_write_it",
     "test_b_naming_a_s_diary_ids_is_answered_as_a_random_id",
     "test_b_naming_a_s_ids_in_a_draft_is_answered_as_a_random_id",
+    "test_b_naming_a_s_ids_in_a_switch_is_answered_as_a_random_id",
     "test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_chat_routes_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_inbox_routes_as_for_a_missing_one",
@@ -2237,7 +2238,28 @@ ROUTE_CASES: dict[str, RouteCase] = {
     # T347: our own diary, in use in A's business and in B's.
     f"GET {DIARY}/settings": diary_case(),
     f"PUT {DIARY}/settings": diary_case(body={"gap_minutes": 5}),
-    f"PUT {DIARY}/mode": diary_case(body={"mode": "google"}),
+    # T354: the switch. A is on our diary with no Google: the two routes to our diary
+    # and the start answer that in a 409 or as done, and the copy needs the pause.
+    **{
+        f"{verb} {DIARY}/switch{tail}": diary_case(ok, body)._replace(
+            tables=(*DIARY_TABLES, "public.diary_copies")
+        )
+        for verb, tail, ok, body in (
+            ("GET", "", 409, None),
+            (
+                "POST",
+                "",
+                200,
+                {"seen_at": SOON.isoformat(), "fingerprint": "0" * 64},
+            ),
+            ("GET", "/back", 200, None),
+            ("POST", "/back/start", 409, None),
+            ("POST", "/back/copy", 409, {}),
+            ("POST", "/back/finish", 409, {}),
+            ("POST", "/back/stay", 200, None),
+            ("POST", "/back/leave", 200, {"confirmed": True}),
+        )
+    },
     f"GET {DIARY}/staff": diary_case(),
     f"POST {DIARY}/staff": diary_case(201, {"name": "x"}),
     f"PUT {DIARY}/staff/{{staff_id}}": diary_case(
@@ -2382,6 +2404,26 @@ OTHER_CASES: dict[str, str] = {
             f"PUT {DIARY}/draft/items/{{item_id}} body:body.service_ids",
         ),
         "test_b_naming_a_s_ids_in_a_draft_is_answered_as_a_random_id",
+    ),
+    # T354: the ids the bodies of a switch take. With Google connected, a person of
+    # another business is `tests/integration/test_diary_switch_routes.py`'s.
+    **dict.fromkeys(
+        (
+            *(
+                f"POST {DIARY}/switch body:body.{name}"
+                for name in (
+                    "appointments[].id",
+                    "appointments[].staff_id",
+                    "come_back[].id",
+                    "come_back[].staff_id",
+                    "events[].staff_id",
+                )
+            ),
+            f"POST {DIARY}/switch/back/copy body:body.after",
+            f"POST {DIARY}/switch/back/copy body:body.choices[].event_id",
+            f"POST {DIARY}/switch/back/finish body:body.choices[].event_id",
+        ),
+        "test_b_naming_a_s_ids_in_a_switch_is_answered_as_a_random_id",
     ),
     # T381: the outside monitor's address takes no id; any method but a read is as if
     # there were no address.
@@ -3042,6 +3084,95 @@ async def test_b_naming_a_s_diary_ids_is_answered_as_a_random_id(
     assert made[0] == 201, made
     assert made[1]["staff_id"] == b["staff"]
     assert everything_of(target, registry_names, business_a) == before[0]
+
+
+async def test_b_naming_a_s_ids_in_a_switch_is_answered_as_a_random_id(
+    target: Target,
+    http: httpx.AsyncClient,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """T354. B moves B's own salon, and names A's appointment, person or event: B gets
+    what a random id gets, and nothing of A's or B's is written."""
+    tables_or_skip(target, registry_names, (*DIARY_TABLES, "public.diary_copies"))
+    user_a, user_b = auth_users
+    business_a = seed_salon(target, user_a.id, "private")
+    business_b = seed_salon(target, user_b.id, "mine")
+    for business in (business_a, business_b):
+        target.sql(SEED_DIARY.format(business=business))
+    (visit,) = target.sql(
+        f"select id from public.diary_appointments where business_id = '{business_a}'"
+    )
+    target.sql(
+        "insert into public.diary_copies (business_id, event_id, appointment_id, "
+        f"account) values ('{business_a}', 'privateevent', '{visit}', "
+        "repeat('a', 64)); update public.services set duration_minutes = 30 where "
+        f"business_id = '{business_b}'; insert into public.diary_staff_services "
+        f"(business_id, staff_id, service_id) select '{business_b}', "
+        f"'{business_b}', id from public.services where business_id = '{business_b}'; "
+        "insert into public.diary_staff_hours (business_id, staff_id, weekday, "
+        f"starts_at, ends_at) values ('{business_b}', '{business_b}', 1, '09:00', "
+        "'17:00')"
+    )
+    url = f"/v1/businesses/{business_b}/diary/switch"
+
+    async def call(method: str, path: str, body: Any = None) -> tuple[int, Any]:
+        answer = await http.request(
+            method, f"{url}{path}", json=body, headers=bearer(user_b)
+        )
+        found = answer.json()
+        assert "private" not in answer.text
+        if "error" in found:
+            found["error"].pop("request_id")
+        return answer.status_code, found
+
+    async def same(path: str, bodies: list[Any], reason: str) -> None:
+        answers = [await call("POST", path, body) for body in bodies]
+        assert answers[0] == answers[1]
+        status, found = answers[0]
+        assert status == 409 and found["error"]["details"][0]["type"] == reason
+
+    def everything() -> list[list[str]]:
+        both = (business_a, business_b)
+        return [everything_of(target, registry_names, x) for x in both]
+
+    before = everything()
+    for path in ("/back/copy", "/back/finish"):
+        choices = [
+            {"choices": [{"event_id": one, "version": "1", "keep": "ours"}]}
+            for one in ("privateevent", "randomevent")
+        ]
+        await same(path, choices, "not_paused")
+    afters = [{"after": visit}, {"after": str(uuid.uuid4())}]
+    await same("/back/copy", afters, "not_paused")
+    assert everything() == before
+
+    target.sql(
+        "update public.diary_settings set mode = 'google' "
+        f"where business_id = '{business_b}'"
+    )
+    before = everything()
+    _, seen = await call("GET", "")
+    press = {name: seen[name] for name in ("seen_at", "fingerprint")}
+    mine, theirs, random = str(business_b), str(business_a), str(uuid.uuid4())
+    for kind, field, held in (
+        ("appointments", "id", visit),
+        ("appointments", "staff_id", theirs),
+        ("come_back", "id", visit),
+        ("come_back", "staff_id", theirs),
+        ("events", "staff_id", theirs),
+    ):
+        whole = (
+            {"key": "x", "block": "person"}
+            if kind == "events"
+            else {"id": random, "staff_id": mine}
+        )
+        bodies = [
+            {**press, kind: [{**whole, field: one}]}
+            for one in (held, str(uuid.uuid4()))
+        ]
+        await same("", bodies, "unknown_choice")
+    assert everything() == before
 
 
 async def test_b_naming_a_s_ids_in_a_draft_is_answered_as_a_random_id(

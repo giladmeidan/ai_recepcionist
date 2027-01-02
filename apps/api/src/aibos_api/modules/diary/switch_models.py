@@ -7,22 +7,28 @@ left out of every repr, and the title is never stored, logged or audited."""
 import uuid
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictBool,
     StrictStr,
     model_validator,
 )
 
-from aibos_api.modules.diary.models import Instant
+from aibos_api.modules.diary.models import DiarySettings, Instant
 from aibos_api.modules.integrations.calendar_list import MAX_LIST_EVENTS
 
 __all__ = [
+    "BackAnswer",
     "BackAppointment",
     "BackChoice",
+    "BackCopyRequest",
+    "BackFinishRequest",
+    "BackIncomplete",
+    "BackLeaveRequest",
     "BackStay",
     "BackStep",
     "BackView",
@@ -31,7 +37,10 @@ __all__ = [
     "GoogleRead",
     "Keep",
     "PersonChoice",
+    "SwitchAnswer",
     "SwitchAppointment",
+    "SwitchChanged",
+    "SwitchDone",
     "SwitchEvent",
     "SwitchList",
     "SwitchPress",
@@ -86,9 +95,9 @@ class SwitchList(_Model):
     # Booked in our diary and deleted in Google since: the press cancels them, at their
     # time in our diary.
     removed: list[SwitchAppointment]
-    # Cancelled in our diary (or nobody came), and their events still stand in Google as
-    # they were. They stay cancelled, and their hour is free, unless the press brings
-    # one back.
+    # Cancelled in our diary (or nobody came), and their events still stand in Google,
+    # at the time shown: as they were, or changed there since. They stay cancelled, and
+    # their hour is free, unless the press brings one back.
     cancelled_here: list[SwitchAppointment]
     # In our diary already, as Google has them (the salon was here before).
     already_here: int
@@ -145,6 +154,26 @@ class SwitchPress(_Model):
         if len(set(people)) != len(people) or len(set(keys)) != len(keys):
             raise ValueError("a choice is given twice")
         return self
+
+
+class SwitchDone(_Model):
+    """The business books in the other calendar from now on, or did already."""
+
+    outcome: Literal["switched"] = "switched"
+    settings: DiarySettings
+
+
+class SwitchChanged(_Model):
+    """Nothing was written: something changed since the list that was pressed on. The
+    new one, to decide on again."""
+
+    outcome: Literal["changed"] = "changed"
+    seen: SwitchList
+
+
+type SwitchAnswer = Annotated[
+    SwitchDone | SwitchChanged, Field(discriminator="outcome")
+]
 
 
 # --- the way back to Google (`switch_back.py`) ---
@@ -216,6 +245,31 @@ class BackChoice(_Model):
     keep: Keep
 
 
+class BackFinishRequest(_Model):
+    """`choices`: the owner's word on the conflicts, all of them each time: nothing of
+    them is stored."""
+
+    choices: Annotated[list[BackChoice], Field(max_length=MAX_LIST_EVENTS)] = []
+
+    @model_validator(mode="after")
+    def _once(self) -> Self:
+        if len({choice.event_id for choice in self.choices}) != len(self.choices):
+            raise ValueError("a choice is given twice")
+        return self
+
+
+class BackCopyRequest(BackFinishRequest):
+    """`after`: the last batch's own `after`; None begins again."""
+
+    after: uuid.UUID | None = None
+
+
+class BackLeaveRequest(_Model):
+    """`confirmed`: the owner's own yes to leaving with nothing copied."""
+
+    confirmed: StrictBool = False
+
+
 class BackStep(_Model):
     """What one batch did. `after` is where the next one goes on, None when this was the
     last. `failed`: Google did not confirm them; a run from the start tries them
@@ -237,3 +291,13 @@ class BackStay(_Model):
     left: list[BackAppointment]
     edited: list[BackAppointment]
     unknown: list[BackAppointment]
+
+
+class BackIncomplete(_Model):
+    """The mode did not change: Google does not have everything. What is left."""
+
+    outcome: Literal["incomplete"] = "incomplete"
+    view: BackView
+
+
+type BackAnswer = Annotated[SwitchDone | BackIncomplete, Field(discriminator="outcome")]

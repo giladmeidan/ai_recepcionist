@@ -12,10 +12,8 @@ from aibos_api.core.settings import Settings
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.brain.models import EmployeeEntry, EntryKind
 from aibos_api.modules.brain.service import read_entries
-from aibos_api.modules.diary.draft_view import require_checked
 from aibos_api.modules.diary.models import (
     DiarySettings,
-    Mode,
     Rules,
     Shift,
     StaffRequest,
@@ -30,11 +28,9 @@ from aibos_api.modules.diary.store import (
     booked_between,
     invalid,
     not_found,
-    paused_since,
     read_services,
     read_settings,
     refuse_paused,
-    refused,
     take_write_lock,
 )
 from aibos_api.modules.identity.businesses import require_role
@@ -78,47 +74,6 @@ def allowed_here(settings: Settings) -> bool:
     """Whether our diary can be switched on: only where `APP_ENV=local` was GIVEN (the
     setting's default does not count), as the add-on cannot be bought yet (T355)."""
     return "app_env" in settings.model_fields_set and settings.app_env == "local"
-
-
-async def set_mode(
-    session: AsyncSession, business_id: uuid.UUID, mode: Mode, *, settings: Settings
-) -> DiarySettings:
-    """Switch between Google and our diary. `own` only where `allowed_here`, and not
-    while an open draft has an item to check (T351). Not during the copy back to Google
-    either (T354): `switch_back.py` ends that."""
-    await require_role(session, business_id, MANAGERS)
-    if mode is Mode.OWN and not allowed_here(settings):
-        raise refused(
-            ErrorCode.DIARY_MODE_REFUSED, "Our diary cannot be switched on here yet."
-        )
-    await take_write_lock(session, business_id)
-    before = await read_settings(session, business_id)
-    if before.mode is mode:
-        return before
-    if await paused_since(session, business_id) is not None:
-        raise refused(
-            ErrorCode.DIARY_MODE_REFUSED,
-            "The appointments are being copied back to Google.",
-        )
-    if mode is Mode.OWN:
-        await require_checked(session, business_id)
-    await session.execute(
-        text(
-            "insert into public.diary_settings (business_id, mode) values (:b, :mode) "
-            "on conflict (business_id) do update set mode = excluded.mode, "
-            "updated_at = now()"
-        ),
-        {"b": business_id, "mode": mode.value},
-    )
-    await record(
-        session,
-        business_id=business_id,
-        action=AuditAction.DIARY_MODE_CHANGED,
-        target_type=AuditTarget.BUSINESS,
-        target_id=business_id,
-        payload={"mode": mode.value},
-    )
-    return await read_settings(session, business_id)
 
 
 async def _employee_ids(

@@ -28,6 +28,7 @@ from tests.integration.test_businesses import AuthUsers, Target
 from tests.integration.test_channel_tables import built, throwaway  # noqa: F401
 from tests.integration.test_diary import (
     EVERY_DAY,
+    PRESS,
     Diary,
     Json,
     code,
@@ -855,7 +856,8 @@ async def test_the_switch_and_the_confirm_wait_for_every_item(
     expected = {item["id"]: item["kind"] for item in draft["open_items"]}
     refused = (409, "diary_draft_unchecked", expected)
     assert refusal(await diary.call("POST", "/draft/confirm")) == refused
-    assert refusal(await diary.call("PUT", "/mode", {"mode": "own"})) == refused
+    assert refusal(await diary.call("GET", "/switch")) == refused
+    assert refusal(await diary.call("POST", "/switch", PRESS)) == refused
     assert diary_rows(diary) == []
     if path == "answers":
         await answer_all(diary, draft)
@@ -865,7 +867,8 @@ async def test_the_switch_and_the_confirm_wait_for_every_item(
         await answer(diary, f"length:{diary.color}", minutes=30)
     else:
         assert (await diary.call("POST", "/draft/discard")).status_code == 204
-    assert (await diary.ok("PUT", "/mode", {"mode": "own"}))["mode"] == "own"
+    await diary.person("עדי")
+    assert (await diary.switch())["settings"]["mode"] == "own"
 
 
 # --- confirming ----------------------------------------------------------------------
@@ -913,7 +916,7 @@ async def test_confirming_writes_the_team_and_the_rules_once(diary: Diary) -> No
     assert (await make(diary))["state"] == "confirmed"
     refused = await diary.call("PUT", f"/draft/people/{noa}", {"included": False})
     assert code(refused)[:2] == (404, "not_found")
-    assert (await diary.ok("PUT", "/mode", {"mode": "own"}))["mode"] == "own"
+    assert (await diary.switch())["settings"]["mode"] == "own"
 
 
 async def test_a_confirm_keeps_the_rules_the_owner_set(diary: Diary) -> None:
