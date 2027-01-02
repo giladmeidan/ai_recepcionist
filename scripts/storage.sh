@@ -18,7 +18,7 @@
 # mask, rand_hex, file_mode, put_env_value, line_ok, line_fail.
 
 STORAGE_IMAGES_FILE=scripts/storage-images.txt
-STORAGE_PORT=54328
+STORAGE_PORT=$((54328 + ${STACK_OFFSET:-0})) # STACK_OFFSET: 0 on the main stack (scripts/stacks.txt, T391)
 STORAGE_REGION=us-east-1 # what the server and the signature use; it refuses to make a bucket in an invented one
 STORAGE_BUCKET=documents
 # The oldest curl that signs these requests as the server expects: 7.75 to 7.85 are refused (403), 7.86, 8.1.2

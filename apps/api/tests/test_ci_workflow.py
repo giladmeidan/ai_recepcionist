@@ -189,6 +189,8 @@ GATE_STEP_IF: dict[str, str | None] = {
     # T332: `make lint` checks the status blocks on a full run; this covers the rest
     "flow check (docs-only pull requests)": f"{DOCS_ONLY} && matrix.leg == 'checks'",
     "Diagnostics (on failure or cancel)": "failure() || cancelled()",
+    # T393: prints nothing in a leg with no browser test
+    "The page of a failed browser test": "failure() || cancelled()",
 }
 
 

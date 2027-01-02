@@ -225,12 +225,13 @@ def _force_push(args: list[str]) -> bool:
     )
 
 
-_CONTAINER = re.compile(r"supabase_|(?:name|label)=\S*supabase")
+_CONTAINER = re.compile(r"supabase_|aibos_storage_|(?:name|label)=\S*supabase")
 # Containers of one project: `supabase_<service>_<project id>`, or the CLI's label.
 _FULL_NAME = re.compile(
     r"supabase_(?:db|auth|kong|storage|inbucket|studio|pg_meta|edge_runtime|realtime"
     r"|rest|imgproxy|vector|analytics|pooler)_([\w-]+)"
     r"|com\.supabase\.cli\.project=([\w-]+)"
+    r"|aibos_storage_([\w-]+)"
 )
 _SCRATCH = re.compile(
     r"^(?:/private)?(?:/tmp|/var/folders)(?:/|$)|/scratchpad(?:/|$)|mktemp|^\$\{?TMPDIR"
@@ -248,15 +249,27 @@ def _shared_project() -> str:
         return ""
 
 
+def _test_projects() -> set[str]:
+    """The project ids of `scripts/stacks.txt` (T391): other tasks test on them."""
+    try:
+        text = (hooklib.HERE.parent / "stacks.txt").read_text()
+    except OSError:
+        return set()
+    lines = (line.split() for line in text.splitlines() if not line.startswith("#"))
+    return {line[1] for line in lines if len(line) == 3}
+
+
 def _other_project(name: str) -> bool:
-    """Whether `name` is surely not the shared project; a `$VARIABLE` may be it."""
+    """Whether `name` is surely no stack others use; a `$VARIABLE` may be one."""
     shared = _shared_project()
-    return bool(shared and re.fullmatch(r"[\w-]+", name)) and name != shared
+    if not shared or not re.fullmatch(r"[\w-]+", name):
+        return False
+    return name != shared and name not in _test_projects()
 
 
 def _shared_container(word: str) -> bool:
     named = _FULL_NAME.search(word)
-    if named and _other_project(named[1] or named[2]):
+    if named and _other_project(named[1] or named[2] or named[3]):
         return False
     return bool(_CONTAINER.search(word))
 
@@ -402,6 +415,11 @@ def check(command: str, background: bool = False, cwd: str = "") -> dict[str, st
         for value in _values(argv[1:], "-C", "--workdir"):
             there = _moved(there, _expand(value, variables))
         throwaway = there and name not in ("docker", "docker-compose")
+        # A temporary folder holds probe copies; a listed stack is not one (T391).
+        if any(a.startswith("STACK=") for a in argv + lead) or any(
+            p in _test_projects() for p in _values(argv[1:], "--project-id")
+        ):
+            throwaway = False
         if name == "git" and _force_push(argv[1:]):
             destructive = (
                 "A force push rewrites a pushed branch, which this repository never"
