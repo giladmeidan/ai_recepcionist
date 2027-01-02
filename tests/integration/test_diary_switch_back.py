@@ -71,7 +71,7 @@ from tests.integration.test_businesses import (
     throwaway,
     worker_engine,
 )
-from tests.integration.test_diary_switch import Salon, decided, refused
+from tests.integration.test_diary_switch import Salon, after, decided, refused
 from tests.integration.test_google_booking import (
     Google,
     engine,
@@ -1350,17 +1350,16 @@ async def test_no_path_changes_an_appointment_during_the_pause(salon: Back) -> N
 
 async def test_twenty_rounds_of_a_booking_and_the_pause_at_once(salon: Back) -> None:
     """On connections of their own: a yes in the same instant is booked and then copied,
-    or refused. Never booked and not copied."""
-    orders: set[bool] = set()
+    or refused. Never booked and not copied. The first four rounds are one after the
+    other, the chat and the desk each way round, so that both orders are seen on any
+    machine; the rest race."""
+    orders: list[bool] = []
     for n in range(20):
         day = TUESDAY + timedelta(days=(0, 1, 2, 5, 6, 7)[n % 6])
         hour = (9, 10, 11, 13)[n // 6]
         start = at(day, hour)
 
-        async def yes(
-            late: float = (n % 5) * 0.01, hour: int = hour, day: date = day, n: int = n
-        ) -> bool:
-            await asyncio.sleep(late)
+        async def yes(hour: int = hour, day: date = day, n: int = n) -> bool:
             if n % 2:
                 try:
                     await salon.desk(hour, salon.noa, day=day)
@@ -1371,12 +1370,15 @@ async def test_twenty_rounds_of_a_booking_and_the_pause_at_once(salon: Back) -> 
             outcome = await salon.chat(hour, "נועה", day=day)
             return outcome.outcome == "booked"
 
-        async def pause(late: float = (n // 5) * 0.03) -> None:
-            await asyncio.sleep(late)
-            await salon.start()
-
-        booked, _ = await asyncio.gather(yes(), pause())
-        orders.add(booked)
+        if n < 2:
+            booked, _ = await yes(), await salon.start()
+        elif n < 4:
+            _, booked = await salon.start(), await yes()
+        else:
+            booked, _ = await asyncio.gather(
+                after((n % 5) * 0.01, yes()), after((n // 5) * 0.03, salon.start())
+            )
+        orders.append(booked)
         rows = salon.target.sql(
             "select 1 from public.diary_appointments where status = 'booked' "
             f"and starts_at = '{start.isoformat()}'"
@@ -1389,7 +1391,7 @@ async def test_twenty_rounds_of_a_booking_and_the_pause_at_once(salon: Back) -> 
         seen = await salon.look()
         assert not (seen.appointments or seen.events or seen.removed)
         assert isinstance(await salon.press(decided(seen)), DiarySettings)
-    assert orders == {True, False}
+    assert orders[:4] == [True, True, False, False]
 
 
 async def test_a_booking_that_holds_the_lock_is_waited_for(salon: Back) -> None:

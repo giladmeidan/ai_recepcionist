@@ -1206,10 +1206,24 @@ async def test_a_booking_made_while_the_press_works_is_never_lost(
     ]
 
 
+async def after[T](late: float, act: Awaitable[T]) -> T:
+    await asyncio.sleep(late)
+    return await act
+
+
+async def or_refused[T](act: Awaitable[T]) -> T | SwitchRefused:
+    try:
+        return await act
+    except SwitchRefused as error:
+        return error
+
+
 async def test_twenty_rounds_of_a_yes_and_a_switch_at_once(salon: Salon) -> None:
     """Every round: booked means it is in the record in use, and anything else means
-    that Google and the rows have nothing of it. Never both, never neither."""
-    orders: set[str] = set()
+    that Google and the rows have nothing of it. Never both, never neither. The first
+    two rounds are one after the other, each way round, so that both orders are seen
+    on any machine; the rest race."""
+    orders: list[str] = []
     for n in range(20):
         # An hour of its own each round, where the salon is open.
         day = TUESDAY + timedelta(days=(0, 1, 2, 5, 6, 7)[n % 6])
@@ -1218,17 +1232,17 @@ async def test_twenty_rounds_of_a_yes_and_a_switch_at_once(salon: Salon) -> None
         held = await salon.calendar()
         assert isinstance(held, GoogleCalendar)
         press = decided(await salon.look(), salon.noa)
-
-        async def yes(
-            late: float = (n % 5) * 0.012,
-            hour: int = hour,
-            day: date = day,
-            held: CalendarPort = held,
-        ) -> ToolOutcome:
-            await asyncio.sleep(late)
-            return await salon.book(hour, calendar=held, day=day)
-
-        outcome, done = await asyncio.gather(yes(), salon.press(press))
+        hers = salon.book(hour, calendar=held, day=day)
+        switch = salon.press(press)
+        done: DiarySettings | SwitchList | SwitchRefused
+        if n == 0:
+            outcome, done = await hers, await switch
+        elif n == 1:
+            done, outcome = await switch, await hers
+        else:
+            outcome, done = await asyncio.gather(
+                after((n % 5) * 0.012, hers), or_refused(switch)
+            )
         rows = salon.target.sql(
             "select event_id from public.bookings where starts_at = "
             f"'{start.isoformat()}'"
@@ -1236,17 +1250,22 @@ async def test_twenty_rounds_of_a_yes_and_a_switch_at_once(salon: Salon) -> None
         in_google = [e for e in salon.fake.events.values() if e.start == start]
         if outcome.outcome == "booked":
             assert len(rows) == len(in_google) == 1
-            # It came first, so the owner was shown it and nothing moved yet.
-            orders.add("booking")
-            assert isinstance(done, SwitchList) and salon.mode() == "google"
+            # It came first, so the owner was shown it and nothing moved yet. Where the
+            # machine is so slow that it was still under way, she is told to try again.
+            orders.append("booking")
+            if isinstance(done, SwitchRefused):
+                assert done.reason is SwitchReason.BOOKING
+            else:
+                assert isinstance(done, SwitchList)
+            assert salon.mode() == "google"
             await salon.move(salon.noa)
             assert (
                 sum(f"{start:%m-%d %H:%M}" in row for row in salon.appointments()) == 1
             )
         else:
-            orders.add("switch")
+            orders.append("switch")
             assert body(outcome)["error"] == "calendar_unavailable"
             assert rows == [] and in_google == []
             assert isinstance(done, DiarySettings) and salon.mode() == "own"
         await salon.back()
-    assert orders == {"booking", "switch"}
+    assert orders[:2] == ["booking", "switch"]
