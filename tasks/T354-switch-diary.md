@@ -165,6 +165,11 @@ Needed: yes (`schema`, `security`, and question 3 changes ADR-046) · Given on: 
 - Checks: lint, imports (27 kept), contract-check, llm-replay (35) green; mypy green, `tsc` red in 4 places until the page sends the new fields; unit 10,968 passed and 1 failed, then `test_flow.py` 148 passed; integration receptionist 1,440 and rest 2,686 passed; isolation 2,399 passed.
 - Not verified: a real Google account, the browser suite, `make build`, the other integration groups. Left: no lock between erasing a customer and a switch at the same moment.
 
+### Last pass: limits as settings, two wordings (2027-01-02)
+- Nine bounded settings `diary_switch_*`, today's values as defaults; a test holds their tops under the page's 75 seconds, so a read and a wait can only be shortened. The 10 s tolerance is the reconciler's setting. Still in the code, as how it works and not a limit to tune: 5 calls side by side, 3 reads, 5 tries, a look every half second. Changed tests to judge: the two that patched constants set settings; `calendar_list.py`'s ceiling is now 366 days, the top of the setting.
+- Without Google "אחרי החזרה" says she takes messages; our paused card ticks nothing; "more than 500" lost its number. Not done: hiding "היומן שלנו, לקריאה" where our diary was never used; the card's data cannot tell (needs an API field).
+- Run: `make test` 10,979 passed, 2 skipped, web and packages 6,648, 279 and 5; the four switch integration files 134; browser `diary-switch integrations` 9; lint, typecheck, imports, contract-check green. Not run: the other integration groups, isolation.
+
 ## Review
 
 ### Early security read of steps 1 to 3 — `security-reviewer`, at d0ca7e7 (the full panel follows after step 5)
