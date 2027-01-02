@@ -12,6 +12,8 @@ from typing import Any
 
 from aibos_api.modules.snapshots.document import SnapshotDocument
 
+# What `propose_booking` is asked first (T395): no team line, nothing against it.
+NO_RULE: dict[str, None] = {"team_line": None, "against": None}
 HAIRCUT = uuid.UUID(int=101)  # 60 minutes
 COLOUR = uuid.UUID(int=102)  # 120 minutes
 EXTENSIONS = uuid.UUID(int=103)  # no duration: it cannot be booked
@@ -92,6 +94,7 @@ def document(
     greeting: str | None = None,
     employees: list[dict[str, Any]] | None = None,
     faqs: list[dict[str, Any]] | None = None,
+    policies: list[dict[str, Any]] | None = None,
 ) -> SnapshotDocument:
     """The salon's document; `version=1` is one published before Phase 3 (no
     configuration). `greeting` is the owner's own, else the salon has set none."""
@@ -117,7 +120,7 @@ def document(
             _service(EXTENSIONS, "תוספות שיער", None),
         ],
         "employees": employees or [],
-        "policies": [],
+        "policies": policies or [],
         "faqs": faqs or [],
         "preferences": None
         if greeting is None

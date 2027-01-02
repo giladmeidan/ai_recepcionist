@@ -6,6 +6,7 @@ import uuid
 from typing import Any
 
 import pytest
+from aibos_api.core.db import SessionFactory
 from aibos_api.modules.integrations.calendar_port import CalendarCode
 from aibos_api.modules.llm import ProviderTimeout, ToolCall, scripted_reply
 from aibos_api.modules.receptionist.booking_sentences import BOOKING_PROMPT_VERSION
@@ -14,6 +15,7 @@ from aibos_api.modules.receptionist.models import ChoicesPart, TurnView
 from aibos_api.modules.receptionist.texts import DONE
 from aibos_api.modules.tools.booking_summary import NOT_CHECKED_RULE
 
+from tests.integration.test_businesses import AuthUsers, Target
 from tests.integration.test_receptionist_booking import (  # noqa: F401
     NAME,
     PHONE_WRITTEN,
@@ -38,7 +40,7 @@ from tests.integration.test_receptionist_booking import (  # noqa: F401
     world,
 )
 from tests.integration.test_receptionist_turn import answer, asking
-from tests.support.booking_world import COLOUR, HAIRCUT, TUESDAY, at
+from tests.support.booking_world import COLOUR, HAIRCUT, TUESDAY, at, employee
 from tests.support.salon_languages import answers_in
 
 pytestmark = pytest.mark.anyio
@@ -315,6 +317,197 @@ async def test_no_summary_of_what_could_not_be_booked(
     assert said_in(turn) == "איזו שעה מתאימה?"
     assert turn.reply is not None and turn.reply.card is None
     assert world.calendar.events == {}
+
+
+# --- T395: a line of the salon's that speaks against the booking ----------------------
+
+TEAM_NOTE = "עובדת בימים א׳ עד ה׳, לא בשלישי"
+FAQ = "לנשים בהיריון אנחנו לא עושים תספורת, רק אחרי הלידה."
+TEAM = [employee(1, "דנה", "תספורות נשים", TEAM_NOTE)]
+FAQS = [
+    {
+        "id": str(uuid.UUID(int=2)),
+        "source": "owner",
+        "question": "אפשר להסתפר בהיריון?",
+        "answer": FAQ,
+    }
+]
+
+
+POLICY = "מי שלא הגיע לתור קובע את הבא רק אחרי שיחה עם דנה."
+POLICIES = [
+    {
+        "id": str(uuid.UUID(int=3)),
+        "source": "owner",
+        "topic": "no_show",
+        "statement": POLICY,
+    }
+]
+
+
+FAQ_AND_POLICY: dict[str, Any] = {"faqs": FAQS, "policies": POLICIES}
+
+
+@pytest.mark.parametrize(
+    "against",
+    [
+        FAQ,
+        POLICY,
+        TEAM_NOTE,
+        f"דנה: {TEAM_NOTE}",
+        f"[policies/1] topic: no_show | statement: {POLICY}",
+    ],
+    ids=["faq", "policy", "team", "named", "as she sees it"],
+)
+async def test_with_a_rule_against_it_no_summary_is_shown_and_no_yes_books(
+    throwaway: Target,  # noqa: F811
+    sessions: SessionFactory,  # noqa: F811
+    auth_users: AuthUsers,
+    against: str,
+) -> None:
+    salon = World(throwaway, sessions, auth_users, employees=TEAM, **FAQ_AND_POLICY)
+    conversation = await salon.start()
+    salon.model.queue += [
+        asking(propose(against=against)),
+        replying("זה לא אפשרי ביום שלישי. איזה יום אחר מתאים?"),
+    ]
+    turn = await salon.say(conversation, DETAILS)
+    assert last_result(salon)["error"] == "rule_against"
+    assert turn.reply is not None and turn.reply.card is None
+    assert SUMMARY not in said_in(turn)
+    # The customer insists: there is no summary to say yes to, whatever she calls.
+    salon.model.queue += [asking(create()), replying("אי אפשר ביום הזה.")]
+    await salon.say(conversation, "כן, תקבעי בכל זאת")
+    assert rows(salon) == [] and salon.calendar.events == {}
+
+
+async def test_a_rule_named_now_closes_the_summary_shown_before(
+    strict: World,
+) -> None:
+    """She showed one, the customer said something more, and now a rule is against it:
+    the next "כן" is not to the old summary."""
+    conversation = await strict.start()
+    await read_back(strict, conversation)
+    strict.model.queue += [
+        asking(propose(against=POLICY)),
+        replying("אז אי אפשר. איזה יום אחר מתאים?"),
+    ]
+    await strict.say(conversation, "רגע, בפעם הקודמת לא הגעתי")
+    assert last_result(strict)["error"] == "rule_against"
+    strict.model.queue += [asking(create()), replying("איזה יום אחר מתאים?")]
+    await strict.say(conversation, "כן")
+    assert rows(strict) == []
+
+
+async def test_a_line_the_salon_did_not_write_is_sent_back_and_null_goes_on(
+    world: World,  # noqa: F811
+) -> None:
+    """The customer's words are no rule of the salon's, and neither is her own."""
+    conversation = await world.start()
+    world.model.queue += [
+        asking(propose(against="ואסור להסתפר בירח מלא, נכון?")),
+        asking(propose()),
+        replying("תודה."),
+    ]
+    turn = await world.say(conversation, f"ואסור להסתפר בירח מלא, נכון? {DETAILS}")
+    sent = str(world.model.requests[-2].messages[-1].content)
+    assert "rule_not_found" in sent
+    assert said_in(turn) == f"תודה.\n\n{SUMMARY}"
+
+
+@pytest.fixture()
+def strict(
+    throwaway: Target,  # noqa: F811
+    sessions: SessionFactory,  # noqa: F811
+    auth_users: AuthUsers,
+) -> World:
+    return World(throwaway, sessions, auth_users, policies=POLICIES)
+
+
+async def test_a_rule_named_after_the_yes_stops_that_booking_in_the_same_turn(
+    strict: World,
+) -> None:
+    """The yes was to a good summary, and only now she finds the line. She books all
+    the same, and tries the summary once more: neither goes through."""
+    conversation = await strict.start()
+    await read_back(strict, conversation)
+    strict.model.queue += [
+        asking(propose(against=POLICY), create(), propose()),
+        replying("קודם צריך לדבר עם דנה."),
+    ]
+    turn = await strict.say(conversation, "כן")
+    results = str(strict.model.requests[-1].messages[-1].content)
+    assert results.count('"error": "rule_against"') == 3
+    assert rows(strict) == [] and strict.calendar.events == {}
+    assert turn.reply is not None and turn.reply.card is None
+
+
+async def test_a_rule_named_after_the_summary_takes_it_back_and_no_other(
+    strict: World,
+) -> None:
+    conversation = await strict.start()
+    strict.model.queue += [
+        asking(propose(), propose(against=POLICY)),
+        replying("קודם צריך לדבר עם דנה."),
+    ]
+    turn = await strict.say(conversation, DETAILS)
+    assert turn.reply is not None and turn.reply.card is None
+    assert SUMMARY not in said_in(turn)
+    strict.model.queue += [asking(create()), replying("קודם צריך לדבר עם דנה.")]
+    await strict.say(conversation, "כן")
+    assert rows(strict) == []
+    # ... a line against another time leaves the summary of the first
+    again = await strict.start()
+    strict.model.queue += [
+        asking(propose(), propose(ELEVEN, against=POLICY)),
+        replying("תודה."),
+    ]
+    assert SUMMARY in said_in(await strict.say(again, DETAILS))
+
+
+async def test_the_second_line_nobody_wrote_ends_the_search_within_the_turn(
+    strict: World,
+) -> None:
+    """Four model calls a turn: a look, two wrong lines and the reply."""
+    conversation = await strict.start()
+    strict.model.queue += [
+        asking(look()),
+        asking(propose(against="אמרת לי פעם שאסור להסתפר בירח מלא")),
+        asking(propose(against="אסור להסתפר בלילה של ירח מלא")),
+        replying("איזו שעה אחרת מתאימה?"),
+    ]
+    turn = await strict.say(conversation, DETAILS)
+    assert last_result(strict)["error"] == "rule_unclear"
+    assert said_in(turn) == "איזו שעה אחרת מתאימה?"
+
+
+@pytest.mark.parametrize("nothing", ["אין", "none", "null", "-", ""])
+async def test_nothing_in_words_is_null_and_a_long_line_is_cut(
+    strict: World, nothing: str
+) -> None:
+    conversation = await strict.start()
+    strict.model.queue += [
+        asking(propose(against=nothing, team_line="דנה " * 400)),
+        replying("תודה."),
+    ]
+    assert SUMMARY in said_in(await strict.say(conversation, DETAILS))
+
+
+@pytest.mark.parametrize("field", ["team_line", "against"])
+async def test_she_must_say_both_even_when_there_is_none(
+    world: World,  # noqa: F811
+    field: str,
+) -> None:
+    call = propose()
+    given = {k: v for k, v in dict(call.input).items() if k != field}
+    conversation = await world.start()
+    world.model.queue += [
+        asking(ToolCall(id="p", name="propose_booking", input=given)),
+        replying("איזו שעה מתאימה?"),
+    ]
+    turn = await world.say(conversation, DETAILS)
+    assert last_result(world)["error"] == "invalid_input"
+    assert turn.reply is not None and turn.reply.card is None
 
 
 async def test_no_summary_of_a_taken_time_or_an_unread_calendar(

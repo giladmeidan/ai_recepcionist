@@ -473,6 +473,10 @@ class ToolContext:
     # T386: `create_booking` was refused in this turn after the customer's yes. It is
     # spent, and another summary may be shown.
     yes_refused: bool = False
+    # T395: the bookings (service, start) she named a salon's line against in this turn,
+    # and whether she named one the salon did not write.
+    ruled_out: frozenset[tuple[uuid.UUID, datetime.datetime]] = frozenset()
+    rule_asked: bool = False
 
     @property
     def message_wished(self) -> bool:
@@ -600,6 +604,8 @@ class ToolOutcome:
     # summary is written from, and the salon's questions this chat has not asked yet.
     summary: BookingSummary | None = None
     to_ask: tuple[str, ...] = ()
+    # T395, for this turn only: the booking a line of the salon's speaks against.
+    ruled_out: tuple[uuid.UUID, datetime.datetime] | None = None
     # T353: what `propose_change` accepted (a `Change`), for the caller to keep with the
     # chat as it keeps a proposal. Code's own, not shown to the model.
     change: dict[str, Any] | None = None

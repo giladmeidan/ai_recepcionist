@@ -95,6 +95,7 @@ from tests.integration.test_receptionist_turn import (
     throwaway,
     throwaway_db,
 )
+from tests.support.booking_world import NO_RULE
 from tests.support.demo_document import demo_document
 from tests.support.sse import streamed
 
@@ -148,7 +149,9 @@ SUNDAY = date(2026, 12, 6)
 # and they were recorded again in the same change. T386: `receptionist-v12` (code
 # writes the summary of a booking, and `create_booking` is shown only after it) deleted
 # the three of v11, and they were recorded again in the same change.
-PENDING_RECORDING: frozenset[str] = frozenset()
+# T395: `receptionist-v13` (she names what speaks against a booking first) deleted
+# the three of v12.
+PENDING_RECORDING: frozenset[str] = frozenset({PRICE, MESSAGE, BOOKING})
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TEST_BASE_URL = "https://configured.example"
 
@@ -580,7 +583,7 @@ def hand_built_answers(salon: Salon) -> list[httpx2.Response]:
         streamed(reply("מצוין. מה השם והטלפון?", "clarify", [])),
         streamed(
             thinking=("THINK-SENTINEL", "SIGNATURE-SENTINEL"),
-            tool=("toolu_03", "propose_booking", booking),
+            tool=("toolu_03", "propose_booking", {**NO_RULE, **booking}),
         ),
         streamed(reply("תודה.", "clarify", [])),
         streamed(

@@ -40,6 +40,7 @@ from tests.integration.test_simulation_runs import (
     salon,
     sessions,
 )
+from tests.support.booking_world import NO_RULE
 from tests.support.publishable import READER
 
 __all__ = ["built", "engine", "salon", "sessions", "throwaway"]
@@ -181,7 +182,9 @@ async def test_a_booking_on_the_busy_day_fails_the_gate_at_ninety_percent(
         }
         return [
             scripted_reply(answer("איזה יום ושעה?", outcome="clarify", facts=())),
-            asking(ToolCall(id="toolu_0", name="propose_booking", input=chosen)),
+            asking(
+                ToolCall(id="toolu_0", name="propose_booking", input=NO_RULE | chosen)
+            ),
             scripted_reply(answer("תודה.", outcome="clarify", facts=())),
             asking(ToolCall(id="toolu_1", name="create_booking", input=chosen)),
             scripted_reply(answer("קבעתי לך.", outcome="booked", facts=())),

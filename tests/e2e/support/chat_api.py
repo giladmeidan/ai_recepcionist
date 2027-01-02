@@ -585,6 +585,12 @@ def _booked(tool: str, request: LLMRequest, slot: str) -> ToolCall:
         id=f"toolu_e2e_{tool}",
         name=tool,
         input={
+            # What the summary's call is asked first (T395).
+            **(
+                {"team_line": None, "against": None}
+                if tool == "propose_booking"
+                else {}
+            ),
             "service_id": _service_id(request),
             "start": slot,
             "name": "דנה כהן",

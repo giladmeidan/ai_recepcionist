@@ -45,6 +45,7 @@ from tests.integration.test_simulation_runs import (
     sessions,
 )
 from tests.integration.test_snapshots import CUT, set_price
+from tests.support.booking_world import NO_RULE
 from tests.support.publishable import Outcome, passing, run_on_draft
 
 __all__ = ["built", "engine", "salon", "sessions", "throwaway"]
@@ -272,7 +273,13 @@ async def test_the_scenarios_of_a_changed_day_can_pass(salon: Salon) -> None:
         salon.model.queue.extend(
             [
                 scripted_reply(answer("איזה יום?", outcome="clarify", facts=())),
-                asking(ToolCall(id="toolu_0", name="propose_booking", input=chosen)),
+                asking(
+                    ToolCall(
+                        id="toolu_0",
+                        name="propose_booking",
+                        input=NO_RULE | chosen,
+                    )
+                ),
                 scripted_reply(
                     answer("תודה.", outcome="clarify", facts=())
                     if free

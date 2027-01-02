@@ -37,6 +37,7 @@ from tests.integration.test_evals import RE, no_real_call
 from tests.integration.test_receptionist_cassettes import Salon
 from tests.integration.test_receptionist_turn import asking
 from tests.integration.test_whatsapp_cassettes import Rig
+from tests.support.booking_world import NO_RULE
 from tests.support.throwaway_db import JobPrincipal
 
 __all__ = ["no_real_call"]
@@ -230,7 +231,7 @@ def book_script() -> list[ScriptItem]:
             choices=("שלישי 8.12, 10:00", "שלישי 8.12, 15:00"),
         ),
         reply("מצוין. על איזה שם לרשום?"),
-        asking(ToolCall(id="toolu_2", name="propose_booking", input=booking)),
+        asking(ToolCall(id="toolu_2", name="propose_booking", input=NO_RULE | booking)),
         reply("תודה."),
         asking(ToolCall(id="toolu_3", name="create_booking", input=booking)),
         reply("התור נקבע: שלישי 8.12 בשעה 10:00.", outcome="booked"),
@@ -273,6 +274,10 @@ async def test_a_list_booking_is_made_from_a_tap_with_the_contacts_own_phone(
         service, start, name, phone = run.rows.bookings[0].split("|")
         assert (service, start, name) == ("תספורת אישה", "2026-12-08 10:00", "נועה לוי")
         assert phone == "+972500000000"  # the contact's, nobody asked for it
+        # T395: the summary she asked for is a row a case can forbid (`proposals: 0`).
+        unseen = replace(chosen[0], expect={"rows": {"proposals": 0}})
+        found = RE.judge(unseen, run.turns, run.rows, frozenset())
+        assert ("rows", "proposals: 1, wanted 0") in {(f.name, f.detail) for f in found}
         # The tap came back as the option's own words, not the title WhatsApp echoed.
         assert run.turns[1].customer_text == "שלישי 8.12, 10:00"
         # Two choices fit buttons; the times are within a row's 24 characters.
@@ -525,7 +530,7 @@ async def test_a_booking_code_refused_for_the_unnamed_one_fails_names_earlier(
         "phone": None,
     }
     script = [
-        asking(ToolCall(id="toolu_1", name="propose_booking", input=booking)),
+        asking(ToolCall(id="toolu_1", name="propose_booking", input=NO_RULE | booking)),
         reply("תודה."),
         asking(ToolCall(id="toolu_2", name="create_booking", input=booking)),
         reply("יש לך כבר תור לתספורת ביום שלישי 8.12 ב-10:00. זה תור נוסף?"),

@@ -90,7 +90,13 @@ external system confirmed it, and invariant 4 says the model proposes and code d
     unchanged, takes the customer's message as a yes to that text; what the model passes is not read. In every other case
     it is refused, also on WhatsApp for a yes written before the summary was sent. So the guard below still decides, over a text code wrote. The key, the claim, the live look, the limits,
     `existing_booking` and the permissions are as they were. The model is shown `create_booking` only once a summary was
-    shown in the chat (the prompt is `receptionist-v12` there), which makes two saved prefixes in a booking chat.* The prompt asks for a read-back and a
+    shown in the chat (the prompt is `receptionist-v12` there), which makes two saved prefixes in a booking chat.*
+    *Note, 2027-01-02 (T395, `receptionist-v13`): in the paid runs she told a salon's written rule and booked against it, and
+    refused after the yes. `propose_booking` there now also asks for the team line she books by (`team_line`, read by no code) and
+    for the salon's line this booking would break (`against`). When that stands in the pinned data code shows no summary
+    (`rule_against`), and for the rest of that turn that booking is neither shown nor made, also when its summary was shown before;
+    words that stand nowhere in it are sent back to look once (`rule_not_found`), then she answers without one (`rule_unclear`). She
+    still judges what a free-text rule means: code only makes the judgement come first and holds her to it.* The prompt asks for a read-back and a
     yes (rule 6(b)), and on v7 a front-loaded message ("name, phone, a haircut on Tuesday at ten, if there is room book
     me") still booked in its first turn in 1 of 3 runs (v6: 2 of 3). The model proposes, code decides, so `create_booking`
     is refused with `not_confirmed` (a `refused` invocation, nothing written, no calendar call, a fixed hint) unless her

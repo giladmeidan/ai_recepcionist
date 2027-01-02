@@ -108,6 +108,11 @@ class SummaryTurn:
     acted: bool = False  # after that she used a tool that does something
     unread: bool = False  # a booking of this turn was refused: no yes to it
     refused: bool = False  # the same, for whatever reason: the yes is spent
+    # T395: the bookings of this turn a line of the salon's speaks against: none of them
+    # is shown, booked or tried again in it.
+    ruled_out: set[tuple[uuid.UUID, datetime]] = field(default_factory=set)
+    rule_asked: bool = False  # she named a line the salon did not write
+    _summed: tuple[uuid.UUID, datetime] | None = None
     began: float = field(default_factory=time.monotonic)
 
     @property
@@ -118,6 +123,14 @@ class SummaryTurn:
         """A tool of this turn answered."""
         if outcome.summary is not None:
             self.summary = outcome.summary
+        if outcome.proposal is not None:
+            kept = Proposal.model_validate(outcome.proposal)
+            self._summed = (kept.service_id, kept.start)
+        if outcome.ruled_out is not None:
+            self.ruled_out.add(outcome.ruled_out)
+            if outcome.ruled_out == self._summed:
+                self.summary = None
+        self.rule_asked = self.rule_asked or outcome.error_code == "rule_not_found"
         self.unread = self.unread or outcome.error_code in _NO_YES
         if outcome.tool == _BOOK and outcome.is_error:
             self.refused = True

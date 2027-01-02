@@ -112,7 +112,7 @@ from tests.integration.test_queue_schema import (
 from tests.integration.test_receptionist_turn import Model, answer, asking
 from tests.integration.test_whatsapp_turn import LIMITS
 from tests.integration.test_worker_process import Child, db_password
-from tests.support.booking_world import HAIRCUT, MONDAY_MORNING, TUESDAY, at
+from tests.support.booking_world import HAIRCUT, MONDAY_MORNING, NO_RULE, TUESDAY, at
 from tests.support.slow_server import IN_THE_BODY, slow_server
 from tests.support.throwaway_db import (
     JobPrincipal,
@@ -1249,6 +1249,7 @@ async def test_two_customers_who_confirm_one_hour_together_get_one_booking(
                 id=f"toolu_{secrets.token_hex(4)}",
                 name="create_booking" if yes else "propose_booking",
                 input={
+                    **({} if yes else NO_RULE),
                     "service_id": str(HAIRCUT),
                     "start": at(TUESDAY, 10).isoformat(),
                     "name": name,

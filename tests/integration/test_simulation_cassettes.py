@@ -116,7 +116,9 @@ RUN_OF = {
 # on `check_availability`) deleted the two of v10, and both were recorded again. T386:
 # `receptionist-v12` (code writes the summary of a booking) deleted the two of v11,
 # and they were recorded again in the same change.
-PENDING_RECORDING: frozenset[str] = frozenset()
+# T395: `receptionist-v13` (she names what speaks against a booking first) deleted
+# the two of v12.
+PENDING_RECORDING: frozenset[str] = frozenset({TEXT, WHATSAPP})
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 # A failure that is the machinery's, not the receptionist's behaviour.
 INFRASTRUCTURE = frozenset(
