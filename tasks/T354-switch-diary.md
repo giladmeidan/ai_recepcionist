@@ -6,13 +6,13 @@ track: full
 tags: schema, security, ui
 depends: T353, T386, T390
 touches: supabase/migrations/, apps/api/src/aibos_api/modules/diary/, apps/api/src/aibos_api/modules/integrations/, apps/api/src/aibos_api/modules/tools/contact_bookings.py, apps/api/src/aibos_api/modules/snapshots/gates.py, packages/api-contracts/, apps/web/, tests/, docs/
-status: verifying
+status: done
 lane: project
 branch: task/T354-switch-diary
 pr: 257
-done:
+done: 2027-01-02
 waits:
-spend:
+spend: 2027-01-02 0.0081
 ---
 # T354: Switch to our own diary, and back
 
@@ -218,13 +218,13 @@ Needed: yes (`schema`, `security`, and question 3 changes ADR-046) · Given on: 
 
 ## Verification — written by `verifier` (full track only)
 
-On ca04a1d6, 2027-01-02, local stack, fake Google, no model call. B: `make e2e E2E_ARGS='diary-switch.spec.ts'`, `5 passed (50.5s)`. I: the four switch files (`test_diary_switch.py`, `_back`, `_routes`, `test_whatsapp_diary_switch.py`), `128 passed in 133.36s`. J: switch, erase, gate, orphan and isolation cases, `176 passed, 2314 deselected`. P: the verifier's own probes, not committed. The [M] parts of AC 1 and AC 5 are NOT verified: they need the owner's Mac.
+On ca04a1d6, 2027-01-02, local stack, fake Google, no model call. B: `make e2e E2E_ARGS='diary-switch.spec.ts'`, `5 passed (50.5s)`. I: the four switch files (`test_diary_switch.py`, `_back`, `_routes`, `test_whatsapp_diary_switch.py`), `128 passed in 133.36s`. J: switch, erase, gate, orphan and isolation cases, `176 passed, 2314 deselected`. P: the verifier's own probes, not committed. M: the try with real Google on the owner's Mac at c3c01954, the Mac session's own report, relayed by the coordinator on 2027-01-02. The verifier did not see it. It made 18 Haiku calls, 0.0081 USD, 0 warnings or errors in the app log, and no screenshots (a name and a phone would show).
 
-AC 1: [T] pass, [M] unverified - B and I (`test_everything_ahead_moves_at_the_time_google_has_it`); in B the appointments stand at Google's times and Google's events equal those before.
+AC 1: [T] pass, [M] pass as reported (M), not seen by the verifier - B and I (`test_everything_ahead_moves_at_the_time_google_has_it`); in B the appointments stand at Google's times and Google's events equal those before. M: the owner pressed, the session read the database: 3 appointments she had booked in Google and two own events, one a series of 3; one appointment moved an hour in Google while the list was open, so the first press was refused and the second moved; then 3 appointments with the chosen person, the changed one at its new hour, and 4 blocks for everyone at Google's times. The owner: "All works". Not tried live: asking her for a time in chat after the switch; that rests on [T].
 AC 2: [T] pass - I: `test_nothing_moves_until_every_appointment_has_an_active_person`, `test_two_at_one_hour_for_one_person_are_refused_by_name`; the button is off on the screen.
 AC 3: [T] pass - I: `test_a_change_in_google_since_the_list_writes_nothing`, `test_a_failure_at_any_write_leaves_everything_as_it_was` (4 cases); B shows the new list, marked, with no appointment written.
 AC 4: [T] pass - I: `test_twenty_rounds_of_a_yes_and_a_switch_at_once`, `test_twenty_rounds_of_a_booking_and_the_pause_at_once`.
-AC 5: [T] pass, [M] unverified - I: `test_twelve_appointments_reach_google_once_each`, `test_an_answer_that_is_lost_is_looked_up_and_never_copied_twice` (6 cases), second press, closed page; B closes the page in the middle and ends with 7 events for 7.
+AC 5: [T] pass, [M] pass as reported (M), not seen by the verifier - I: `test_twelve_appointments_reach_google_once_each`, `test_an_answer_that_is_lost_is_looked_up_and_never_copied_twice` (6 cases), second press, closed page; B closes the page in the middle and ends with 7 events for 7. M, pressed and seen by the Mac session: 12 ahead, two at 11:00 for two people; "8 to copy, 4 already there"; the page left at 5 of 12 and at 10 of 12 and continued; 12 events in Google, once each, and the mode changed after the copy. "Stay" at 10 of 12 removed all 6 new copies and ended the pause. Not tried live: a timeout before or after Google saved, and a second press; those rest on [T].
 AC 6: [T] pass - B: `6/7`, the failed one named, "stay" leaves only the two events that were there; I: `test_one_that_fails_is_named_and_stay_takes_the_others_back`, `test_stay_just_before_a_copy_is_made`. P: leaving without Google while it is connected and silent: no button, and the API `answered 409`.
 AC 7: [T] pass - I: `test_no_path_changes_an_appointment_during_the_pause`, `test_during_the_pause_she_takes_a_message_and_confirms_nothing`, `test_a_yes_to_a_change_during_the_pause_changes_nothing`; B: the day has no "add" and says why.
 AC 8: [T] pass - I: `test_there_back_and_there_again_doubles_nothing`. P: 4 random runs of 3 full rounds, with the desk and the owner moving, cancelling and deleting: `4 passed`, the same times on both sides after every switch, no double. P, in the browser: the moved one came at 15:00, the deleted one was listed and then cancelled.
@@ -232,8 +232,21 @@ AC 9: [T] pass - I: the 27 chat cases. P: one customer over Google, ours, Google
 AC 10: [T] pass - I: the fake port's count is the same before and after every switch in the chat file, and `test_to_our_diary_and_back_to_google` finds no row of the chats, channel or jobs changed.
 AC 11: [T] pass - I: `test_who_may_and_how_often`; J: the matrix with `diary_copies` and the eight routes. P, in the browser: a stranger 404; operator and viewer `buttons 0`, no link on the card.
 AC 12: [T] pass - I: audit, log and stored rows searched for name, phone and title in both directions, none found. P, S11: a booking from Google with another number, after three switches: refused while ahead, then `'bookings': 1, 'diary_appointments': 1` erased, 0 rows left in `diary_copies`.
-AC 13: [T] first half pass, second half unverified in part - outside local: 409 `diary_mode_refused` (I). Replay: the three recorded conversations there are pass (simple booking, diary booking, diary change). The eight others (`receptionist_price`, `_message`, `_booking`, `whatsapp_burst`, `_list_booking`, `_returning`, `simulation_text`, `_whatsapp`) skip: T386 removed them until they are recorded again. This task changes no cassette and no prompt file.
+AC 13: [T] pass (second look at cd6ffcc; at ca04a1d6 the second half was open in part) - outside local: 409 `diary_mode_refused` (I, ca04a1d6). Replay now, with T386's eight new recordings: the nine `test_*cassettes*.py` files `56 passed, 10 skipped in 132.89s`, every skip an opt-in `make record-...`; `make llm-replay` `35 passed, 1 skipped` (opt-in). Against origin/main (de040044): no difference in any cassette, prompt file, `domain-schemas` or eval set; the tools' names, descriptions and schemas, built from both trees, have the same hashes (6 of 6 sets). At ca04a1d6: the three recorded conversations there are pass (simple booking, diary booking, diary change). The eight others (`receptionist_price`, `_message`, `_booking`, `whatsapp_burst`, `_list_booking`, `_returning`, `simulation_text`, `_whatsapp`) skipped, because T386 had removed them until they were recorded again.
 AC 14: [T] pass - 26 pictures looked at, Hebrew at 390 and 1280, English once, no sideways scroll; B presses by keyboard; loading and lost answer seen in the browser; empty, 403 and 429 by the page's unit tests (`148 passed`), not in the browser.
 
-Definition of done, not met: limits stand as constants and not as settings (`calendar_list.py` 180 days and 500 events; `switch.py`, `switch_back.py` waits and batch size); CI was still running (two integration legs; the other legs green, e2e included); status block and Outcome.
-Minor, seen on the screens: with no Google, "אחרי החזרה" still says that she books one appointment an hour; during the pause our card still ticks "קביעת תור"; "היומן שלנו, לקריאה" shows before our diary was ever used.
+Definition of done, now (at ca04a1d6 three lines were open: limits as constants, CI still running, status block and Outcome):
+- Limits: met. bb4e0ae made nine bounded settings (`diary_switch_*`, in `settings.py` and `.env.example`; `test_settings.py` `118 passed`, the page's 75 seconds held against their tops). One was left at cd6ffcc: the web's `diary/page.tsx` read 180 days ahead whatever the setting. 2e47ed4 makes it 366, the setting's top, read in parts of 62 days; the page's and the client's tests `61 passed`, the range asserted. So it is no limit of its own. Read in the code: it counts from midnight and the switch from now, so only at a setting of exactly 366 the last hours of the last day are outside it.
+- Other constants, acceptable in the verifier's view, as they are no policy: the tops of two settings (366, 500), Google's page size and page bound (250, 40), tries, reads and calls at once (5, 3, 5), a look every 0.5 s, 30 s of margin on a booking in progress, 24 hours (the database's own check).
+- CI: green on c3c01954 (`verify` and all ten legs). It still waits on the newest commit: on 9153d78, which holds the code change 2e47ed4, seven legs were green and three running when looked at, none failed.
+- Outcome: written. Status block: waits for the orchestrator at landing (`done` and `spend` are empty, status `verifying`).
+Minor, seen on the screens at ca04a1d6: with no Google, "אחרי החזרה" still says that she books one appointment an hour; during the pause our card still ticks "קביעת תור"; "היומן שלנו, לקריאה" shows before our diary was ever used.
+At cd6ffcc (B again `5 passed (51.6s)`, its pictures at 390 looked at): the first two are fixed (1c44441): "המזכירה לוקחת הודעות ולא קובעת תורים עד ש-Google Calendar יחובר", and the paused card ticks nothing. The third stands, a known limit. The pictures were taken again in 2e47ed4; these two, at 390, show the new words.
+
+## Outcome — written by the orchestrator
+
+- Pull request: #257. Panel at ba18f67: no blocker, 11 majors, all fixed; the read on the Mac found one more (R1), fixed. Model spend: 0 for the build, 0.0081 USD for the try on the Mac (18 Haiku calls).
+- Different from the brief: "צוות" and "הגדרת התורים" stay editable in Google mode (point 10), because the team must exist before the first move. On the way back, events of appointments cancelled here are removed from Google, each named on the page first. "Stop without Google" is closed while a working connection is there.
+- Limits: a copy under a new id reads "not confirmed" in a chat; the card shows "היומן שלנו, לקריאה" also to a salon that never used our diary; nothing locks erasing a customer against a switch in the same moment.
+- Not in it, and not approved: the running copy to Google (its own task). `allowed_here` stays local until T355.
+- Seen in the try, left for later (`BEFORE_PILOT.md`, T354): after "כמו ביומן שלנו" the summary's two numbers differ by the one event that will be moved back.

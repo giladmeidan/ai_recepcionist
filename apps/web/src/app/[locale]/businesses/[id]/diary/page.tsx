@@ -19,8 +19,9 @@ import { DiaryGoogle } from "../../../../../components/diary-google";
 import { DiaryScreen } from "../../../../../components/diary-screen";
 import { routing } from "../../../../../i18n/routing";
 
-// As far as the switch itself looks (`MAX_LIST_DAYS`).
-const AHEAD_DAYS = 180;
+// The furthest a switch can look: the top of the API's `diary_switch_days` (`MAX_LIST_DAYS`), so that no
+// setting of it hides an appointment here.
+const AHEAD_DAYS = 366;
 
 type Props = {
   params: Promise<{ locale: string; id: string }>;

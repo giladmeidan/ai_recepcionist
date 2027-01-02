@@ -9,7 +9,7 @@ touches: `scripts/stack.sh`, `scripts/storage.sh`, `Makefile`, test support, `fl
 status: done
 lane: project thread
 branch: task/T391-second-test-stack
-pr: 258
+pr: 258, 263
 done: 2027-01-02
 waits:
 spend:
