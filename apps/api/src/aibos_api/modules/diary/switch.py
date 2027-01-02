@@ -12,10 +12,10 @@ finds it. It is the desk's (`by_receptionist` stays false): a customer moves or 
 it through a message. Every other event that takes time becomes time off, a series one
 row for each time, clipped to the days read. Only its id is kept, never its title.
 
-HOW FAR. From `seen_at`, `MAX_LIST_DAYS` ahead. Her booking that is not in that list is
-asked for by its event id before it is called gone: the owner may have moved it further
-ahead. More than `MAX_LIST_EVENTS` is refused, never cut. Reading Google is bounded by
-`READ_SECONDS` in all.
+HOW FAR. From `seen_at`, `diary_switch_days` ahead. Her booking that is not in that list
+is asked for by its event id before it is called gone: the owner may have moved it
+further ahead. More than `diary_switch_events` is refused, never cut. Reading Google is
+bounded by `diary_switch_read_seconds` in all. These and the waits are settings.
 
 NO TRANSACTION IS OPEN DURING A GOOGLE CALL (ADR-030 decision 6). So the press reads
 Google again, over the same days, and compares `fingerprint`: anything different and the
@@ -28,7 +28,7 @@ booking takes its claim and writes its row, and each time it asks there whether 
 business still books in the calendar its turn holds
 (`integrations.calendar_choice`). So either
   - the booking came first: its claim is seen here, the switch waits for it
-    (`WAIT_SECONDS`) and then reads Google again or refuses; or
+    (`diary_switch_wait_seconds`) and then reads Google again or refuses; or
   - the switch came first: the booking sees the new mode, takes no claim and writes
     nothing to Google.
 A booking that started and finished between our read of Google and the lock shows as a
@@ -95,12 +95,7 @@ from aibos_api.modules.diary.switch_models import (
     SwitchPress,
 )
 from aibos_api.modules.identity.businesses import require_role
-from aibos_api.modules.integrations.calendar_list import (
-    MAX_LIST_DAYS,
-    MAX_LIST_EVENTS,
-    ListedEvent,
-    ListTooLarge,
-)
+from aibos_api.modules.integrations.calendar_list import ListedEvent, ListTooLarge
 from aibos_api.modules.integrations.calendar_port import CalendarError, EventState
 from aibos_api.modules.integrations.connections import (
     GoogleCalendars,
@@ -113,7 +108,6 @@ from aibos_api.modules.integrations.google_calendar import (
 from aibos_api.modules.integrations.own_bookings import OwnBooking, OwnBookings
 
 __all__ = [
-    "READ_SECONDS",
     "Scope",
     "SwitchReason",
     "SwitchRefused",
@@ -126,12 +120,8 @@ __all__ = [
 
 type Scope = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
-READ_SECONDS = 20.0
-# How long a press waits for a booking that is being made, and how often it looks.
-WAIT_SECONDS = 10.0
+# How often a press that waits for a booking looks whether it ended.
 LOOK_AGAIN_SECONDS = 0.5
-# A list the owner looked at longer than this is read anew, from now.
-MAX_LIST_AGE = timedelta(hours=1)
 # Events asked for one by one, at the same time; and whole reads of one list.
 _AT_ONCE = 5
 _READS = 3
@@ -279,7 +269,7 @@ async def switch_list(
     check."""
     async with scope() as session:
         await _ready(session, business_id, now, settings)
-    found = await _read(scope, business_id, now, now, google, bookings)
+    found = await _read(scope, business_id, now, now, google, bookings, settings)
     return found.shown
 
 
@@ -298,7 +288,8 @@ async def switch_to_own(
     written. Pressed again after it moved: the settings, nothing written. Raises as
     `switch_list` does."""
     clock = asyncio.get_running_loop().time
-    give_up = clock() + WAIT_SECONDS
+    give_up = clock() + settings.diary_switch_wait_seconds
+    oldest = now - timedelta(minutes=settings.diary_switch_list_minutes)
     while True:
         async with scope() as session:
             await require_role(session, business_id, MANAGERS)
@@ -307,9 +298,10 @@ async def switch_to_own(
             await _ready(session, business_id, now, settings)
             waiting = await bookings.in_progress(session, business_id)
         if not waiting:
-            fresh = now - MAX_LIST_AGE <= press.seen_at <= now
-            since = press.seen_at if fresh else now
-            found = await _read(scope, business_id, since, now, google, bookings)
+            since = press.seen_at if oldest <= press.seen_at <= now else now
+            found = await _read(
+                scope, business_id, since, now, google, bookings, settings
+            )
             if found.shown.fingerprint != press.fingerprint:
                 return found.shown
             try:
@@ -357,11 +349,14 @@ async def _read(
     now: datetime,
     google: GoogleCalendars | None,
     bookings: OwnBookings,
+    settings: Settings,
 ) -> _Found:
     """The list from `since`, and what it was made of. A booking that was made while
     Google was read was not asked for: then it is all read again."""
     for _ in range(_READS):
-        found = await _read_once(scope, business_id, since, now, google, bookings)
+        found = await _read_once(
+            scope, business_id, since, now, google, bookings, settings
+        )
         if found is not None:
             return found
     raise SwitchRefused(SwitchReason.BOOKING)
@@ -374,12 +369,14 @@ async def _read_once(
     now: datetime,
     google: GoogleCalendars | None,
     bookings: OwnBookings,
+    settings: Settings,
 ) -> _Found | None:
     since = since.astimezone(UTC)
-    until = since + timedelta(days=MAX_LIST_DAYS)
+    until = since + timedelta(days=settings.diary_switch_days)
+    most = settings.diary_switch_events
     async with scope() as session:
         account = await google_account(session, business_id)
-        mine = await _all_ours(session, business_id, since, [], bookings, account)
+        mine = await _all_ours(session, business_id, since, [], bookings, account, most)
     calendar = await connected_google(scope, business_id, google)
     listed: list[ListedEvent] = []
     further: dict[str, ListedEvent | None] = {}
@@ -390,7 +387,7 @@ async def _read_once(
             if _in_google(row.booking)
         }
         try:
-            async with asyncio.timeout(READ_SECONDS):
+            async with asyncio.timeout(settings.diary_switch_read_seconds):
                 listed = await calendar.list_events(since, until, keep=asked.keys())
                 seen = {name for event in listed for name in names_of(event)}
                 further = await events_by_id(
@@ -406,7 +403,7 @@ async def _read_once(
         if await google_account(session, business_id) != account:
             return None
         mine = await _all_ours(
-            session, business_id, since, event_ids, bookings, account
+            session, business_id, since, event_ids, bookings, account, most
         )
         if calendar is not None and any(
             row.ahead and _in_google(row.booking) and row.booking.event_id not in known
@@ -429,6 +426,7 @@ async def _read_once(
         listed,
         further,
         people,
+        most=most,
         google_read=calendar is not None,
         blocks_kept=kept,
     )
@@ -510,11 +508,12 @@ async def _bookings(
     since: datetime,
     event_ids: list[str],
     bookings: OwnBookings,
+    most: int,
 ) -> list[OwnBooking]:
     rows = await bookings.ahead(
-        session, business_id, since, event_ids=event_ids, limit=MAX_LIST_EVENTS + 1
+        session, business_id, since, event_ids=event_ids, limit=most + 1
     )
-    if len(rows) > MAX_LIST_EVENTS:
+    if len(rows) > most:
         raise SwitchRefused(SwitchReason.TOO_MANY)
     return rows
 
@@ -526,11 +525,12 @@ async def _all_ours(
     event_ids: list[str],
     bookings: OwnBookings,
     account: str | None,
+    most: int,
 ) -> _Mine:
     """Her bookings that are not here and the appointments that are, ahead or named by
     `event_ids`, the events that Google just listed: one of ours among them is known by
     its id alone, whatever address the account had then."""
-    rows = await _bookings(session, business_id, since, event_ids, bookings)
+    rows = await _bookings(session, business_id, since, event_ids, bookings, most)
     booked = await ahead(session, business_id, since, account)
     here = {one.link.event_id: one for one in booked if one.link is not None}
     found = {one.id for one in here.values()}
@@ -583,6 +583,7 @@ def _sort_out(
     further: Mapping[str, ListedEvent | None],
     people: list[StaffView],
     *,
+    most: int,
     google_read: bool,
     blocks_kept: int,
 ) -> _Found:
@@ -617,9 +618,7 @@ def _sort_out(
             gone.append(_standing(row))
         else:
             not_read.append(_standing(row))
-    if len(listed) + sum(event is not None for event in further.values()) > (
-        MAX_LIST_EVENTS
-    ):
+    if len(listed) + sum(event is not None for event in further.values()) > most:
         raise SwitchRefused(SwitchReason.TOO_MANY)
     taken = {m.event.event_id for m in moving}
     listed = [e for e in listed if mine.old.isdisjoint(names_of(e))]
@@ -749,7 +748,13 @@ async def _move(
     people = await _ready(session, business_id, now, settings)
     account = await google_account(session, business_id)
     mine = await _all_ours(
-        session, business_id, found.shown.seen_at, found.event_ids, bookings, account
+        session,
+        business_id,
+        found.shown.seen_at,
+        found.event_ids,
+        bookings,
+        account,
+        settings.diary_switch_events,
     )
     if await bookings.in_progress(session, business_id) or (
         (found.account, found.mine) != (account, mine)

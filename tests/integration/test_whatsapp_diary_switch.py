@@ -136,13 +136,13 @@ class Switching(Salon):
             "now": self.now,
             "google": self.google,
             "bookings": SwitchBookings(),
+            "settings": self.settings,
         }
 
     async def to_ours(self, person: str = "נועה") -> None:
         """Every appointment ahead goes to `person`."""
         sent = len(self.port.sent)
-        parts = {**self.way(), "settings": self.settings}
-        seen = await switch_list(**parts)
+        seen = await switch_list(**self.way())
         done = await switch_to_own(
             press=SwitchPress(
                 seen_at=seen.seen_at,
@@ -152,7 +152,7 @@ class Switching(Salon):
                     for a in seen.appointments
                 ],
             ),
-            **parts,
+            **self.way(),
         )
         assert isinstance(done, DiarySettings) and done.mode == "own"
         assert len(self.port.sent) == sent  # criterion 10

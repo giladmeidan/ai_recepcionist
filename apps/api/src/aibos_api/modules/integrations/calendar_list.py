@@ -20,7 +20,9 @@ AN INSTANCE'S ID IS ONLY A NAME. It is not an id `CalendarPort` accepts
 
 ALL OR NOTHING. A window over `MAX_LIST_DAYS` or more than `MAX_LIST_EVENTS` events is
 `ListTooLarge`; a page that fails is a `CalendarError`. Never a shorter list. Events
-after `end` are outside the question, not cut: the caller says how far it looked.
+after `end` are outside the question, not cut: the caller says how far it looked. The
+switch's own limits are settings (`diary_switch_days`, `diary_switch_events`), and these
+two are their tops.
 
 A TITLE IS SHOWN AND THROWN AWAY. It is the owner's text and may hold a customer's name
 and phone (diary migration, decision 7): never stored, logged or audited, and left out
@@ -53,8 +55,8 @@ __all__ = [
     "listing",
 ]
 
-# The approved brief's bounds (T354, in scope 2): what one switch can show and write.
-MAX_LIST_DAYS = 180
+# The tops of `diary_switch_days` and `diary_switch_events` (a test holds them equal).
+MAX_LIST_DAYS = 366
 MAX_LIST_EVENTS = 500
 
 

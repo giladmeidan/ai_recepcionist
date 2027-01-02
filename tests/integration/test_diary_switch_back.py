@@ -107,7 +107,10 @@ class Back(Salon):
 
     async def stay(self) -> BackStay:
         return await stay_here(
-            self.google.scope(), self.business, google=self.google.google
+            self.google.scope(),
+            self.business,
+            google=self.google.google,
+            settings=self.settings,
         )
 
     async def leave(self, confirmed: bool = True) -> DiarySettings:
@@ -116,9 +119,7 @@ class Back(Salon):
         )
 
     def way(self, user: uuid.UUID | None = None) -> dict[str, Any]:
-        parts = self._parts(user)
-        del parts["settings"]
-        return parts
+        return self._parts(user)
 
     async def copy_all(self, **more: Any) -> list[BackStep]:
         """The page: batch after batch, until the last says so."""
@@ -453,6 +454,32 @@ async def test_a_page_that_was_closed_goes_on_where_it_was(salon: Back) -> None:
     await salon.copy_all()
     assert isinstance(await salon.finish(), DiarySettings)
     assert salon.hours() == salon.diary() and len(salon.fake.events) == 13
+
+
+async def test_what_one_batch_holds_is_a_setting(salon: Back) -> None:
+    await twelve(salon)
+    await salon.start()
+    salon.limits(batch=7)
+    assert (await salon.copy()).copied == 7
+    salon.limits(copy_seconds=0)  # begins one, and no more
+    assert (await salon.copy()).copied == 8
+
+
+@pytest.mark.parametrize("bound", ["item_seconds", "call_seconds"])
+async def test_a_google_that_hangs_holds_an_appointment_for_its_setting_only(
+    salon: Back, bound: str
+) -> None:
+    await salon.desk(9, salon.noa)
+    await salon.start()
+    salon.limits(**{bound: 0.1})
+
+    async def hang(operation: str) -> None:
+        if operation == "insert":
+            await asyncio.sleep(60)
+
+    salon.fake.before = hang
+    async with asyncio.timeout(5):
+        assert len((await salon.copy()).failed) == 1
 
 
 async def test_a_connection_that_expires_in_the_middle(salon: Back) -> None:
@@ -934,11 +961,18 @@ async def test_a_removal_that_lands_late_takes_no_later_copy_with_it(
     assert salon.hours() == salon.diary()
 
 
-@pytest.mark.parametrize("edited", [False, True])
+@pytest.mark.parametrize(
+    ("after", "tolerance", "edited"),
+    [(None, 10, False), (3600, 10, True), (5, 10, False), (5, 2, True)],
+)
 async def test_stay_removes_a_copy_never_read_back_only_if_nobody_wrote_on_it(
-    salon: Back, edited: bool
+    salon: Back, after: int | None, tolerance: int, edited: bool
 ) -> None:
-    """Review S1: the event was made, and reading it back failed."""
+    """Review S1: the event was made, and reading it back failed. Changed within the
+    reconciler's tolerance, a setting, it still counts as our own create."""
+    salon.settings = salon.settings.model_copy(
+        update={"calendar_reconcile_touch_tolerance_seconds": tolerance}
+    )
     await salon.desk(9, salon.noa)
     await salon.start()
 
@@ -951,8 +985,8 @@ async def test_stay_removes_a_copy_never_read_back_only_if_nobody_wrote_on_it(
     salon.fake.before = None
     salon.fake._failures.clear()
     (event,) = salon.fake.events.values()
-    if edited:
-        event.edit(summary="מעדיפה שקט")
+    if after is not None:
+        event.edit(summary="מעדיפה שקט", after=timedelta(seconds=after))
     done = await salon.stay()
     assert (len(done.edited), done.left, done.unknown) == (int(edited), [], [])
     assert event.cancelled is not edited
@@ -1519,7 +1553,12 @@ async def test_only_an_owner_or_an_administrator_goes_back(salon: Back) -> None:
             salon.start(**way),
             salon.copy(**way),
             salon.finish(**way),
-            stay_here(scope, salon.business, google=salon.google.google),
+            stay_here(
+                scope,
+                salon.business,
+                google=salon.google.google,
+                settings=salon.settings,
+            ),
             leave_without_google(scope, salon.business, confirmed=True),
         ):
             with pytest.raises(AppError) as error:

@@ -44,7 +44,6 @@ from aibos_api.modules.diary.switch_models import (
     SwitchList,
     SwitchPress,
 )
-from aibos_api.modules.integrations.calendar_list import MAX_LIST_DAYS
 from aibos_api.modules.integrations.calendar_port import CalendarPort
 from aibos_api.modules.integrations.calendars import CalendarDirectory, demo_directory
 from aibos_api.modules.integrations.fake_google import FakeEvent
@@ -152,6 +151,12 @@ class Salon:
             f"select event_id from public.bookings where id = '{outcome.result_id}'"
         )
         return outcome.result_id, event_id
+
+    def limits(self, **values: float) -> None:
+        """The switch's limits as an operator sets them, past their bounds too."""
+        self.settings = self.settings.model_copy(
+            update={f"diary_switch_{name}": value for name, value in values.items()}
+        )
 
     # --- the owner ---
 
@@ -305,7 +310,7 @@ async def test_everything_ahead_moves_at_the_time_google_has_it(
         ("noasclass", TITLE, 1),
         ("meeting", TITLE, 3),
     ]
-    assert seen.until - seen.seen_at == timedelta(days=MAX_LIST_DAYS)
+    assert seen.until - seen.seen_at == timedelta(days=180)
     assert (seen.google_read, seen.gone, seen.not_read) == (True, [], [])
     assert (
         TITLE not in repr(seen) and NAME not in repr(seen) and PHONE not in repr(seen)
@@ -424,7 +429,7 @@ async def test_a_block_is_cut_to_the_days_read(salon: Salon) -> None:
     salon.writes("begun", MONDAY_MORNING - timedelta(hours=2), hours=4)
     salon.writes("years", MONDAY_MORNING + timedelta(days=100), hours=24 * 900)
     await salon.move()
-    until = MONDAY_MORNING + timedelta(days=MAX_LIST_DAYS)
+    until = MONDAY_MORNING + timedelta(days=180)
     assert salon.target.sql(
         "select event_id || ' ' || extract(epoch from starts_at)::bigint || ' ' || "
         "extract(epoch from ends_at)::bigint from public.diary_time_off "
@@ -629,11 +634,9 @@ async def test_a_salon_that_is_not_ready_is_refused(salon: Salon) -> None:
     assert {t: after[t] for t in WRITTEN[:3]} == {t: before[t] for t in WRITTEN[:3]}
 
 
-async def test_a_google_that_answers_too_slowly_is_refused(
-    salon: Salon, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_a_google_that_answers_too_slowly_is_refused(salon: Salon) -> None:
     """One bound on the whole read, however many calls it takes."""
-    monkeypatch.setattr(switch_module, "READ_SECONDS", 0.2)
+    salon.limits(read_seconds=0.2)
 
     async def slow(operation: str) -> None:
         await asyncio.sleep(0.15)
@@ -711,7 +714,7 @@ async def test_a_list_looked_at_for_long_is_read_anew_and_a_short_while_is_not(
 ) -> None:
     """Time passing is no change: the press reads the same days again."""
     salon.writes("soon", MONDAY_MORNING + timedelta(minutes=5), hours=0.25)
-    edge = MONDAY_MORNING + timedelta(days=MAX_LIST_DAYS, minutes=10)
+    edge = MONDAY_MORNING + timedelta(days=180, minutes=10)
     salon.writes("edge", edge)
     seen = await salon.look()
     salon.now = MONDAY_MORNING + timedelta(hours=2)
@@ -720,6 +723,21 @@ async def test_a_list_looked_at_for_long_is_read_anew_and_a_short_while_is_not(
     assert shown.seen_at == salon.now and [e.key for e in shown.events] == ["edge"]
     salon.now += timedelta(minutes=50)
     assert isinstance(await salon.press(decided(shown)), DiarySettings)
+
+
+async def test_how_far_how_many_and_how_long_are_settings(salon: Salon) -> None:
+    await salon.booked(9)
+    for n, days in enumerate((1, 2, 40)):
+        salon.writes(f"e{n}", at(TUESDAY + timedelta(days=days), 12))
+    salon.limits(days=30, events=3, list_minutes=5)
+    seen = await salon.look()
+    assert seen.until - seen.seen_at == timedelta(days=30)
+    assert [e.key for e in seen.events] == ["e0", "e1"]
+    salon.now = MONDAY_MORNING + timedelta(minutes=6)
+    shown = await salon.press(decided(seen, salon.noa))
+    assert isinstance(shown, SwitchList) and shown.seen_at == salon.now
+    salon.limits(events=2)
+    assert (await refused(salon.look())).reason is SwitchReason.TOO_MANY
 
 
 @pytest.fixture
@@ -978,10 +996,8 @@ async def test_a_booking_in_flight_is_waited_for_and_then_shown(salon: Salon) ->
     assert salon.appointments() == [f"{salon.noa} 06-01 09:00-10:00 booked"]
 
 
-async def test_a_booking_that_does_not_end_refuses_the_press(
-    salon: Salon, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(switch_module, "WAIT_SECONDS", 0.1)
+async def test_a_booking_that_does_not_end_refuses_the_press(salon: Salon) -> None:
+    salon.limits(wait_seconds=0.1)
     seen = await salon.look()
     salon.target.sql(
         "insert into public.booking_claims (business_id, booking_key, starts_at, "

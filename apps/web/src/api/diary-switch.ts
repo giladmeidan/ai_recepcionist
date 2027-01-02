@@ -21,7 +21,8 @@ export type BackStay = Schemas["BackStay"];
 export type BackFinish = Schemas["BackFinishRequest"];
 
 // Every call may read Google (20 seconds), wait for a booking that is being made (10) and read again, or copy one batch
-// (about 35). Shorter than this, and the answer of work that was done would be lost.
+// (about 35). Shorter than this, and the answer of work that was done would be lost. Those are settings of the API
+// (`diary_switch_*`), and a test of theirs holds their tops under this.
 export const SWITCH_TIMEOUT_MS = 75_000;
 
 // The reasons of a 409 `diary_switch_refused` (`SwitchReason`), as the details' `type`.

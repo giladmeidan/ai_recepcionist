@@ -32,6 +32,7 @@ from aibos_api.core.openapi import (
     RATE_LIMIT_RESPONSES,
     ROLE_RESPONSES,
 )
+from aibos_api.core.settings import Settings
 from aibos_api.modules.diary import switch, switch_back
 from aibos_api.modules.diary.models import DiarySettings
 from aibos_api.modules.diary.switch import SwitchReason, SwitchRefused
@@ -103,6 +104,11 @@ def _bookings(request: Request) -> OwnBookings:
     return bookings
 
 
+def _settings(request: Request) -> Settings:
+    settings: Settings = request.app.state.settings
+    return settings
+
+
 def _refusal(error: SwitchRefused) -> AppError:
     reason = error.reason
     if reason is SwitchReason.NOT_ALLOWED:
@@ -160,7 +166,7 @@ async def read_list(
             _now(request),
             google=_google(request),
             bookings=_bookings(request),
-            settings=request.app.state.settings,
+            settings=_settings(request),
         )
 
 
@@ -169,8 +175,8 @@ async def get_diary_switch(
     seen: Annotated[SwitchList, Depends(read_list, scope="function")],
     _session: UserSessionDep,
 ) -> SwitchList:
-    """What is ahead in Google, for the owner to decide on. Google is read now, for up
-    to 20 seconds. Nothing is written. Owner or administrator only."""
+    """What is ahead in Google, for the owner to decide on. Google is read now, which
+    can take a while. Nothing is written. Owner or administrator only."""
     return seen
 
 
@@ -185,7 +191,7 @@ async def press_switch(
             _now(request),
             google=_google(request),
             bookings=_bookings(request),
-            settings=request.app.state.settings,
+            settings=_settings(request),
         )
     if isinstance(done, SwitchList):
         return SwitchChanged(seen=done)
@@ -225,6 +231,7 @@ async def read_back(
             _now(request),
             google=_google(request),
             bookings=_bookings(request),
+            settings=_settings(request),
         )
 
 
@@ -249,6 +256,7 @@ async def press_start(
             _now(request),
             google=_google(request),
             bookings=_bookings(request),
+            settings=_settings(request),
         )
 
 
@@ -275,6 +283,7 @@ async def press_copy(
             _now(request),
             google=_google(request),
             bookings=_bookings(request),
+            settings=_settings(request),
             after=body.after,
             choices=body.choices,
         )
@@ -288,9 +297,8 @@ async def copy_diary_to_google(
     step: Annotated[BackStep, Depends(press_copy, scope="function")],
     _session: UserSessionDep,
 ) -> BackStep:
-    """Copy the next few appointments (at most 5, about half a minute at worst). Call it
-    with the `after` it answered until that is null. Safe to call again. Owner or
-    administrator only."""
+    """Copy the next few appointments, which can take a while. Call it with the `after`
+    it answered until that is null. Safe to call again. Owner or administrator only."""
     return step
 
 
@@ -307,6 +315,7 @@ async def press_finish(
             _now(request),
             google=_google(request),
             bookings=_bookings(request),
+            settings=_settings(request),
             choices=body.choices,
             removals=body.removals,
         )
@@ -336,7 +345,9 @@ async def press_stay(
     business_id: uuid.UUID, request: Request, scope: UserScopeDep
 ) -> BackStay:
     with _edge():
-        return await switch_back.stay_here(scope, business_id, google=_google(request))
+        return await switch_back.stay_here(
+            scope, business_id, google=_google(request), settings=_settings(request)
+        )
 
 
 @router.post("/back/stay", responses=_responses("already_google"))

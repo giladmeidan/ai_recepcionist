@@ -52,7 +52,8 @@ remove the events. So a page that still copies, or finishes, is refused; and a l
 attempt removes such an event and makes a new one, because a removal whose answer was
 lost may still land.
 
-NO TRANSACTION IS OPEN DURING A GOOGLE CALL. Each call is bounded; the lock order is the
+NO TRANSACTION IS OPEN DURING A GOOGLE CALL. Each call, each appointment and each batch
+is bounded, by the settings `diary_switch_*`; the lock order is the
 diary's write lock and nothing after it. A failure of Google is a refusal or a named
 appointment, never a changed mode."""
 
@@ -66,6 +67,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from aibos_api.core.settings import Settings
 from aibos_api.modules.audit.service import (
     AuditAction,
     AuditTarget,
@@ -97,7 +99,6 @@ from aibos_api.modules.diary.store import (
     take_write_lock,
 )
 from aibos_api.modules.diary.switch import (
-    READ_SECONDS,
     Scope,
     SwitchReason,
     SwitchRefused,
@@ -116,11 +117,7 @@ from aibos_api.modules.diary.switch_models import (
     Keep,
 )
 from aibos_api.modules.identity.businesses import require_role
-from aibos_api.modules.integrations.calendar_list import (
-    MAX_LIST_DAYS,
-    ListedEvent,
-    ListTooLarge,
-)
+from aibos_api.modules.integrations.calendar_list import ListedEvent, ListTooLarge
 from aibos_api.modules.integrations.calendar_port import (
     CalendarCode,
     CalendarError,
@@ -144,17 +141,8 @@ __all__ = [
     "switch_to_google",
 ]
 
-# One batch: at most this many appointments, and no new one is begun past these seconds.
-BATCH = 5
-COPY_SECONDS = 15.0
-# One appointment's calls together, and one call.
-ITEM_SECONDS = 20.0
-CALL_SECONDS = 10.0
 _TRIES = 5  # a lost answer, an id that cannot be used again, a change in between
 _AT_ONCE = 5
-# How soon after an event was made its last change is still our own create: the default
-# of the reconciler's `calendar_reconcile_touch_tolerance_seconds`.
-_TOLERANCE = timedelta(seconds=10)
 # What an answer that is not known may be: the event is read before anything else.
 _UNKNOWN = (CalendarCode.TIMEOUT, CalendarCode.UNAVAILABLE)
 _NEVER = datetime.max.replace(tzinfo=UTC)
@@ -172,6 +160,7 @@ class _Way:
     business_id: uuid.UUID
     calendar: GoogleCalendar
     bookings: OwnBookings
+    settings: Settings
     paused_at: datetime
     account: str
 
@@ -208,6 +197,7 @@ async def back_view(
     *,
     google: GoogleCalendars | None,
     bookings: OwnBookings,
+    settings: Settings,
 ) -> BackView:
     """What will happen, or how far it is. Writes nothing. Google that cannot be read is
     said in the view, not raised. Raises `SwitchRefused` (`already_google`) and the
@@ -221,14 +211,16 @@ async def back_view(
     try:
         calendar = await connected_google(scope, business_id, google)
         if calendar is not None:
-            seen = await _look(scope, business_id, now, rows, calendar, bookings)
+            seen = await _look(
+                scope, business_id, now, rows, calendar, bookings, settings
+            )
             how = GoogleRead.READ
     except SwitchRefused:
         how = GoogleRead.UNREADABLE
     async with scope() as session:  # after Google: the look may find it has expired
         beside = await _beside(session, business_id, now)
     if seen is not None:
-        return _view(paused_at, _plan(seen, ()), len(rows), beside)
+        return _view(paused_at, _plan(seen, (), settings), len(rows), beside)
     return BackView(
         paused_at=paused_at,
         google=how,
@@ -377,6 +369,7 @@ async def _look(
     rows: list[Linked],
     calendar: GoogleCalendar,
     bookings: OwnBookings,
+    settings: Settings,
 ) -> _Seen:
     """Google's state now of every event of ours that matters."""
     asked = {
@@ -386,9 +379,9 @@ async def _look(
     }
     mine = set(asked)
     try:
-        async with asyncio.timeout(READ_SECONDS):
+        async with asyncio.timeout(settings.diary_switch_read_seconds):
             listed: dict[str, ListedEvent] = {}
-            until = now + timedelta(days=MAX_LIST_DAYS)
+            until = now + timedelta(days=settings.diary_switch_days)
             for event in await _all_events(calendar, now, until, asked):
                 for name in names_of(event):
                     listed.setdefault(name, event)
@@ -464,25 +457,28 @@ def _untouched(one: Linked, event: ListedEvent, made_at: Mapping[str, Times]) ->
     )
 
 
-def _removable(one: Linked, event: ListedEvent) -> bool:
+def _removable(one: Linked, event: ListedEvent, settings: Settings) -> bool:
     """Did nobody write on the event (the module docstring)? `one.link` is its."""
     assert one.link is not None
     if event.all_day or event.series_id is not None or not event.version:
         return False
     if one.link.version is not None:
         return one.link.version == event.version
-    made, changed = event.created, event.updated
-    return _stands(one, event) and untouched_since_made(made, changed, _TOLERANCE)
+    # So soon after it was made, its last change is still our own create.
+    soon = timedelta(seconds=settings.calendar_reconcile_touch_tolerance_seconds)
+    return _stands(one, event) and untouched_since_made(
+        event.created, event.updated, soon
+    )
 
 
-def _may_vanish(one: Linked, event: ListedEvent) -> bool:
+def _may_vanish(one: Linked, event: ListedEvent, settings: Settings) -> bool:
     """Could a removal that was asked for before still reach this event? It names a
     version, so not once the owner changed the event."""
     assert one.link is not None
-    return one.link.given_up and _removable(one, event)
+    return one.link.given_up and _removable(one, event, settings)
 
 
-def _plan(seen: _Seen, choices: Sequence[BackChoice]) -> _Plan:
+def _plan(seen: _Seen, choices: Sequence[BackChoice], settings: Settings) -> _Plan:
     plan = _Plan()
     for row in seen.rows:
         event = None if row.link is None else seen.events.get(row.link.event_id)
@@ -490,7 +486,7 @@ def _plan(seen: _Seen, choices: Sequence[BackChoice]) -> _Plan:
             plan.add.append(row)
             continue
         untouched = _untouched(row, event, seen.made_at)
-        if _may_vanish(row, event):
+        if _may_vanish(row, event, settings):
             plan.add.append(row)
         elif _stands(row, event):
             plan.there.append((row, event))
@@ -512,7 +508,7 @@ def _plan(seen: _Seen, choices: Sequence[BackChoice]) -> _Plan:
             continue
         said = _said(choices, event, one.link)
         series = event.series_id is not None
-        if _removable(one, event) or (said is Keep.OURS and not series):
+        if _removable(one, event, settings) or (said is Keep.OURS and not series):
             plan.remove.append((one, event))
         elif said is not None:
             plan.kept.append((one, event))
@@ -539,10 +535,17 @@ async def start_back(
     *,
     google: GoogleCalendars | None,
     bookings: OwnBookings,
+    settings: Settings,
 ) -> BackView:
     """Pause the diary. Refused where Google cannot be read: nothing could be copied.
     Pressed again: where it stands, nothing written."""
-    view = await back_view(scope, business_id, now, google=google, bookings=bookings)
+
+    async def view_now() -> BackView:
+        return await back_view(
+            scope, business_id, now, google=google, bookings=bookings, settings=settings
+        )
+
+    view = await view_now()
     if view.paused_at is not None:
         return view
     if view.google is GoogleRead.NONE:
@@ -570,7 +573,7 @@ async def start_back(
                 {"appointments": len(rows)},
             )
     # Read again: a booking may have come first.
-    return await back_view(scope, business_id, now, google=google, bookings=bookings)
+    return await view_now()
 
 
 # --- the copy ---
@@ -583,6 +586,7 @@ async def copy_next(
     *,
     google: GoogleCalendars | None,
     bookings: OwnBookings,
+    settings: Settings,
     after: uuid.UUID | None = None,
     choices: Sequence[BackChoice] = (),
 ) -> BackStep:
@@ -605,22 +609,22 @@ async def copy_next(
         )
     calendar = await _must_reach(scope, business_id, google, account)
     assert account is not None  # it is the calendar's
-    way = _Way(scope, business_id, calendar, bookings, paused_at, account)
+    way = _Way(scope, business_id, calendar, bookings, settings, paused_at, account)
     copied = sum(_copied(row, paused_at) for row in rows)
     ids = [row.id for row in rows]
     rest = rows[ids.index(after) + 1 :] if after in ids else rows
     todo = [row for row in rest if not _copied(row, paused_at)]
     clock = asyncio.get_running_loop().time
-    stop = clock() + COPY_SECONDS
+    stop = clock() + settings.diary_switch_copy_seconds
     failed: list[BackAppointment] = []
     conflicts: list[BackAppointment] = []
     done = 0
-    for row in todo[:BATCH]:
+    for row in todo[: settings.diary_switch_batch]:
         if done and clock() >= stop:
             break
         done += 1
         try:
-            async with asyncio.timeout(ITEM_SECONDS):
+            async with asyncio.timeout(settings.diary_switch_item_seconds):
                 left = await _copy(
                     way, row, hers.get(row.request_key), _made_at(made), choices
                 )
@@ -675,9 +679,9 @@ async def _copy(
                     raise
             continue
         untouched = _untouched(one, event, made_at)
-        if _may_vanish(one, event):
+        if _may_vanish(one, event, way.settings):
             with contextlib.suppress(_Changed):
-                await _remove(way.calendar, its.event_id, event.version)
+                await _remove(way.calendar, its.event_id, event.version, way.settings)
                 its = await _link(way, row, hers, instead_of=its)
             continue
         if _stands(row, event):
@@ -689,7 +693,7 @@ async def _copy(
             its = await _link(way, row, hers, instead_of=its)
             continue
         try:
-            async with _call():
+            async with _call(way.settings):
                 await way.calendar.move_event(
                     its.event_id,
                     start=row.starts_at,
@@ -704,10 +708,10 @@ async def _copy(
 
 
 @contextlib.asynccontextmanager
-async def _call() -> AsyncIterator[None]:
+async def _call(settings: Settings) -> AsyncIterator[None]:
     """One call of Google, bounded; no answer in time is a result not known."""
     try:
-        async with asyncio.timeout(CALL_SECONDS):
+        async with asyncio.timeout(settings.diary_switch_call_seconds):
             yield
     except TimeoutError:
         raise CalendarError(CalendarCode.TIMEOUT) from None
@@ -716,7 +720,7 @@ async def _call() -> AsyncIterator[None]:
 async def _event(way: _Way, one: Linked) -> ListedEvent | None:
     assert one.link is not None
     event_id = one.link.event_id
-    async with _call():
+    async with _call(way.settings):
         found = await events_by_id(
             way.calendar, {event_id: (one.starts_at, one.ends_at)}
         )
@@ -727,7 +731,7 @@ async def _create(way: _Way, row: Linked, its: Link) -> None:
     title, description = way.bookings.event_text(
         row.service_name, row.customer_name, row.phone, row.person
     )
-    async with _call():
+    async with _call(way.settings):
         await way.calendar.create_event(
             event_id=its.event_id,
             start=row.starts_at,
@@ -741,10 +745,12 @@ class _Changed(Exception):
     """The event is no longer at the version named: nothing was removed."""
 
 
-async def _remove(calendar: GoogleCalendar, event_id: str, version: str) -> None:
+async def _remove(
+    calendar: GoogleCalendar, event_id: str, version: str, settings: Settings
+) -> None:
     """Gone after this, whoever removed it."""
     try:
-        async with _call():
+        async with _call(settings):
             await calendar.delete_event(event_id, version=version)
     except CalendarError as error:
         if error.code is CalendarCode.CHANGED:
@@ -790,9 +796,9 @@ async def _confirm(way: _Way, its: Link, event: ListedEvent) -> None:
             await see(session, way.business_id, [(its.event_id, seen_version(event))])
             return
         found = await linked(session, way.business_id, [its.event_id])
-    if any(_may_vanish(one, event) for one in found):
+    if any(_may_vanish(one, event, way.settings) for one in found):
         with contextlib.suppress(CalendarError, _Changed):
-            await _remove(way.calendar, its.event_id, event.version)
+            await _remove(way.calendar, its.event_id, event.version, way.settings)
             async with way.scope() as session:
                 await forget(session, way.business_id, [its.event_id])
     raise _Over
@@ -808,6 +814,7 @@ async def switch_to_google(
     *,
     google: GoogleCalendars | None,
     bookings: OwnBookings,
+    settings: Settings,
     choices: Sequence[BackChoice] = (),
     removals: Collection[str] = (),
 ) -> DiarySettings | BackView:
@@ -823,8 +830,8 @@ async def switch_to_google(
         account = await google_account(session, business_id)
         rows = await ahead(session, business_id, now, account)
     calendar = await _must_reach(scope, business_id, google, account)
-    seen = await _look(scope, business_id, now, rows, calendar, bookings)
-    plan = _plan(seen, choices)
+    seen = await _look(scope, business_id, now, rows, calendar, bookings, settings)
+    plan = _plan(seen, choices, settings)
     missing = [*plan.add, *(one for one, _ in (*plan.move, *plan.conflicts))]
     if missing:
         lost = [
@@ -850,7 +857,7 @@ async def switch_to_google(
         return _view(paused_at, plan, len(rows), beside)
     # Everything is there. Now, and only now, what is cancelled here leaves Google.
     try:
-        async with asyncio.timeout(READ_SECONDS):
+        async with asyncio.timeout(settings.diary_switch_read_seconds):
             for first in range(0, len(plan.remove), _AT_ONCE):
                 async with scope() as session:  # nothing goes for an attempt that ended
                     done = await _still_going(session, business_id, paused_at, account)
@@ -858,7 +865,7 @@ async def switch_to_google(
                     return done
                 answers = await asyncio.gather(
                     *(
-                        _remove(calendar, event.event_id, event.version)
+                        _remove(calendar, event.event_id, event.version, settings)
                         for _, event in plan.remove[first : first + _AT_ONCE]
                     ),
                     return_exceptions=True,
@@ -868,7 +875,12 @@ async def switch_to_google(
                         raise answer
     except _Changed:  # in this moment: shown as it is now
         return await back_view(
-            scope, business_id, now, google=google, bookings=bookings
+            scope,
+            business_id,
+            now,
+            google=google,
+            bookings=bookings,
+            settings=settings,
         )
     except (CalendarError, TimeoutError):
         raise SwitchRefused(SwitchReason.GOOGLE) from None
@@ -953,6 +965,7 @@ async def stay_here(
     business_id: uuid.UUID,
     *,
     google: GoogleCalendars | None,
+    settings: Settings,
 ) -> BackStay:
     """End the attempt: the diary takes bookings again at once, whatever Google says.
     Then the copies this attempt made are removed from Google, each only if nobody wrote
@@ -991,7 +1004,7 @@ async def stay_here(
         calendar = None
     if calendar is not None:
         with contextlib.suppress(TimeoutError):
-            async with asyncio.timeout(READ_SECONDS):
+            async with asyncio.timeout(settings.diary_switch_read_seconds):
                 every = [
                     (event_id, one)
                     for event_id, one in left.items()
@@ -1000,7 +1013,7 @@ async def stay_here(
                 for first in range(0, len(every), _AT_ONCE):
                     some = every[first : first + _AT_ONCE]
                     answers = await asyncio.gather(
-                        *(_take_back(calendar, one) for _, one in some),
+                        *(_take_back(calendar, one, settings) for _, one in some),
                         return_exceptions=True,
                     )
                     for (event_id, one), answer in zip(some, answers, strict=True):
@@ -1025,7 +1038,7 @@ async def stay_here(
     )
 
 
-async def _take_back(calendar: GoogleCalendar, one: Linked) -> bool:
+async def _take_back(calendar: GoogleCalendar, one: Linked, settings: Settings) -> bool:
     """Remove a copy of ours. False: it is not there, and was never read back, so a
     create may still land: its link stays. Raises `_Changed` and `CalendarError`."""
     assert one.link is not None
@@ -1033,15 +1046,15 @@ async def _take_back(calendar: GoogleCalendar, one: Linked) -> bool:
     if version == KEPT:  # the owner made it a series: not ours to remove
         raise _Changed
     if version is None:
-        async with _call():
+        async with _call(settings):
             found = await events_by_id(
                 calendar, {event_id: (one.starts_at, one.ends_at)}
             )
         event = found[event_id]
         if event is None:
             return False
-        if not _removable(one, event):
+        if not _removable(one, event, settings):
             raise _Changed
         version = event.version
-    await _remove(calendar, event_id, version)
+    await _remove(calendar, event_id, version, settings)
     return True

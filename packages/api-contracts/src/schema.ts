@@ -1391,8 +1391,8 @@ export interface paths {
         };
         /**
          * Get Diary Switch
-         * @description What is ahead in Google, for the owner to decide on. Google is read now, for up
-         *     to 20 seconds. Nothing is written. Owner or administrator only.
+         * @description What is ahead in Google, for the owner to decide on. Google is read now, which
+         *     can take a while. Nothing is written. Owner or administrator only.
          */
         get: operations["get_diary_switch"];
         put?: never;
@@ -1443,9 +1443,8 @@ export interface paths {
         put?: never;
         /**
          * Copy Diary To Google
-         * @description Copy the next few appointments (at most 5, about half a minute at worst). Call it
-         *     with the `after` it answered until that is null. Safe to call again. Owner or
-         *     administrator only.
+         * @description Copy the next few appointments, which can take a while. Call it with the `after`
+         *     it answered until that is null. Safe to call again. Owner or administrator only.
          */
         post: operations["copy_diary_to_google"];
         delete?: never;

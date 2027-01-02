@@ -15,6 +15,7 @@ from aibos_api.core.settings import (
     WorkerDatabaseUrlMissing,
     load_settings,
 )
+from aibos_api.modules.integrations.calendar_list import MAX_LIST_DAYS, MAX_LIST_EVENTS
 from aibos_api.modules.tools.booking import (
     BOOKING_SECONDS,
     CALENDAR_CALL_SECONDS,
@@ -121,6 +122,15 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "diary_free_days",
         "diary_days_back",
         "diary_days_ahead",
+        "diary_switch_days",
+        "diary_switch_events",
+        "diary_switch_read_seconds",
+        "diary_switch_wait_seconds",
+        "diary_switch_list_minutes",
+        "diary_switch_batch",
+        "diary_switch_copy_seconds",
+        "diary_switch_item_seconds",
+        "diary_switch_call_seconds",
         "simulation_daily_cap_usd",
         "billing_tick_seconds",
         "calendar_reconcile_tick_seconds",
@@ -931,12 +941,25 @@ _RECONCILE_LIMITS = [
     ("calendar_reconcile_touch_tolerance_seconds", 10, 1, 60, 0, 61),
     ("calendar_reconcile_run_seconds", 60, 10, 600, 9, 601),
 ]
+# T354: the same for a move between Google and our own diary.
+_SWITCH_LIMITS = [
+    ("diary_switch_days", 180, 30, MAX_LIST_DAYS, 29, MAX_LIST_DAYS + 1),
+    ("diary_switch_events", 500, 10, MAX_LIST_EVENTS, 9, MAX_LIST_EVENTS + 1),
+    ("diary_switch_read_seconds", 20, 5, 20, 4, 21),
+    ("diary_switch_wait_seconds", 10, 1, 10, 0, 11),
+    ("diary_switch_list_minutes", 60, 5, 240, 4, 241),
+    ("diary_switch_batch", 5, 1, 20, 0, 21),
+    ("diary_switch_copy_seconds", 15, 1, 30, 0, 31),
+    ("diary_switch_item_seconds", 20, 10, 30, 9, 31),
+    ("diary_switch_call_seconds", 10, 3, 10, 2, 11),
+]
 
 
 @pytest.mark.parametrize(
-    ("name", "default", "low", "high", "below", "above"), _RECONCILE_LIMITS
+    ("name", "default", "low", "high", "below", "above"),
+    [*_RECONCILE_LIMITS, *_SWITCH_LIMITS],
 )
-def test_settings_reconcile_limits_have_their_default_and_are_bounded(
+def test_settings_reconcile_and_switch_limits_have_their_default_and_are_bounded(
     make_settings: Callable[..., Settings],
     name: str,
     default: float,
@@ -953,10 +976,26 @@ def test_settings_reconcile_limits_have_their_default_and_are_bounded(
             make_settings(**{name: bad})
 
 
-def test_env_example_lists_every_reconcile_limit() -> None:
+def test_env_example_lists_every_reconcile_and_switch_limit() -> None:
     example = (ENV_FILE.parent / ".env.example").read_text(encoding="utf-8")
-    for name, default, *_ in _RECONCILE_LIMITS:
+    for name, default, *_ in [*_RECONCILE_LIMITS, *_SWITCH_LIMITS]:
         assert f"# {name.upper()}={default}\n" in example, name
+
+
+def test_the_longest_switch_request_ends_before_the_page_stops_waiting() -> None:
+    """At the tops of the settings too: a press waits for a booking and then reads
+    Google at most three times, and a batch may begin its last appointment at its end.
+    An appointment has room for a call."""
+    top = {name: high for name, _, _, high, *_ in _SWITCH_LIMITS}
+    low = {name: low for name, _, low, *_ in _SWITCH_LIMITS}
+    page = (ENV_FILE.parent / "apps/web/src/api/diary-switch.ts").read_text("utf-8")
+    waits = re.search(r"SWITCH_TIMEOUT_MS = ([\d_]+);", page)
+    assert waits is not None
+    seconds = int(waits[1].replace("_", "")) / 1000
+    press = top["diary_switch_wait_seconds"] + 3 * top["diary_switch_read_seconds"]
+    batch = top["diary_switch_copy_seconds"] + top["diary_switch_item_seconds"]
+    assert max(press, batch) <= seconds - 5
+    assert low["diary_switch_item_seconds"] >= top["diary_switch_call_seconds"]
 
 
 def test_the_reconcile_bounds_sit_inside_what_the_code_and_the_sql_accept() -> None:

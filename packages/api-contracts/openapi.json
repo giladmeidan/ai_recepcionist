@@ -21567,7 +21567,7 @@
     },
     "/v1/businesses/{business_id}/diary/switch": {
       "get": {
-        "description": "What is ahead in Google, for the owner to decide on. Google is read now, for up\nto 20 seconds. Nothing is written. Owner or administrator only.",
+        "description": "What is ahead in Google, for the owner to decide on. Google is read now, which\ncan take a while. Nothing is written. Owner or administrator only.",
         "operationId": "get_diary_switch",
         "parameters": [
           {
@@ -21932,7 +21932,7 @@
     },
     "/v1/businesses/{business_id}/diary/switch/back/copy": {
       "post": {
-        "description": "Copy the next few appointments (at most 5, about half a minute at worst). Call it\nwith the `after` it answered until that is null. Safe to call again. Owner or\nadministrator only.",
+        "description": "Copy the next few appointments, which can take a while. Call it with the `after`\nit answered until that is null. Safe to call again. Owner or administrator only.",
         "operationId": "copy_diary_to_google",
         "parameters": [
           {

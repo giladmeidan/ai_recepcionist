@@ -712,7 +712,7 @@ async def test_a_change_with_no_version_of_google_s_is_refused_before_any_reques
 
 # --- the list of what is ahead, for the switch to our diary (T354 step 1) ---
 
-AHEAD = NOW + timedelta(days=MAX_LIST_DAYS)
+AHEAD = NOW + timedelta(days=180)
 TITLE = "רותם לוי 050-1234567"
 
 
@@ -870,7 +870,8 @@ async def test_more_than_the_bound_is_refused_never_cut(rig: Rig) -> None:
     assert many.value.code is ListLimit.EVENTS
     rig.fake.calls.clear()
     with pytest.raises(ListTooLarge) as long:
-        await rig.calendar().list_events(NOW, AHEAD + timedelta(seconds=1))
+        longest = timedelta(days=MAX_LIST_DAYS)
+        await rig.calendar().list_events(NOW, NOW + longest + timedelta(seconds=1))
     assert long.value.code is ListLimit.DAYS
     assert rig.fake.calls == []
 

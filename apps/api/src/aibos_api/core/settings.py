@@ -271,6 +271,26 @@ class Settings(BaseSettings):
     diary_free_days: int = Field(default=14, ge=1, le=14)
     diary_days_back: int = Field(default=31, ge=0, le=366)
     diary_days_ahead: int = Field(default=366, ge=30, le=731)
+    # T354 (ADR-046): a move between Google and our own diary. How many days ahead
+    # Google is read, and how many events one move to our diary may hold; how long one
+    # whole read of Google may take, and how long a press waits for a booking that is
+    # being made; how old the list a press was made on may be before it is read anew
+    # from now. On the way back: how many appointments one batch copies, the seconds
+    # after which it begins no new one, and the most one appointment and one call of
+    # Google may take. The tops of the days and the events are what
+    # `integrations/calendar_list.py` lists (and the press's body holds). THE PAGE WAITS
+    # 75 SECONDS FOR AN ANSWER: a press waits and then reads at most three times, a
+    # batch may begin its last appointment at its end, so the tops keep the first at 70
+    # and the second at 60 (a test holds them to it). Read by the API at each request.
+    diary_switch_days: int = Field(default=180, ge=30, le=366)
+    diary_switch_events: int = Field(default=500, ge=10, le=500)
+    diary_switch_read_seconds: float = Field(default=20, ge=5, le=20)
+    diary_switch_wait_seconds: float = Field(default=10, ge=1, le=10)
+    diary_switch_list_minutes: int = Field(default=60, ge=5, le=240)
+    diary_switch_batch: int = Field(default=5, ge=1, le=20)
+    diary_switch_copy_seconds: float = Field(default=15, ge=1, le=30)
+    diary_switch_item_seconds: float = Field(default=20, ge=10, le=30)
+    diary_switch_call_seconds: float = Field(default=10, ge=3, le=10)
     # T306 (D9, ADR-036): what one business's simulations may cost in the spend window
     # (`llm_spend_window_seconds`, 24 hours by default), summed from
     # `simulation_results`. At the cap a new run is refused (429
@@ -299,7 +319,8 @@ class Settings(BaseSettings):
     # creation its last change (`updated`) may be and still read as untouched: Google's
     # real gap on a fresh insert has not been observed, and if it exceeds the tolerance
     # the job removes nothing (the safe failure; the log line's `changed` count shows
-    # it).
+    # it). The API reads it too: the way back from our diary removes its own copies by
+    # the same rule (T354).
     # `calendar_reconcile_run_seconds` is the time after which a run starts no new key.
     # Read by the worker; a draining worker never ticks.
     calendar_reconcile_tick_seconds: float = Field(default=300, ge=30, le=86400)
