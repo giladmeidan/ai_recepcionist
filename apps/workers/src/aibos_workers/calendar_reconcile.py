@@ -8,11 +8,13 @@ it, and deletes old booking claims. The decisions are in `claims.py` and the SQL
 THE JOB uses the job principal's SIDE transactions only (`JobContext.side_transaction`):
 the `SqlClaimStore` and the calendar lookup each open one short transaction per call, so
 no transaction of ours is open while Google is called (ADR-030 decision 6). The
-attempt's own transaction is never used. The calendar comes from a `CalendarDirectory`
-made like the WhatsApp turn's (a connected Google calendar, opened under the job
-principal, else the demo's, which the reconciler never removes from): the background
-process has one of its own, a process that serves both lanes shares one. The run's
-one line is `calendar reconcile ran`, with the business id and counts only.
+attempt's own transaction is never used. The calendar is the business's connected
+Google one, opened under the job principal, or none. NOT the calendar its turns book in:
+after a switch to our own diary that is the diary, or none while it is copied back
+(T354), and an event left in Google before the switch must still go. The
+`GoogleCalendars` is that of a `CalendarDirectory` made like the WhatsApp turn's: the
+background process has one of its own, a process that serves both lanes shares one. The
+run's one line is `calendar reconcile ran`, with the business id and counts only.
 
 THE TICK finds businesses with claims to settle; it settles nothing. A serving worker
 (never a draining one) asks `private.calendar_claims_due` (the worker's login only, ids
@@ -69,7 +71,6 @@ from aibos_api.modules.tools import ReconcilePolicy, SqlClaimStore, reconcile_bu
 from pydantic import BaseModel, ConfigDict
 
 from aibos_workers.billing import TickResult
-from aibos_workers.whatsapp import business_calendar
 
 __all__ = [
     "CALENDAR_RECONCILE",
@@ -161,9 +162,11 @@ async def handle_calendar_reconcile(
     # Side transactions only (the attempt's own stays idle): the calendar lookup (the
     # Google connection, a token refresh) and every store call are short transactions
     # of their own, committed before Google is asked anything.
-    calendar = await business_calendar(
-        config.calendars, context.side_transaction, business_id
-    )
+    google = config.calendars.google
+    calendar = None
+    if google is not None:
+        found = await google.lookup(context.side_transaction, business_id, writer=True)
+        calendar = found.calendar
     result = await reconcile_business(
         business_id,
         calendar,

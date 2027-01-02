@@ -70,6 +70,7 @@ claims to settle and runs one job, `calendar.reconcile`, for each:
   version the worker just read, so an edit in the same instant stops it too); the log line counts it as `changed`. An
   orphan whose time has already passed is left alone too. It never creates a booking from it. One audit
   event, `calendar_event.removed` (reason `orphan`, provider `google`), says it; the customer is not told.
+- This goes on after the salon moved to our own diary, as long as Google stays connected (T354).
 - No Google connection (none, "צריך חיבור מחדש", no key or client, the demo calendar): nothing is called and nothing is
   removed; the claims wait for the keep age.
 
