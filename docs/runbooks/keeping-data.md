@@ -15,6 +15,10 @@ owner's yes for that database. Why it is built so: ADR-053.
 | `RETENTION_VERSIONS_DAYS` | 365 | Published versions that were replaced and that nothing uses |
 | `RETENTION_JOBS_DAYS` | 30 | Finished background jobs |
 
+**The waiting list of our diary keeps nothing old** (T394). A request goes as soon as it ends: a booking or a move that
+answers it, "הסרה", or its last day, at the latest a day later. The worker's daily look deletes those whose days passed,
+**with deletion off too**; it is not part of `on` and `off`, and no setting changes it. There is no undo and no history.
+
 Between 30 and 3,650 days; the worker does not start with another number. Bills, usage and the log are never deleted.
 These always stay: the live version, a blocked customer, the newest test results, and the full test a short test
 builds on with its version. They decide whether a draft may be published.
@@ -66,6 +70,8 @@ It refuses, and changes nothing, when:
 - she is blocked: unblock her first (the block is kept so that it holds);
 - she is being answered at that moment: try again in a minute.
 
+Her number's requests on the waiting list go too (`waitlist` in the counts).
+
 It also erases what she booked with another number, and says how many such numbers there were. It does not say which.
 Perhaps one was her daughter's, and perhaps one is her own old number. Ask her. If it is hers, run `erase` again with
 it: a name and a message left under that number in another chat stay until then.
@@ -87,6 +93,8 @@ the shell, never in `.env`. The user, host, port and database are always shown f
   clean-up takes several rounds.
 - What is in use at that moment stays until the next day.
 - The log line is `old data looked at`, with the salon's id, `count` or `delete`, and numbers by kind.
+- Waiting requests that were deleted are a line of their own, `waiting requests that were over are deleted`, with the
+  salon's id and how many.
 - Until the migration `20270101190000_retention.sql` is applied, the background worker logs two warnings every 15
   minutes (the salons, and the queue's finished jobs) and does nothing.
 - After old chats are gone, "סקירה" has nothing to compare this week with in a salon that had no newer ones, and a

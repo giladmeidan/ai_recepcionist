@@ -118,6 +118,14 @@ Needed: yes (`schema`, `security`) · Given on: 2027-01-02 11:01 UTC, "Yes, buil
 - `make lint typecheck imports contract-check` pass. `make test`: 11,001 passed, 2 pinned lists fixed and rerun green; web 6,647 passed, 1 pinned list the same. Integration: the diary, erasing, audit and job-role files, 395, then `test_whatsapp_diary.py`; 3 failures fixed and rerun green.
 - `make tenant-isolation`: 2,407 passed, **14 failed, all `[real]`**: the shared database here has no `waitlist` column until the migration is applied. Every throwaway case passes; CI's fresh database is the proof.
 
+**Step 2 (2027-01-02), how it ends.** Built: `waitlist_id` and `waitlist_gone`; `waitlist_end.py` in the four paths; the three functions and `erase_customer` (compared with T354's: only the waitlist lines differ); the clean-up; the documents.
+- Decided: a row that is gone is refused before the time is looked at; `waitlist_ended` is in an event only when one ended, so other events stay as they were; a move to where it stands already ends the named row too (`diary_waitlist.removed`).
+- An unexpected database error while a request ends fails the whole booking (criterion 8): without this migration no booking in our diary works. A zone the database does not know never deletes early.
+- Erasing takes the rows `nowait`, like the rest of it; the clean-up skips a row in use.
+- Outside the listed files: new `waitlist_end.py` (else an import circle) and `test_diary_waitlist_end.py` (its clock is 2037: the job's policy asks the database's), `.claude/rules/database.md` (one clause), `test_flow.py` (a pinned list), one line of `web/src/chat/failure.ts`.
+- Not done here: the runbook of the list and the row of `docs/design/README.md` (step 3).
+- `make lint typecheck imports contract-check` pass. Green: the new file (56 cases), the diary, gift, switch, erasing and clean-up files, `test_whatsapp_diary_change.py`, job role; the api and worker unit tests (10,960, and 2 fixed and rerun). The self-check's 2 `[real]` cases fail until the migration is applied; its throwaway cases pass.
+
 ---
 
 ## Review — one round

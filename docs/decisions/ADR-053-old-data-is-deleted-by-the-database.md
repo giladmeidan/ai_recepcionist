@@ -90,3 +90,13 @@ run no longer ends within a day.
   The match by number and time stays for a booking that was never copied, and never for one that is known.
 - While the salon books in Google, the owner's word that an appointment was cancelled there also covers the row our diary
   still holds: nobody can cancel it here. While it books in our diary, only the diary's word counts, as decided.
+
+## Note, 2027-01-02 (T394: a deletion that does not wait for the switch)
+
+- **A waiting request that is over is deleted with the switch on or off** (the owner's yes, T394-1). The switch and the
+  floor of 30 days protect data that is still of use; a request whose days passed is of none, and holds a name and a number.
+- `private.waitlist_clean()` takes no argument, so no setting and no caller can widen it: it deletes, in the job's own salon,
+  requests whose last day passed by the salon's own midnight, and those for any time whose visit came since. A time zone the
+  database does not know counts as the latest one on earth.
+- It is the first step of `retention.clean`, in a transaction of its own, and is in neither the counts nor the log of old data.
+- `private.erase_customer` is in a new version: her number's requests go, and the count is `waitlist`.

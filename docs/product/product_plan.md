@@ -1,6 +1,6 @@
 # AI Business OS — Product and Engineering Plan
 
-**Version:** 1.10 · **Date:** 1 January 2027 · **Status:** Approved baseline (v1.10: a small gift for a regular customer, with the diary add-on; v1.9: our own appointment diary as a paid add-on; v1.8: Phase 3 scope, the web chat link and the improvement loop leave the MVP, owner decision 2026-12-10; v1.7: setup in chapters, T224; v1.6: setup starts with the website and files, and how the receptionist speaks is set on its own screen, owner decision 2026-12-09; v1.5: a source's suggestions are reviewed in "מוח עסקי", not confirmed in the chat, owner decision 2026-12-07; v1.4: the setup agent asks about a website or business documents, owner decision 2026-12-06; v1.3: the setup agent's requirement catalog and computed readiness, owner decision 2026-12-05)
+**Version:** 1.11 · **Date:** 2 January 2027 · **Status:** Approved baseline (v1.11: a waiting list that the salon fills by hand, with the diary add-on; v1.10: a small gift for a regular customer, with the diary add-on; v1.9: our own appointment diary as a paid add-on; v1.8: Phase 3 scope, the web chat link and the improvement loop leave the MVP, owner decision 2026-12-10; v1.7: setup in chapters, T224; v1.6: setup starts with the website and files, and how the receptionist speaks is set on its own screen, owner decision 2026-12-09; v1.5: a source's suggestions are reviewed in "מוח עסקי", not confirmed in the chat, owner decision 2026-12-07; v1.4: the setup agent asks about a website or business documents, owner decision 2026-12-06; v1.3: the setup agent's requirement catalog and computed readiness, owner decision 2026-12-05)
 
 This document is the single source of truth for product scope and architecture. Every requirement carries a milestone tag (`M0`–`M4` or `Later`) stating when it must hold. Tasks and their order live in [`docs/plan/mvp_dev_plan.md`](../plan/mvp_dev_plan.md), not here.
 
@@ -181,7 +181,7 @@ Workflows are typed templates with parameters, validation, execution state and a
 | IN-4 | Owner notifications outside the dashboard (email, SMS, WhatsApp) | M3 |
 | IN-5 | Other calendars and booking systems; CRM adapters; more telephony and messaging providers | Later |
 | IN-6 | WhatsApp via `MessagingPort` (6.6): connect a business number (provider account ID, encrypted credentials), webhook signature verification, replay protection and duplicate suppression, delivery status, health check | M2 |
-| IN-7 | Our own appointment diary, an optional paid add-on beside Google Calendar, which stays the default: staff, their hours and time off, booking rules, starting from a ready template the owner adjusts (v1.9). With it, the owner may set a small gift after a number of visits: the diary counts and marks who is due, and no customer is told (v1.10) | M3 |
+| IN-7 | Our own appointment diary, an optional paid add-on beside Google Calendar, which stays the default: staff, their hours and time off, booking rules, starting from a ready template the owner adjusts (v1.9). With it, the owner may set a small gift after a number of visits: the diary counts and marks who is due, and no customer is told (v1.10). It also has a waiting list that the salon fills by hand, and when a time opens the salon phones the customer (v1.11) | M3 |
 
 ### 5.7 AI receptionist
 
@@ -635,6 +635,14 @@ Working notes with verified facts, gotchas and costs for each tool are in [`docs
 - Integrations and CI: [Google Calendar API](https://developers.google.com/calendar), [GitHub Actions](https://docs.github.com/en/actions)
 - WhatsApp (M2): [WhatsApp Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api), [Meta Terms for WhatsApp Business Platform](https://www.facebook.com/legal/Meta-Terms-for-WhatsApp-Business-Platform), [WhatsApp Business messaging policy](https://whatsappbusiness.com/policy/)
 - Voice (M4): [LiveKit Agents](https://docs.livekit.io/agents/), [LiveKit telephony](https://docs.livekit.io/agents/telephony/), [Deepgram Hebrew STT](https://deepgram.com/product/speech-to-text/hebrew), [Azure Speech language support](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support), [Google Cloud TTS voices](https://cloud.google.com/text-to-speech/docs/list-voices-and-types)
+
+## Changes in v1.11 (2 January 2027)
+
+Owner decision (2027-01-02, T394).
+
+| Change | Section |
+|---|---|
+| The diary add-on has a waiting list that the salon fills by hand, and when a time opens the salon phones the customer | 5.6 (IN-7) |
 
 ## Changes in v1.10 (1 January 2027)
 
