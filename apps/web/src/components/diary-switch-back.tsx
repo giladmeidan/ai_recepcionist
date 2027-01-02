@@ -167,72 +167,84 @@ export function SwitchBack({
   if (!read) {
     const words = view.google === "none" ? "none" : "unreadable";
     return (
-      <WithAside title={t("afterTitle")} points={points}>
-        {said}
-        <Card className="flex flex-col gap-4" data-google={view.google}>
-          <Alert tone="warning" title={t(`${words}.title`)}>
-            <p>
-              {view.google === "none" ? t("none.text", { count: missing }) : t("unreadable.text")}
-            </p>
-            {view.google === "unreadable" && !view.can_leave && <p>{t("unreadable.connected")}</p>}
-          </Alert>
-          {paused && <p className="text-sm">{t("stopped.messages")}</p>}
-          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-            {view.google === "unreadable" && (
-              <Button
-                type="button"
-                className={WRAPS}
-                disabled={busy !== null}
-                loading={busy === "again"}
-                onClick={(event) => {
-                  press(event.currentTarget);
-                  onAgain();
-                }}
-              >
-                {common("again")}
-              </Button>
-            )}
-            <LinkButton
-              path={integrationsPath(businessId)}
-              variant={view.google === "none" ? "primary" : "secondary"}
-            >
-              {t(view.google === "none" ? "connect" : "reconnect")}
-            </LinkButton>
-            {view.can_leave && (
-              <Button
-                type="button"
-                variant="secondary"
-                className={WRAPS}
-                disabled={busy !== null}
-                onClick={() => setAsking(true)}
-              >
-                {t("leave")}
-              </Button>
-            )}
-            {stay}
-          </div>
-          {view.can_leave && <p className="text-sm text-muted-foreground">{t("leaveNote")}</p>}
-          {paused && <p className="text-sm text-muted-foreground">{t("stopped.stayNote")}</p>}
-        </Card>
-        <ConfirmDialog
-          open={asking && view.can_leave}
-          onCancel={() => setAsking(false)}
-          onConfirm={onLeave}
-          title={t("leaveDialog.title")}
-          description={
-            <>
-              {view.total === 0 && <>{t("leaveDialog.none")} </>}
-              {missing > 0 && <>{t("leaveDialog.copied", { count: missing })} </>}
-              {standing.copied > 0 && <>{t("leaveDialog.already", { count: standing.copied })} </>}
-              {t("leaveDialog.messages")} {t("leaveDialog.old")} {t("leaveDialog.later")}
-            </>
-          }
-          confirmLabel={t("leaveDialog.confirm")}
-          cancelLabel={t("leaveDialog.cancel")}
-          tone="destructive"
-          loading={busy === "leave"}
-        />
-      </WithAside>
+      <WithAside
+        title={t("afterTitle")}
+        points={points}
+        action={
+          <>
+            {said}
+            <Card className="flex flex-col gap-4" data-google={view.google}>
+              <Alert tone="warning" title={t(`${words}.title`)}>
+                <p>
+                  {view.google === "none"
+                    ? t("none.text", { count: missing })
+                    : t("unreadable.text")}
+                </p>
+                {view.google === "unreadable" && !view.can_leave && (
+                  <p>{t("unreadable.connected")}</p>
+                )}
+              </Alert>
+              {paused && <p className="text-sm">{t("stopped.messages")}</p>}
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                {view.google === "unreadable" && (
+                  <Button
+                    type="button"
+                    className={WRAPS}
+                    disabled={busy !== null}
+                    loading={busy === "again"}
+                    onClick={(event) => {
+                      press(event.currentTarget);
+                      onAgain();
+                    }}
+                  >
+                    {common("again")}
+                  </Button>
+                )}
+                <LinkButton
+                  path={integrationsPath(businessId)}
+                  variant={view.google === "none" ? "primary" : "secondary"}
+                >
+                  {t(view.google === "none" ? "connect" : "reconnect")}
+                </LinkButton>
+                {view.can_leave && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className={WRAPS}
+                    disabled={busy !== null}
+                    onClick={() => setAsking(true)}
+                  >
+                    {t("leave")}
+                  </Button>
+                )}
+                {stay}
+              </div>
+              {view.can_leave && <p className="text-sm text-muted-foreground">{t("leaveNote")}</p>}
+              {paused && <p className="text-sm text-muted-foreground">{t("stopped.stayNote")}</p>}
+            </Card>
+            <ConfirmDialog
+              open={asking && view.can_leave}
+              onCancel={() => setAsking(false)}
+              onConfirm={onLeave}
+              title={t("leaveDialog.title")}
+              description={
+                <>
+                  {view.total === 0 && <>{t("leaveDialog.none")} </>}
+                  {missing > 0 && <>{t("leaveDialog.copied", { count: missing })} </>}
+                  {standing.copied > 0 && (
+                    <>{t("leaveDialog.already", { count: standing.copied })} </>
+                  )}
+                  {t("leaveDialog.messages")} {t("leaveDialog.old")} {t("leaveDialog.later")}
+                </>
+              }
+              confirmLabel={t("leaveDialog.confirm")}
+              cancelLabel={t("leaveDialog.cancel")}
+              tone="destructive"
+              loading={busy === "leave"}
+            />
+          </>
+        }
+      />
     );
   }
 
@@ -374,63 +386,81 @@ export function SwitchBack({
 
   if (paused) {
     return (
-      <WithAside title={t("afterTitle")} points={points}>
-        {lists}
-        {said}
-        <Card className="flex flex-col gap-4" data-stopped>
-          <h2 tabIndex={-1} className="self-start text-h3 text-foreground" data-said>
-            {t("stopped.title")}
-          </h2>
-          {view.total > 0 && <Bar {...standing} name={t("stopped.title")} />}
-          {failed.length > 0 ? (
-            <Alert tone="warning" title={t("stopped.failed", { count: failed.length })} data-failed>
-              <div className="flex flex-col gap-2">
-                <NameList rows={keyed(failed)} timeZone={timeZone} />
-                <p>{t("stopped.failedText", { count: failed.length })}</p>
-              </div>
-            </Alert>
-          ) : (
-            <>
-              {view.to_add > 0 && (
-                <p className="text-sm">{t("stopped.missing", { count: view.to_add })}</p>
+      <WithAside
+        title={t("afterTitle")}
+        points={points}
+        action={
+          <>
+            {said}
+            <Card className="flex flex-col gap-4" data-stopped>
+              <h2 tabIndex={-1} className="self-start text-h3 text-foreground" data-said>
+                {t("stopped.title")}
+              </h2>
+              {view.total > 0 && <Bar {...standing} name={t("stopped.title")} />}
+              {failed.length > 0 ? (
+                <Alert
+                  tone="warning"
+                  title={t("stopped.failed", { count: failed.length })}
+                  data-failed
+                >
+                  <div className="flex flex-col gap-2">
+                    <NameList rows={keyed(failed)} timeZone={timeZone} />
+                    <p>{t("stopped.failedText", { count: failed.length })}</p>
+                  </div>
+                </Alert>
+              ) : (
+                <>
+                  {view.to_add > 0 && (
+                    <p className="text-sm">{t("stopped.missing", { count: view.to_add })}</p>
+                  )}
+                  {rest.length > 0 && <ul className={LINES}>{restLines}</ul>}
+                </>
               )}
-              {rest.length > 0 && <ul className={LINES}>{restLines}</ul>}
-            </>
-          )}
-          {timeOff}
-          <p className="text-sm text-muted-foreground">{t("stopped.messages")}</p>
-          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-            {copy(t(failed.length > 0 ? "stopped.again" : "stopped.goOn"))}
-            {stay}
-          </div>
-          {undecidedLine("empty:-mt-4")}
-          <p className="text-sm text-muted-foreground">{t("stopped.stayNote")}</p>
-        </Card>
+              {timeOff}
+              <p className="text-sm text-muted-foreground">{t("stopped.messages")}</p>
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                {copy(t(failed.length > 0 ? "stopped.again" : "stopped.goOn"))}
+                {stay}
+              </div>
+              {undecidedLine("empty:-mt-4")}
+              <p className="text-sm text-muted-foreground">{t("stopped.stayNote")}</p>
+            </Card>
+          </>
+        }
+      >
+        {lists}
       </WithAside>
     );
   }
   return (
-    <WithAside title={t("afterTitle")} points={points}>
+    <WithAside
+      title={t("afterTitle")}
+      points={points}
+      action={
+        <>
+          {said}
+          <Card className="flex flex-col gap-3" data-plan>
+            <h2 className="text-h3 text-foreground">{t("title", { count: view.total })}</h2>
+            {(view.total > 0 || rest.length > 0) && (
+              <ul className={LINES}>
+                {view.to_add > 0 && <li>{t("toAdd", { count: view.to_add })}</li>}
+                {view.copied > 0 && <li>{t("there", { count: view.copied })}</li>}
+                {restLines}
+              </ul>
+            )}
+            {view.to_add > 0 && <p className="text-sm">{t("carries")}</p>}
+            {timeOff}
+            <p className="text-sm text-muted-foreground">{t("pause")}</p>
+            <div className="flex flex-wrap gap-2">
+              {copy(t(view.total > 0 ? "press" : "pressEmpty"))}
+              {stay}
+            </div>
+            {undecidedLine("empty:-mt-3")}
+          </Card>
+        </>
+      }
+    >
       {lists}
-      {said}
-      <Card className="flex flex-col gap-3" data-plan>
-        <h2 className="text-h3 text-foreground">{t("title", { count: view.total })}</h2>
-        {(view.total > 0 || rest.length > 0) && (
-          <ul className={LINES}>
-            {view.to_add > 0 && <li>{t("toAdd", { count: view.to_add })}</li>}
-            {view.copied > 0 && <li>{t("there", { count: view.copied })}</li>}
-            {restLines}
-          </ul>
-        )}
-        {view.to_add > 0 && <p className="text-sm">{t("carries")}</p>}
-        {timeOff}
-        <p className="text-sm text-muted-foreground">{t("pause")}</p>
-        <div className="flex flex-wrap gap-2">
-          {copy(t(view.total > 0 ? "press" : "pressEmpty"))}
-          {stay}
-        </div>
-        {undecidedLine("empty:-mt-3")}
-      </Card>
     </WithAside>
   );
 }

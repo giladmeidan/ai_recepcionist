@@ -155,6 +155,22 @@ describe.each(["he", "en"] as const)("the switch of diaries in %s", (locale) => 
     expect(said(back({ paused_at: PAUSED }))).toBe("");
   });
 
+  it("what is different afterwards stands before the press, and after what there is to read, both ways", () => {
+    const seen = seenWith({ gone: [row("g", "גילה")] });
+    const removals = [copied("r")];
+    for (const [out, list, press] of [
+      [draw(own(seen)), 'data-group="gone"', m.own.press],
+      [draw(back({ removals })), 'data-group="removals"', m.back.press],
+      [draw(back({ removals, paused_at: PAUSED })), 'data-group="removals"', m.back.stopped.goOn],
+    ] as const) {
+      const order = [list, "data-after", button(out, press)!].map((one) => out.indexOf(one));
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+      expect(order).not.toContain(-1);
+    }
+    const none = draw(back({ google: "none", can_leave: true }));
+    expect(none.indexOf("data-after")).toBeLessThan(none.indexOf(button(none, m.back.leave)!));
+  });
+
   it("says that it could not check, and offers to check again", () => {
     const out = draw({ at: "unknown", notice: { kind: "problem", problem: { status: "error" } } });
     expect(out).toContain(esc(m.problems.load));

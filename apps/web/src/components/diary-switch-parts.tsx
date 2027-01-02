@@ -91,20 +91,26 @@ export function NamedCard({
   );
 }
 
-// The work, and beside it (under it below `lg`) what is different afterwards.
+// What there is to read and choose, what is different afterwards, and then the part with the press, in this order for a
+// phone and a screen reader. From `lg` the middle one stands beside the two others. A page with nothing in the first part
+// has no gap in its place, and a long middle card does not push the two apart.
 export function WithAside({
   title,
   points,
+  action,
   children,
 }: {
   title: string;
   points: string[];
-  children: React.ReactNode;
+  action: React.ReactNode;
+  children?: React.ReactNode;
 }) {
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-      <div className="flex min-w-0 flex-col gap-4">{children}</div>
-      <Card className="flex flex-col gap-3" data-after>
+    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:gap-y-0">
+      <div className="flex min-w-0 flex-col gap-4 empty:hidden lg:col-start-1 lg:row-start-1 lg:pb-4">
+        {children}
+      </div>
+      <Card className="flex flex-col gap-3 lg:col-start-2 lg:row-span-2 lg:row-start-1" data-after>
         <h2 className="text-h3 text-foreground">{title}</h2>
         <ul className="flex list-disc flex-col gap-2 ps-5 text-sm">
           {points.map((point) => (
@@ -112,6 +118,9 @@ export function WithAside({
           ))}
         </ul>
       </Card>
+      <div className="flex min-w-0 flex-col gap-4 lg:col-start-1 lg:row-start-2" data-action>
+        {action}
+      </div>
     </div>
   );
 }

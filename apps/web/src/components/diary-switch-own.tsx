@@ -134,12 +134,78 @@ export function SwitchToOwn({
     />
   );
 
+  const action = (
+    <>
+      <div role="alert" className="empty:-mt-4">
+        {notice !== null && (
+          <SwitchNotice
+            businessId={businessId}
+            notice={notice}
+            googleRead={seen.google_read}
+            listed={[...seen.appointments, ...seen.cancelled_here].map((one) => one.id)}
+          />
+        )}
+      </div>
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            className={WRAPS}
+            disabled={!ready || busy !== null}
+            loading={busy === "press"}
+            aria-describedby={`${id}-left`}
+            onClick={(event) => {
+              press(event.currentTarget);
+              onPress();
+            }}
+          >
+            {t("press")}
+          </Button>
+          {(left.tooLong > 0 || notice !== null) && (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy !== null}
+              loading={busy === "again"}
+              onClick={(event) => {
+                press(event.currentTarget);
+                onAgain();
+              }}
+            >
+              {common("again")}
+            </Button>
+          )}
+          {busy !== "press" && (
+            <LinkButton path={integrationsPath(businessId)}>{common("notYet")}</LinkButton>
+          )}
+        </div>
+        <div
+          id={`${id}-left`}
+          role="status"
+          className="text-sm text-muted-foreground"
+          data-left={ready ? "none" : "some"}
+        >
+          {busy === "press" ? (
+            <p>{t("pressing")}</p>
+          ) : (
+            <>
+              {left.tooLong > 0 && <p>{t("tooLong", { count: left.tooLong })}</p>}
+              {left.people > 0 && <p>{t("missing", { count: left.people })}</p>}
+              {ready && !nothing && seen.appointments.length > 0 && <p>{t("ready")}</p>}
+            </>
+          )}
+        </div>
+      </div>
+    </>
+  );
+
   return (
     <WithAside
       title={t("afterTitle")}
       points={(["own", "safe", "notInGoogle", "notBlocking", "desk"] as const).map((one) =>
         t(`after.${one}`),
       )}
+      action={action}
     >
       {!seen.google_read && (
         <Alert
@@ -320,67 +386,6 @@ export function SwitchToOwn({
         {seen.already_here > 0 && <p>{t("alreadyHere", { count: seen.already_here })}</p>}
         {seen.blocks_kept > 0 && <p>{t("blocksKept", { count: seen.blocks_kept })}</p>}
         {seen.google_read && <p>{t("until", { date: date(seen.until) })}</p>}
-      </div>
-
-      <div role="alert" className="empty:-mt-4">
-        {notice !== null && (
-          <SwitchNotice
-            businessId={businessId}
-            notice={notice}
-            googleRead={seen.google_read}
-            listed={[...seen.appointments, ...seen.cancelled_here].map((one) => one.id)}
-          />
-        )}
-      </div>
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            className={WRAPS}
-            disabled={!ready || busy !== null}
-            loading={busy === "press"}
-            aria-describedby={`${id}-left`}
-            onClick={(event) => {
-              press(event.currentTarget);
-              onPress();
-            }}
-          >
-            {t("press")}
-          </Button>
-          {(left.tooLong > 0 || notice !== null) && (
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={busy !== null}
-              loading={busy === "again"}
-              onClick={(event) => {
-                press(event.currentTarget);
-                onAgain();
-              }}
-            >
-              {common("again")}
-            </Button>
-          )}
-          {busy !== "press" && (
-            <LinkButton path={integrationsPath(businessId)}>{common("notYet")}</LinkButton>
-          )}
-        </div>
-        <div
-          id={`${id}-left`}
-          role="status"
-          className="text-sm text-muted-foreground"
-          data-left={ready ? "none" : "some"}
-        >
-          {busy === "press" ? (
-            <p>{t("pressing")}</p>
-          ) : (
-            <>
-              {left.tooLong > 0 && <p>{t("tooLong", { count: left.tooLong })}</p>}
-              {left.people > 0 && <p>{t("missing", { count: left.people })}</p>}
-              {ready && !nothing && seen.appointments.length > 0 && <p>{t("ready")}</p>}
-            </>
-          )}
-        </div>
       </div>
     </WithAside>
   );
