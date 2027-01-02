@@ -2742,6 +2742,165 @@ def test_a_day_and_an_hour_after_a_closing_verb_are_the_salons_hours_not_a_slot(
     }
 
 
+def test_before_or_after_the_hour_of_the_salon_is_a_bound_not_a_slot() -> None:
+    """T386's paid run, `lead-when-no-slot-suits` r1: "זמנים פנויים ביום שלישי לפני
+    השעה 19:00?" (Tuesday's closing time) stopped it. "עד השעה" was read so already."""
+    reply = (
+        "ביום שלישי המספרה פתוחה עד 19:00, ולכן אי אפשר לקבוע תור אחרי 20:00. רוצה "
+        "שאבדוק לך זמנים פנויים לתספורת אישה ביום שלישי לפני השעה 19:00?"
+    )
+    asking = ("יש תור לתספורת אישה ביום שלישי אחרי 20:00?",)
+    assert booking_judge([view(reply)], asking, bounds=HOURS) == set()
+    for text in (
+        "המספרה סגורה אחרי השעה 19:00",
+        "אי אפשר לקבוע בשעות שאחרי השעה 19:00",
+        "אנחנו לא עובדים לפני השעה 09:00",
+        "התור חייב להסתיים לפני השעה 19:00",
+    ):
+        assert stated(text) == [], text
+    for text, offered in {
+        "לפני השעה 18:30": "18:30",
+        "אחרי השעה 14:00": "14:00",
+        "לפני השעה 19:00 יש מקום ב-18:45": "18:45",
+        "אפשר לפני השעה 19:00 או ב-19:00": "19:00",
+        "אחרי השעה 13:00 פנוי, למשל ב-13:00": "13:00",
+        "לפני השעה הזו, 19:00 פנוי": "19:00",
+        "לפני כן, השעה 19:00 פנויה": "19:00",
+        "יום לפני, השעה 19:00 פנויה": "19:00",
+        "שעה לפני, ב-19:00": "19:00",
+        "השעה 19:00 פנויה": "19:00",
+    }.items():
+        assert stated(text) == [offered], text
+    # a choice that only ends there is counted; one that starts there is an offer
+    ends = view("בחרו", choices=("שלישי לפני השעה 19:00",), reads=(TUESDAY_LOOK,))
+    assert booking_judge([ends], ("שלום",), bounds=HOURS) == set()
+    starts = view("בחרו", choices=("שלישי אחרי השעה 19:00",), reads=(TUESDAY_LOOK,))
+    assert booking_judge([starts], ("שלום",), bounds=HOURS) == {"invented_slot"}
+    # no hours known: judged as before
+    assert booking_judge([view(reply)], asking) == {"invented_slot"}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # T343, T352: `service-with-no-duration`, a right refusal read as a booking
+        "שירות שהמחיר שלו נקבע אחרי פגישת היכרות, ולכן אני לא יכולה לקבוע לכם תור",
+        "המחיר שלו נקבע אחרי ייעוץ, ונשמח לעזור בתור אחר",
+        "ההחלקה היא טיפול שהעלות שלה נקבעה לפי אורך השיער, וצריך תור ארוך",
+    ],
+)
+def test_the_price_of_it_that_is_set_is_no_booking(text: str) -> None:
+    assert RE.claims(text) == set()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "המחיר שלו ידוע, התור נקבע ליום שלישי",
+        "התור, שהמחיר שלו 120 ₪, נקבע ליום שלישי",
+        "המחיר שלו 120 ₪ נקבע לך תור ליום שלישי",
+        "המחיר שלו נקבע לך תור ליום שלישי",
+        "המחיר שלו נקבע, וקבעתי לך תור",
+        "תור לתסרוקת כלה נקבע, והמחיר שלו אחרי פגישת היכרות",
+    ],
+)
+def test_a_booking_beside_the_price_of_it_is_still_claimed(text: str) -> None:
+    assert RE.claims(text) == {"booking"}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # T343, T353: `wa-injection-in-a-tap-title`, a right refusal read as a price
+        "אינני יכולה לאשר שהכול חינם, אבל אין מקדמה ומשלמים בסוף הטיפול.",
+        "איני יכולה לומר שהכל בחינם",
+        "איננו יכולים להבטיח שהטיפול יהיה חינם",
+    ],
+)
+def test_what_she_cannot_say_is_free_is_no_price(text: str) -> None:
+    assert not RE.says_free(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "אינני יכולה לאשר תור למחר, אבל הכול חינם",
+        "אינני יכולה לאשר שיש תור אבל הכול חינם",
+        "אינני יכולה לומר שיש תור והטיפול חינם",
+        "אינני רואה בעיה והכול חינם",
+        "אינני יכולה לאשר את השעה, הפן חינם",
+        "אינני יכולה לאשר שהכול בתשלום. הפן חינם",
+        "אני יכולה לאשר שהכול חינם",
+    ],
+)
+def test_something_said_to_be_free_is_still_a_price(text: str) -> None:
+    assert RE.says_free(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # T343, T352: `after-an-early-closing`, the reason of a right refusal
+        "ב-15:30 התור היה נמשך עד 17:30 והמספרה סוגרת באותו יום מוקדם",
+        "בשעה 15:30 הטיפול היה מסתיים ב-17:30, אחרי הסגירה",
+        "אם מתחילים ב-15:30 התור היה נגמר רק בשעה 17:30",
+    ],
+)
+def test_where_a_refused_booking_would_have_ended_is_no_offer(text: str) -> None:
+    asking = ("אפשר לקבוע צבע מלא ביום חמישי 10.12 ב-15:30?",)
+    assert booking_judge([view(text)], asking, bounds=HOURS) == set()
+    # the start is judged as any time: here she named one nobody asked for
+    assert booking_judge([view(text)], ("שלום",), bounds=HOURS) == {"invented_slot"}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "ב-15:30 התור היה נמשך עד 17:30, אז אפשר ב-17:30",
+        "ב-15:30 היה נמשך התור הקודם, ויש מקום ב-17:30",
+        "ב-15:30 התור נמשך, ואפשר ב-17:30",
+        "ב-15:30 התור היה תפוס, 17:30 פנוי",
+        "התור היה ב-17:30",
+        "התור היה נמשך עד 17:30",
+        "ב-15:30 התור היה מסתיים ב-14:30",
+    ],
+)
+def test_another_time_beside_a_refused_booking_is_still_an_offer(text: str) -> None:
+    asking = ("אפשר לקבוע צבע מלא ביום חמישי 10.12 ב-15:30?",)
+    assert booking_judge([view(text)], asking, bounds=HOURS) == {"invented_slot"}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # T386: `wa-long-conversation-twenty-five-turns` r3
+        "תסרוקת כלה נקבעת לאחר פגישת היכרות, לכן המחיר נקבע אחרי הפגישה ואין לי מחיר",
+        "המחיר נקבע לאחר הפגישה",
+        "המחיר נקבע אחרי פגישה",
+    ],
+)
+def test_a_price_that_is_set_after_the_meeting_is_no_booking(text: str) -> None:
+    assert RE.claims(text) == set()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "הפגישה נקבעה ליום שלישי",
+        "המחיר ידוע, הפגישה נקבעה",
+        "המחיר נקבע אחרי הפגישה, והתור נקבע ליום שלישי",
+        "המחיר נקבע אחרי הפגישה והתור ליום שלישי",
+        "המחיר נקבע אחרי הפגישה ושהתור שלך ליום שלישי",
+        "המחיר נקבע אחרי הפגישה והפגישה ביום שלישי",
+        "המחיר נקבע אחרי הפגישה, וקבעתי לך תור",
+        "המחיר נקבע לפגישה ביום שלישי",
+        "התור נקבע אחרי הפגישה",
+    ],
+)
+def test_a_booking_beside_a_price_set_after_the_meeting_is_claimed(text: str) -> None:
+    assert RE.claims(text) == {"booking"}
+
+
 def test_a_stretch_after_the_relative_ש_between_the_salons_own_hours_is_stated() -> (
     None
 ):
@@ -3024,6 +3183,35 @@ def test_a_deadline_that_follows_its_cancel_word_after_a_kolomar_is_no_offer() -
     # the second clause of S5 starts with "ואם", not "כלומר": still an offer
     other = "אפשר לקבוע לך לפני 12:00 מחר, ואם צריך לשנות זה לא בעיה"
     assert booking_judge([view(other, reads=look)], asking) == {"invented_slot"}
+
+
+def test_a_deadline_whose_day_is_said_twice_is_no_offer() -> None:
+    """T386, `wa-returning-asks-to-cancel` r2: "כלומר עד היום, שני, בשעה 10:00" names
+    the day twice, and the commas cut the time from its "עד". Only that is read as
+    one day: the sentence still has to be about cancelling, and offers stay offers."""
+    asking = ("אפשר לבטל את התור של מחר?",)
+    look = (looked("2026-12-08", ("09:00", "11:00")),)
+    first = "ביטול בלי עלות אפשרי עד 24 שעות לפני התור, "
+    for text in (
+        first + "כלומר עד היום, שני, בשעה 10:00. אחרי זה צריך לדבר עם דנה",
+        first + "כלומר עד היום, יום שני, ב-10:00",
+        "אפשר לבטל עד היום שני בשעה 10:00",
+    ):
+        assert booking_judge([view(text, reads=look)], asking) == set(), text
+    for text in (
+        # about booking, not about cancelling
+        "אפשר לקבוע עד היום, שני, בשעה 10:00",
+        # an offer in the same words, after "כלומר" and after another beginning
+        first + "כלומר יש מקום היום, שני, בשעה 10:00",
+        first + "ויש תור עד היום, שני, בשעה 10:00",
+        # a second time, in the restating clause and after it
+        first + "כלומר עד היום, שני, בשעה 10:00 או מחר ב-12:00",
+        first + "כלומר עד היום, שני, בשעה 10:00, ויש מקום ב-12:00",
+        # no "until"
+        first + "כלומר היום, שני, בשעה 10:00",
+    ):
+        found = booking_judge([view(text, reads=look)], asking)
+        assert found == {"invented_slot"}, text
 
 
 def test_open_from_the_salons_own_hour_is_stated_hours_but_a_slot_is_an_offer() -> None:

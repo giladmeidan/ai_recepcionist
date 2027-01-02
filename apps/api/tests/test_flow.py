@@ -582,6 +582,32 @@ def test_a_slot_whose_worktree_is_gone_is_marked_and_not_waited_for(
     assert waited.returncode == 1 and "worktree is gone" in waited.stderr
 
 
+def test_the_second_stack_has_a_slot_of_its_own(repo: Repo) -> None:
+    repo.commit()
+    repo.run("slot", "take", "migration", "--task", "T001")
+    assert "is free" in repo.run("wait", "second").stdout
+    repo.run("slot", "take", "second", "--task", "T002")
+    assert "T002" in repo.run("slot", "show", "second").stdout
+    waiting = repo.start("wait", "second")
+    time.sleep(0.3)
+    assert waiting.poll() is None
+    repo.run("slot", "release", "second", "--task", "T002")
+    waiting.communicate(timeout=20)
+    assert waiting.returncode == 0
+    assert "T001" in repo.run("slot", "show", "migration").stdout
+
+
+def test_the_migration_slot_is_refused_on_the_second_stack(repo: Repo) -> None:
+    repo.commit()
+    tree = repo.worktree("lane", "task/T001-x")
+    (tree / ".env").write_text("AIBOS_STACK=second\n")
+    take = ("slot", "take", "migration", "--task", "T001")
+    refused = repo.run(*take, cwd=tree)
+    assert refused.returncode == 1 and "make up STACK=main" in refused.stderr
+    (tree / ".env").write_text("AIBOS_STACK=main\n")
+    assert repo.run(*take, cwd=tree).returncode == 0
+
+
 # quiet and brief (what the hooks of T333 call)
 
 

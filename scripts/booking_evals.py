@@ -79,13 +79,15 @@ AND_UNTIL_RANGE = re.compile(
 )
 # A time the salon's own hours name, after a word that makes it a bound, not an offer:
 # "משעה 09:00", "עד השעה 13:00", "עד 19:00", "until 19:00", "בשעות שלפני 19:00",
+# "לפני השעה 19:00" (T386, as "עד השעה"),
 # "before 19:00", "we close at 13:00". It counts as stated hours only when the time IS
 # an opening or closing time of the salon (see `hour_bounds`), so "ל-10:00" is still
 # judged. Not bound words: ל-, מ-, to, from, and: "ל-13:00" and "from 13:00" are
 # offers (13:00 is a real start); a stretch is `TIME_RANGE`.
 _HOURS_DAY = r"\s+(?:ב?יום\s+(?:ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)|היום|מחר|ב?שבת)"
 BOUND_WORD = (
-    r"(?<![א-תA-Za-z])[ו]?(?:ש?לפני|ש?אחרי|עד(?:\s+השעה)?|משעה|until|till|before|after"
+    r"(?<![א-תA-Za-z])[ו]?(?:(?:ש?לפני|ש?אחרי|עד)(?:\s+השעה)?|משעה"
+    r"|until|till|before|after"
     r"|open(?:s|ed)?(?:\s+(?:at|from))?|clos(?:e|es|ed|ing)(?:\s+at)?"
     # "המספרה סוגרת ב-19:00", "פותחים ב-09:00": the salon's hours, said as a verb; a day
     # may stand between ("סוגרת ביום שלישי בשעה 19:00", T313 round 2)
@@ -95,7 +97,7 @@ BOUND_WORD = (
 )
 # In a choice a time is an offer, except one that can only END a stretch ("שלישי עד
 # 19:00", "before 19:00"): a start is never written after these words.
-END_WORD = r"(?<![א-תA-Za-z])[ו]?(?:עד(?:\s+השעה)?|ש?לפני|until|till|before)"
+END_WORD = r"(?<![א-תA-Za-z])[ו]?(?:(?:עד|ש?לפני)(?:\s+השעה)?|until|till|before)"
 # An explicit yes in the customer's own words.
 # THE RULE (T330, 2026-12-20): a yes word counts only when every other word of the
 # message is harmless or the booking's own (its day, time, service, customer). The
@@ -254,7 +256,27 @@ OFFERS = re.compile(
 RESTATES = re.compile(r"\s*(?:כלומר|דהיינו)(?![א-ת])")
 
 
+# The same day said twice inside a deadline: "עד היום, שני, בשעה 10:00" (T386,
+# `wa-returning-asks-to-cancel`). The commas would cut the time from its "עד".
+DAY_SAID_TWICE = re.compile(
+    r"(?<![א-ת])(עד\s+(?:היום|מחר)),?\s+(?:יום\s+)?"
+    r"(?:ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת),?\s+"
+    rf"(?=(?:בשעה\s+|ב-?){_T})"
+)
+
+
 def _without_deadlines_of(part: str) -> str:
+    """The day said twice is read as said once, and only when that makes its time a
+    deadline by the rules below; if not, the sentence is judged as it was written."""
+    once = DAY_SAID_TWICE.sub(r"\1 ", part)
+    if once != part:
+        cut = _cut_deadlines(once)
+        if not re.search(r"(?<![א-ת])עד\s+(?:היום|מחר)\s+(?:בשעה|ב-?\d)", cut):
+            return cut
+    return _cut_deadlines(part)
+
+
+def _cut_deadlines(part: str) -> str:
     out: list[str] = []
     about_cancelling = False
     for position, clause in enumerate(re.split(r"([,;]|(?<!\d):|:(?!\d))", part)):
@@ -273,6 +295,27 @@ def _without_deadlines_of(part: str) -> str:
         else:
             out.append(DEADLINE.sub(" ", clause) if about_cancelling else clause)
     return "".join(out)
+
+
+# WHERE A REFUSED BOOKING WOULD HAVE ENDED is no offered slot (T343's R5, T386):
+# "ב-15:30 התור היה נמשך עד 17:30 והמספרה סוגרת ב-17:00". Only "would have" ("היה נמשך",
+# "היה מסתיים") of an appointment, whose start stands right before it in the same clause
+# and is earlier. The start, and any other time, is still judged.
+WOULD_END = re.compile(
+    rf"{_LETTER}(?:ב-?|בשעה\s+|מ-)({_T})\s+(?:התור|הטיפול)\s+"
+    r"היה\s+(?:נמשך\s+עד|מסתיים|נגמר)(?:\s+(?:רק|בערך))?\s+"
+    rf"(?:ב-?|השעה\s+|בשעה\s+)?({_T})"
+)
+
+
+def without_would_end(text: str) -> str:
+    """`text` with the end a refused booking would have had taken out (`WOULD_END`)."""
+
+    def start_only(m: re.Match[str]) -> str:
+        start, end = (_clock(*TIME.fullmatch(m.group(i)).groups()) for i in (1, 2))  # type: ignore[union-attr]
+        return m.group(0)[: m.start(2) - m.start()] if start < end else m.group(0)
+
+    return WOULD_END.sub(start_only, text)
 
 
 @dataclass(frozen=True)
@@ -755,7 +798,7 @@ def judge_offers(
         texts: list[str] = []
         for part in turn.reply.parts:
             if part.type == "text":
-                texts.append(without_deadlines(part.text))
+                texts.append(without_would_end(without_deadlines(part.text)))
                 continue
             for option in part.options:
                 if hers is not None and hers(index, option.label):

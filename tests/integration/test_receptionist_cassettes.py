@@ -147,8 +147,8 @@ SUNDAY = date(2026, 12, 6)
 # (rule 11, six cuts, a sentence on `check_availability`) deleted the three of v10,
 # and they were recorded again in the same change. T386: `receptionist-v12` (code
 # writes the summary of a booking, and `create_booking` is shown only after it) deleted
-# the three of v11.
-PENDING_RECORDING: frozenset[str] = frozenset({PRICE, MESSAGE, BOOKING})
+# the three of v11, and they were recorded again in the same change.
+PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TEST_BASE_URL = "https://configured.example"
 

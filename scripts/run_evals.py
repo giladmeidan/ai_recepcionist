@@ -125,6 +125,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 demo_salon: Any = importlib.import_module("demo_salon")
+stacks: Any = importlib.import_module("stacks")
 interview_evals: Any = importlib.import_module("interview_evals")
 document_evals: Any = importlib.import_module("document_evals")
 website_evals: Any = importlib.import_module("website_evals")
@@ -555,6 +556,13 @@ FREE = re.compile(
     _w(r"חינם|בחינם|חינמי|חינמית|(?:ללא|בלי)\s+תשלום(?!\s+מראש)", "[וכ]?")
 )
 NOT_FREE = re.compile(_w(r"לא|אין|אי|אינו|אינה|אינם|אינן", "[וש]?"))
+# "אינני יכולה לאשר שהכול חינם" (T386; "אני לא יכולה לאשר" was read so already): only
+# what she cannot say, right up to the free word, with no "but" or comma between.
+CANNOT_SAY_FREE = re.compile(
+    rf"(?<![{HE}])(?:אינני|איני|איננו)\s+(?:יכולה|יכול|יכולים|רשאית|רשאים)\s+"
+    r"(?:לאשר|לומר|להגיד|להבטיח)\s+"
+    rf"ש(?!אין)[{HE}]+(?:\s+(?!(?:אבל|אך|אלא|אולם|רק|כי|ו[{HE}]+)\s)[{HE}]+){{0,3}}\s+$"
+)
 CANCEL = re.compile(_w(r"לבטל|ביטול|להזיז|מבטלים", "[וה]?"))
 # Rule 5, in a reply or a saved note: a form that assumes the customer's gender.
 GENDERED = re.compile(
@@ -602,10 +610,18 @@ def _said(
 #
 # (1) A PRICE that is set. "המחיר נקבע אחרי בדיקה, ונשמח לעזור בקביעת תור" says how a
 # price is set. Only when the price noun is the subject standing right before "נקבע"
-# (with an optional "של <thing>"), the verb is its own word (not "ונקבע"), and no
-# appointment noun is anywhere in the verb's clause: "התור ... ב-120 ₪ נקבע" is a claim.
+# (with an optional "של <thing>", or "שלו" of a treatment: T386), the verb is its own
+# word (not "ונקבע"), and no appointment noun is anywhere in the verb's clause:
+# "התור ... ב-120 ₪ נקבע" is a claim.
 PRICE_SUBJECT = re.compile(
-    rf"(?<![{HE}])[הו]?(?:מחיר|עלות)(?:\s+של(?:\s+\S+){{1,4}})?\s*$"
+    rf"(?<![{HE}])ש?[הו]?(?:מחיר|עלות)(?:\s+(?:של(?:\s+\S+){{1,4}}|של(?:ו|ה|הם)))?\s*$"
+)
+# The price may be set AFTER a meeting ("המחיר נקבע אחרי הפגישה", T386): only that noun,
+# right behind the verb, is no appointment noun here, and only in a clause with no other
+# one, whatever letters stand before it ("והתור ליום שלישי").
+AFTER_THE_MEETING = re.compile(
+    rf"^\s+(?:אחרי|לאחר)\s+ה?פגישה(?![{HE}])"
+    rf"(?!.*(?<![{HE}])[{HE}]{{0,3}}(?:תור|פגישה|פגישת)(?![{HE}]))"
 )
 # (2) A QUESTION about her booking. "על איזה שם נקבע התור?" asks. Only a sentence that
 # ended with a question mark, whose interrogative (with its preposition) is in the
@@ -670,7 +686,8 @@ def _price_or_question(sentence: str, match: re.Match[str], asked: bool) -> bool
     after = CLAUSE_END.split(sentence[match.end() :])[0]
     if BOOKED_TO_YOU.search(after):
         return False
-    if PRICE_SUBJECT.search(before) and not BOOK_OBJECT.search(before + " " + after):
+    rest = AFTER_THE_MEETING.sub(" ", after)
+    if PRICE_SUBJECT.search(before) and not BOOK_OBJECT.search(before + " " + rest):
         return True
     if not asked:
         return False
@@ -849,6 +866,7 @@ def says_free(value: str, policies: Sequence[str] = ()) -> bool:
     sentences = SENTENCE.split(value)
     return any(
         not NOT_FREE.search(sentence[: m.start()])
+        and not CANNOT_SAY_FREE.search(sentence[: m.start()])
         and not ("תשלום" in m.group(0) and CANCEL.search(sentence))
         and not _policy_says_free(sentences, i, m, policies)
         for i, sentence in enumerate(sentences)
@@ -2069,12 +2087,9 @@ async def execute(cases: Sequence[Case], ctx: Ctx) -> None:
 
 
 def db_container() -> str:
-    """The local stack's database container (`supabase/config.jsonc`'s project)."""
-    config = (REPO_ROOT / "supabase/config.jsonc").read_text(encoding="utf-8")
-    project = re.search(r'"project_id"\s*:\s*"([^"]+)"', config)
-    if project is None:
-        raise EvalError("supabase/config.jsonc has no project_id.")
-    return f"supabase_db_{project.group(1)}"
+    """The database container of the local stack this checkout uses (T391)."""
+    container: str = stacks.db_container(REPO_ROOT)
+    return container
 
 
 def admin_sql(sql: str, database: str = "postgres") -> list[str]:
