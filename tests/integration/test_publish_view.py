@@ -27,6 +27,7 @@ from tests.integration.test_brain_routes import (
 )
 from tests.integration.test_businesses import AuthUsers, Target, bearer, throwaway
 from tests.integration.test_snapshots import CUT, fill, set_price, state
+from tests.support.diary_mode import set_mode
 from tests.support.publishable import (
     NOT_THE_DRAFT,
     handoff_off_sql,
@@ -300,6 +301,38 @@ async def test_the_calendar_gate_stops_booking_on_a_calendar_that_needs_reconnec
     ).json()
     assert restored["changed"] is True and restored["snapshot"]["version"] == 1
     assert (await view(salon))["live"]["version"] == 1
+
+
+@pytest.mark.parametrize("paused", ["null", "now()"], ids=["own", "paused"])
+async def test_a_salon_on_our_diary_is_not_stopped_by_an_expired_google(
+    salon: Salon, paused: str
+) -> None:
+    """T354: nothing she books goes to Google then. Only its own mode counts, and back
+    on Google the gate is as it was."""
+    fill(salon.target, salon.id)
+    salon.target.sql(booking_sql(salon.id, True))
+    salon.target.sql(google_sql(salon, "needs_reconnect"))
+    stopped = {"calendar": ["calendar_needs_reconnect"]}
+    (other,) = salon.target.sql(
+        "insert into public.businesses (name, time_zone, category, created_by) values "
+        f"('אחר', 'UTC', 'other', '{salon.user.id}') returning id"
+    )
+    set_mode(salon.target.sql, other, "own")
+    assert only_failing(await view(salon)) == stopped
+    set_mode(salon.target.sql, salon.id, "own")
+    salon.target.sql(
+        f"update public.diary_settings set paused_at = {paused} "
+        f"where business_id = '{salon.id}'"
+    )
+    shown = await view(salon)
+    assert only_failing(shown) == {}
+    set_mode(salon.target.sql, salon.id, "google")
+    assert only_failing(await view(salon)) == stopped
+    answer = await publish_hash(salon, shown["draft_hash"], ok=409)
+    assert refused(answer)[1] == "publish_refused"
+    set_mode(salon.target.sql, salon.id, "own")
+    made = (await publish_hash(salon, shown["draft_hash"], ok=200)).json()
+    assert made["snapshot"]["version"] == 1
 
 
 def whatsapp_sql(

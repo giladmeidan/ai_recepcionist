@@ -217,12 +217,14 @@ export const loadWaitingChats = cache((locale: AppLocale, id: string) =>
 
 // Google or our diary, for the sidebar and the switch. Null is "could not be read": the sidebar then has no entry for
 // our diary, and the switch says it could not check. It does not wait for long either.
-export const loadDiaryMode = cache((locale: AppLocale, id: string) =>
+export const loadDiaryUse = cache((locale: AppLocale, id: string) =>
   optional(locale, id, async ({ accessToken }) => {
     const result = await readDiaryMode(accessToken, id, { timeoutMs: COUNT_TIMEOUT_MS });
-    return result.status === "ok" ? result.mode : null;
+    return result.status === "ok" ? { mode: result.mode, paused: result.paused } : null;
   }),
 );
+export const loadDiaryMode = async (locale: AppLocale, id: string) =>
+  (await loadDiaryUse(locale, id))?.mode ?? null;
 
 // What waits, where the entries came from and the last changes, with whose eyes: `userId` tells a person's own
 // changes from the others'. Null is "could not be read", which is not "there is nothing".

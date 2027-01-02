@@ -9,7 +9,8 @@ Local only for now. Customers are not told (T374): you tell them.
 2. `make demo-gift`
 3. `make start`, open `http://127.0.0.1:3000` and sign in with the details step 2 printed.
 
-Step 2 switches the demo salon to our own diary (so its receptionist books there), adds the person "רוני (הדגמה)",
+Step 2 switches the demo salon to our own diary (so its receptionist books there; with a Google account connected it
+stops and says so), adds the person "רוני (הדגמה)",
 writes seven months of visits of 40 invented customers, and books two for today: at 10:00 one whose gift is due, at
 11:00 one in the middle. Run again the same day it writes nothing; on a later day it adds that day's two only.
 

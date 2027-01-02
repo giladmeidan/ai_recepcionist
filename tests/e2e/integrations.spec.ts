@@ -8,6 +8,7 @@ import {
 } from "./support/admin-sql";
 import { signUp } from "./support/auth";
 import { newBusiness } from "./support/details";
+import { playGoogle, type Grant } from "./support/google";
 import { msg, type Locale } from "./support/messages";
 import { webUrl } from "./support/ports";
 import { shot } from "./support/shots";
@@ -26,29 +27,6 @@ const c = (key: string, locale: Locale = "he", values?: Record<string, string>) 
   msg(locale, `Integrations.calendar.${key}`, values);
 const page_ = (id: string, locale: Locale = "he") =>
   `${locale === "en" ? "/en" : ""}/businesses/${id}/integrations`;
-
-type Grant = "full" | "partial" | "norefresh" | "denied";
-
-// Google's consent page, as the owner would answer it. Only the authorization endpoint is answered; nothing else of
-// Google's is ever reached from the browser.
-async function playGoogle(page: Page, grant: Grant): Promise<void> {
-  await page.unroute("https://accounts.google.com/**");
-  await page.route("https://accounts.google.com/**", async (route) => {
-    const asked = new URL(route.request().url());
-    expect(asked.origin + asked.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
-    const redirect = new URL(asked.searchParams.get("redirect_uri")!);
-    expect(redirect.href).toBe(`${webUrl}/auth/google-calendar`);
-    const state = asked.searchParams.get("state")!;
-    if (grant === "denied") {
-      redirect.searchParams.set("error", "access_denied");
-    } else {
-      const code = `fakecode.${asked.searchParams.get("code_challenge")}`;
-      redirect.searchParams.set("code", grant === "full" ? code : `${code}.${grant}`);
-    }
-    redirect.searchParams.set("state", state);
-    await route.fulfill({ status: 302, headers: { location: redirect.href } });
-  });
-}
 
 const card = (page: Page) => page.locator("[data-calendar-state]");
 

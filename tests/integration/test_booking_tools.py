@@ -397,7 +397,7 @@ async def test_a_long_range_is_cut_to_the_earliest_starts_and_says_there_are_mor
 # --- a retry, another chat, a slot taken since the offer ----------------------------
 
 
-async def test_the_same_call_again_is_one_event_and_one_booking_and_asks_no_calendar(
+async def test_the_same_call_again_is_one_event_and_one_booking(
     world: World,
 ) -> None:
     conversation = await world.conversation()
@@ -409,12 +409,46 @@ async def test_the_same_call_again_is_one_event_and_one_booking_and_asks_no_cale
     assert (again.status, again.repeat, again.outcome) == ("succeeded", True, "booked")
     assert again.result_id == first.result_id and body(again)["already_done"] is True
     assert again.action is not None and again.action["repeat"] is True
-    assert world.calendar.calls == calls  # the calendar was not asked
+    # The calendar is asked whether it still stands, and for nothing else (T354).
+    assert world.calendar.calls == [*calls, "get_event"]
     assert (world.count("bookings"), len(world.calendar.events)) == (1, 1)
     assert world.invocations() == ["create_booking:succeeded:"]
     assert world.count("audit_events") >= 1 and world.target.sql(
         "select count(*) from public.audit_events where action = 'booking.created'"
     ) == ["1"]
+
+
+@pytest.mark.parametrize(
+    ("since", "code"),
+    [
+        ("removed", "booking_changed"),
+        ("moved", "booking_changed"),
+        ("no_answer", "booking_unconfirmed"),
+    ],
+)
+async def test_the_same_call_again_is_booked_only_while_the_calendar_has_it(
+    world: World, since: str, code: str
+) -> None:
+    """The owner deleted or moved the event, or the calendar does not answer (T354 S4):
+    the row alone never says "booked"."""
+    conversation = await world.conversation()
+    await world.book(conversation)
+    ((event_id, event),) = world.calendar.events.items()
+    if since == "removed":
+        del world.calendar.events[event_id]
+    elif since == "moved":
+        world.calendar.events[event_id] = replace(
+            event,
+            start=event.start + timedelta(hours=2),
+            end=event.end + timedelta(hours=2),
+        )
+    else:
+        world.calendar.fail("get_event", CalendarCode.UNAVAILABLE)
+    events = dict(world.calendar.events)
+    again = await world.book(conversation)
+    assert (again.status, again.error_code) == ("refused", code)
+    assert again.booking_key is not None and "book" in body(again)["hint"]
+    assert world.calendar.events == events and world.count("bookings") == 1
 
 
 async def test_the_same_slot_from_another_chat_is_refused_with_other_times(

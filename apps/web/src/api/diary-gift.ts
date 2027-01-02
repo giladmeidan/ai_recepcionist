@@ -20,7 +20,7 @@ export type GiftLanguage = Schemas["GiftSuggestRequest"]["language"];
 export const SUGGEST_TIMEOUT_MS = 40_000;
 
 export type GiftFailure =
-  Exclude<DiaryFailure, { status: "mode_refused" }> | { status: "diary_off" };
+  Exclude<DiaryFailure, { status: "mode_refused" | "paused" }> | { status: "diary_off" };
 
 export type PressFailure =
   GiftFailure | { status: "gift_off" | "gift_not_due" | "gift_not_started" };

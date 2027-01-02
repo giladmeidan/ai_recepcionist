@@ -145,3 +145,65 @@ own services write); no transaction is held during the call; it has its own spen
   customer. It returns a number and the gift's words, no reason: a model's sentence could put a true number under a
   false claim, so the page explains the number with its own sentences. Code drops the whole answer on one failure
   (`diary/gift_terms.py`), and nothing is saved.
+
+## Note, 2027-01-01 (T354 step 2: the move to our diary)
+
+- **One transaction, and Google outside it.** The press reads Google again before the transaction; anything different from
+  what the owner saw and nothing is written, the new list is shown. An event changed in Google between that read and the
+  commit, a moment, is not seen.
+- **A booking and the switch share one lock.** Lock order: the lock of the bookings (`tools.booking.lock_claims`) is always
+  the LAST one taken. Before it may come a conversation's lock (a turn) or the diary's write lock (a switch), never both.
+  A Google booking asks under that lock, at its claim and again when it is written down, whether the business still books in
+  Google; the switch takes the same lock and waits for a claim that is open, or refuses.
+- **What is kept of Google's events:** the id and the times. Never the title.
+- **An appointment that moved here is the desk's** (`by_receptionist` false): a customer changes it through a message.
+
+## Note, 2027-01-01 (T354 step 3: the way back to Google)
+
+- **A pause, not a race.** `diary_settings.paused_at` is set under the diary's write lock, and every path that changes an
+  appointment or time off asks for it under that lock: a booking in the same instant is in the list that is copied, or is
+  refused. She has no calendar meanwhile. Staff, hours and rules may still change: none of them moves an appointment.
+- **`diary_copies` is the one answer to "whose event is this?"**, in both directions: a row for the event an appointment came
+  from, and one for each event made for it, written before Google is asked. The last one made counts. `version` is Google's
+  when the event last agreed with the appointment, so an event still at it was touched by nobody.
+- **A row names its Google account** (a digest of the address and the business, never the address). In another account, or
+  with none connected, "not there" is not "deleted": nothing is cancelled, the appointments are named as not known, and the
+  way back copies them anew.
+- **The owner's own change in Google is never written over or removed** without their word on that very version. We touch only
+  events that have a row here. To move one, its time is enough (the title stays as they wrote it). To remove one, nobody may
+  have written on it: its version is the one we stored, or, never read back, it did not change since it was made (the
+  reconciler's rule, ADR-030). An event the owner made a series or an all-day one is never ours: its version is not stored,
+  and a series is not moved or removed on any word.
+- **Google's etag decides, every time:** a move and a removal name the version just read. Removals come last, after Google was
+  read and has every appointment.
+- **An answer that was lost is looked up by the id, never sent again blindly.** A removal whose answer was lost may still land
+  later, so a copy given up at "stay" is never counted as a copy again: the next attempt makes another. The mark is
+  `updated_at` before `created_at` (no column, no migration).
+- **At the next move to our diary** an event that nobody touched leaves our diary's word as it is. One cancelled here whose
+  event still stands, changed in Google or not, is named, and stays cancelled unless the owner brings it back, at Google's
+  hour. Another changed one is listed as Google has it, and one the owner deleted there is listed and cancelled by the
+  press. Without Google read, the earlier blocks stay.
+- **A repeated yes reads the calendar** before it says "booked" (`tools/booking.py`), on Google as on our diary: a switch, or
+  the owner, may have removed or moved the event since. Gone or moved is `booking_changed`, no answer `booking_unconfirmed`.
+- **Known limit:** where Google refuses an id that was deleted, the appointment gets a new one, and a booking row of hers still
+  names the old. Only `diary_copies` knows both, and the worker's role cannot read it.
+
+## Note, 2027-01-02 (T354 step 4a: the switch's routes)
+
+- **The mode changes only through the switch.** `PUT /diary/mode` and its service are gone; `diary/switch_routes.py` has the
+  move, the pause, the copy, the finish, "stay" and "leave without Google". A test that is about something else writes the
+  row itself (`tests/support/diary_mode.py`).
+- **A list that changed is an answer, not an error:** 200 with `outcome` (`switched` or `changed`, and on the way back
+  `incomplete`) and the new list. Everything else that stops a switch is 409 `diary_switch_refused`; the reason is the
+  detail's `type`, and its `loc` names an id, never a customer. Also where Google did not answer: a 503 would say that we are down.
+- **A paused diary is its own code,** `diary_paused`, and `GET /diary/settings` says `paused_at`.
+- **The calls to Google run before the request's own transaction opens,** in a dependency, each database step in a short one.
+
+## Note, 2027-01-02 (T354 step 4b: the chat, the publish gate and the reconciler after a switch)
+
+- **Her earlier bookings after a switch:** the note of this date in ADR-037.
+- **The publish gate `calendar`** reads the mode. Where the business books in our diary, a Google connection, expired or
+  absent, stops nothing; in mode `google` the gate is as it was. The simulation still plays a calendar for the whole salon.
+- **What a dead booking left in Google is removed in every mode.** The reconciler (ADR-030) asks for the Google connection
+  itself, not for the calendar in use. Its rule of what it may remove did not change. Time off that a switch made from such
+  an event stays in the diary: the owner removes it.

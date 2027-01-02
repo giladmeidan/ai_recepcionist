@@ -36,6 +36,7 @@ except the access token, which `AccessTokens` keys by connection and credential.
 """
 
 import asyncio
+import hashlib
 import logging
 import uuid
 from collections.abc import Callable
@@ -60,6 +61,7 @@ from aibos_api.core.errors import AppError
 from aibos_api.core.settings import Settings
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.identity.businesses import Role, require_role
+from aibos_api.modules.integrations.calendar_choice import Choice
 from aibos_api.modules.integrations.calendar_port import CalendarError
 from aibos_api.modules.integrations.google_calendar import (
     BACKOFF_SECONDS,
@@ -96,6 +98,7 @@ __all__ = [
     "NotConnected",
     "Scope",
     "connection_status",
+    "google_account",
 ]
 
 _log = logging.getLogger(__name__)
@@ -664,11 +667,17 @@ class GoogleCalendars:
     # --- the calendar of a turn ---
 
     async def lookup(
-        self, scope: Scope, business_id: uuid.UUID, *, writer: bool
+        self,
+        scope: Scope,
+        business_id: uuid.UUID,
+        *,
+        writer: bool,
+        choice: Choice | None = None,
     ) -> Lookup:
         """The business's Google calendar for one turn, read under `scope`. The secret
         is read only for a `writer` (an owner or an administrator in the playground, the
-        job in the worker): the credentials table refuses anyone else anyway."""
+        job in the worker): the credentials table refuses anyone else anyway. `choice`
+        is why the business books in it (`calendar_choice.py`, T354)."""
         async with scope() as session:
             row = (
                 await session.execute(
@@ -702,7 +711,7 @@ class GoogleCalendars:
                 scope, business_id, opened.connection_id, CheckCode.INVALID_GRANT
             )
 
-        return Lookup("connected", self._adapter(opened, mark))
+        return Lookup("connected", self._adapter(opened, mark, choice))
 
     async def mark_needs_reconnect(
         self,
@@ -780,7 +789,12 @@ class GoogleCalendars:
             business_id, found["id"], _identity(sealed), token, found["time_zone"]
         )
 
-    def _adapter(self, connection: GoogleConnection, mark: Any) -> GoogleCalendar:
+    def _adapter(
+        self,
+        connection: GoogleConnection,
+        mark: Any,
+        choice: Choice | None = None,
+    ) -> GoogleCalendar:
         assert self.oauth is not None
         return GoogleCalendar(
             self._http,
@@ -790,7 +804,29 @@ class GoogleCalendars:
             on_invalid_grant=mark,
             sleep=self._sleep,
             backoff=self._backoff,
+            choice=choice,
         )
+
+
+async def google_account(session: AsyncSession, business_id: uuid.UUID) -> str | None:
+    """Which Google account is connected, whether or not it can be read now: a digest of
+    its address and the business, the same after a reconnect of that account (T354).
+    Never the address itself. None without a connection. A connection whose address
+    Google did not give is known by its own id: no later one is taken for it."""
+    row = (
+        await session.execute(
+            text(
+                "select id, account_email from public.integrations "
+                "where business_id = :b and provider = :p"
+            ),
+            {"b": business_id, "p": PROVIDER},
+        )
+    ).one_or_none()
+    if row is None:
+        return None
+    who = str(row.id) if row.account_email is None else row.account_email
+    named = f"google_account|{business_id}|{who.strip().casefold()}"
+    return hashlib.sha256(named.encode()).hexdigest()
 
 
 async def connection_status(

@@ -119,11 +119,11 @@ class Rules(_Model):
 
 
 class DiarySettings(Rules):
+    """`paused_at`: since when nothing in our diary can be booked or changed, because
+    its appointments are being copied back to Google (T354); None: no pause."""
+
     mode: Mode = Mode.GOOGLE
-
-
-class ModeRequest(_Model):
-    mode: Mode
+    paused_at: datetime | None = None
 
 
 class Shift(_Model):

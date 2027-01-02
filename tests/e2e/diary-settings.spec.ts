@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { setDiaryMode } from "./support/admin-sql";
 import { callApi } from "./support/api";
 import { newBusiness } from "./support/details";
 import { he } from "./support/messages";
@@ -61,7 +62,7 @@ test("הגדרת התורים: pick a template, review, apply, change a rule and
   ]) {
     await callApi(page, "POST", `${api}/brain/services`, service);
   }
-  await callApi(page, "PUT", `${api}/diary/mode`, { mode: "own" });
+  setDiaryMode(id, "own");
 
   // The four templates, the hair salon's marked, and the sidebar's entry.
   await page.goto(path);
@@ -178,6 +179,7 @@ test("הגדרת התורים: pick a template, review, apply, change a rule and
   await callApi(page, "PUT", `${api}/diary/settings`, {
     ...before,
     mode: undefined,
+    paused_at: undefined,
     gap_minutes: 5,
   });
   await button(page, s("review.confirm")).click();

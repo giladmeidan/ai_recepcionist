@@ -1407,6 +1407,10 @@ RED_MIGRATIONS = {
     # old data, by the owner's yes of 2027-01-01 (T384): only its functions delete, and
     # only once the switch is turned on, or one customer on request
     "20270101190000_retention.sql": ["deletes rows"],
+    # T354: replaces T384's function that erases one customer on request with one that
+    # also knows a salon that moved between Google and our diary; running the migration
+    # deletes nothing
+    "20270101200000_diary_switch.sql": ["deletes rows"],
 }
 
 

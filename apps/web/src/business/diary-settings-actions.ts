@@ -61,6 +61,7 @@ async function failed(context: Context, result: DiaryFailure): Promise<SettingsS
       return result;
     case "duplicate":
     case "limit":
+    case "paused":
       return { status: "error" };
     default:
       return { status: result.status };

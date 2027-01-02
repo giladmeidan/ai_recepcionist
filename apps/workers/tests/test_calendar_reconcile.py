@@ -20,7 +20,11 @@ from aibos_api.core import db
 from aibos_api.core.jobs.port import JobContext, JobId, PermanentJobError
 from aibos_api.core.jobs.procrastinate_adapter import StalledSweep
 from aibos_api.core.settings import Settings
-from aibos_api.modules.integrations.calendars import same_calendar_for_all
+from aibos_api.modules.integrations.calendars import (
+    CalendarDirectory,
+    same_calendar_for_all,
+)
+from aibos_api.modules.integrations.connections import Lookup
 from aibos_api.modules.tools import ReconcileResult
 from aibos_workers import calendar_reconcile, worker
 from aibos_workers.calendar_reconcile import (
@@ -421,8 +425,11 @@ async def test_a_run_logs_one_line_with_the_business_and_counts_only(
     business = uuid4()
     seen: dict[str, Any] = {}
 
-    async def calendar(directory: Any, side: Any, business_id: UUID) -> None:
-        seen["calendar_for"] = business_id
+    class Google:
+        async def lookup(self, _scope: Any, business_id: UUID, *, writer: bool) -> Any:
+            assert writer
+            seen["calendar_for"] = business_id
+            return Lookup("none")
 
     async def reconcile(
         business_id: UUID, calendar: Any, store: Any, *, policy: Any
@@ -432,10 +439,11 @@ async def test_a_run_logs_one_line_with_the_business_and_counts_only(
             business_id, swept=3, removed=1, late=2, stopped="timeout"
         )
 
-    monkeypatch.setattr(calendar_reconcile, "business_calendar", calendar)
     monkeypatch.setattr(calendar_reconcile, "reconcile_business", reconcile)
     monkeypatch.setattr(calendar_reconcile, "SqlClaimStore", _Store)
-    calendar_reconcile.configure(_settings(), same_calendar_for_all(None))
+    google: Any = Google()
+    calendars = CalendarDirectory(lambda _business: None, google=google)
+    calendar_reconcile.configure(_settings(), calendars)
     try:
         await handle_calendar_reconcile(_context(business), ReconcilePayload())
     finally:

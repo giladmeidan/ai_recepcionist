@@ -45,6 +45,8 @@ from aibos_api.modules.channels.door import DatabaseDoor
 from aibos_api.modules.channels.fake_graph import FakeGraph
 from aibos_api.modules.channels.jobs import RECOVER_AFTER_SECONDS
 from aibos_api.modules.channels.outbox import SendReport
+from aibos_api.modules.channels.turn import TurnReport
+from aibos_api.modules.integrations.calendar_choice import DiaryHas
 from aibos_workers import whatsapp
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -201,6 +203,22 @@ def delivery_of(world: Chat) -> list[str]:
 
 
 # --- criterion 4: a real connection's reply goes through Graph -----------------
+
+
+async def test_the_worker_hands_a_turn_our_diary_s_record(
+    worker: Worker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T354: also where there is no calendar, which is when it is needed."""
+    given: list[Any] = []
+
+    async def keep(deps: Any, *_: Any) -> Any:
+        given.append(deps)
+        return TurnReport()
+
+    monkeypatch.setattr(whatsapp, "run_whatsapp_turn", keep)
+    await worker.run()
+    assert await given[0].calendar() is None
+    assert (await given[0].diary.has(["e0000"])) == DiaryHas(in_use=False)
 
 
 async def test_the_reply_goes_through_graph_with_that_connections_token_and_phone(

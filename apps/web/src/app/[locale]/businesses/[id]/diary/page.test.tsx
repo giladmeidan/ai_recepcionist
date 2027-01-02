@@ -84,11 +84,26 @@ describe.each(["he", "en"] as const)("the diary page in %s", (locale) => {
     expect(api.readTimeOff).toHaveBeenCalledWith("tok", ID, ...range);
   });
 
-  it("says that a business books through Google, and reads no diary", async () => {
-    api.readDiaryMode.mockResolvedValue({ status: "ok", mode: "google" });
+  it("says that a business books through Google when our diary has nothing ahead", async () => {
+    api.readDiaryMode.mockResolvedValue({ status: "ok", mode: "google", paused: false });
+    api.readAppointments.mockResolvedValue({ status: "ok", entries: [{ status: "cancelled" }] });
     expect(await draw(locale)).toContain(esc(m.day.google));
     expect(screen).not.toHaveBeenCalled();
-    expect(api.readAppointments).not.toHaveBeenCalled();
+    // 366 days on: the furthest a switch can be set to look.
+    const range = [new Date("2027-01-08T22:00:00Z"), new Date("2028-01-09T22:00:00Z")];
+    expect(api.readAppointments).toHaveBeenCalledWith("tok", ID, ...range);
+  });
+
+  // T354: after going back to Google, and while the copy to it is not finished.
+  it.each([
+    ["google", false, "before"],
+    ["own", true, "paused"],
+    ["own", false, null],
+  ] as const)("on %s, paused %s: the diary is locked as %s", async (mode, paused, locked) => {
+    api.readDiaryMode.mockResolvedValue({ status: "ok", mode, paused });
+    api.readAppointments.mockResolvedValue({ status: "ok", entries: [{ status: "booked" }] });
+    await draw(locale);
+    expect(screen).toHaveBeenLastCalledWith(expect.objectContaining({ locked }));
   });
 
   it.each([

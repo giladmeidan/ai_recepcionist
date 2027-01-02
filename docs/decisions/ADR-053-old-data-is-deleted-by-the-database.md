@@ -83,3 +83,10 @@ Bad:
 
 A hosted database is chosen (backups and who its owner is), a salon must erase a customer from a screen, or one salon's
 run no longer ends within a day.
+
+## Note, 2027-01-02 (T354: a salon that switched calendars)
+
+- A booking and a row of our diary that a switch joined (`diary_copies`, by the event's id) are one appointment for certain.
+  The match by number and time stays for a booking that was never copied, and never for one that is known.
+- While the salon books in Google, the owner's word that an appointment was cancelled there also covers the row our diary
+  still holds: nobody can cancel it here. While it books in our diary, only the diary's word counts, as decided.

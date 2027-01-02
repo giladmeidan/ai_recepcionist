@@ -1,6 +1,6 @@
 # Google Calendar API (OAuth, free/busy, event creation, sync)
 
-Last verified: 2026-12-20 (T331 review fix: event `etag`, `created`, `updated`, `recurrence`, `recurringEventId`, all-day `date`, conditional `If-Match` delete and 412; 2026-12-18 T331 step 1: events.delete, events.get on cancelled events, events.list; 2026-12-12 T303 step 1: scopes, PKCE, token, refresh, revoke, granular consent, insert id, `sendUpdates`, ID token; first pass 2026-11-27)
+Last verified: 2027-01-01 (T354 step 3: events.patch for the way back; T354 step 1: events.list for the switch; 2026-12-20 T331 review fix: event `etag`, `created`, `updated`, `recurrence`, `recurringEventId`, all-day `date`, conditional `If-Match` delete and 412; 2026-12-18 T331 step 1: events.delete, events.get on cancelled events, events.list; 2026-12-12 T303 step 1: scopes, PKCE, token, refresh, revoke, granular consent, insert id, `sendUpdates`, ID token; first pass 2026-11-27)
 
 ## Use this when
 Implementing the salon owner's Google Calendar connection (OAuth, availability lookup, booking, change sync) in the FastAPI backend.
@@ -57,6 +57,28 @@ Implementing the salon owner's Google Calendar connection (OAuth, availability l
 - What we use: the read returns `etag`, `created`, `updated`, `recurrence`/`recurringEventId` and the times; an event is "untouched since our insert" only if it has the claim's exact start and end (`dateTime`, so not all-day), no recurrence, an etag, and `updated` no later than a tolerance (setting, 10 s) after `created`; the delete sends `If-Match: <that etag>`, and a 412 means the owner changed it in between (not deleted).
 - NOT observed (no real Google call was made): the gap between `created` and `updated` of a fresh `events.insert`, and whether `etag` changes on a reminder-only edit. If the gap exceeds the tolerance the job removes nothing (safe); check one real insert before the pilot (BEFORE_PILOT).
 
+## Listing the events ahead (verified 2027-01-01, T354 step 1)
+Sources: the discovery document https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest (revision 20261216, read directly) and the reference pages linked (the developers.google.com pages were read through a fetch tool's stored copy; the cloud machine's network refuses that host).
+- `events.list`: `GET .../calendars/{calendarId}/events`. Accepts any ONE of nine scopes, among them `calendar.events.owned`, which we hold: no new scope. [events.list](https://developers.google.com/workspace/calendar/api/v3/reference/events/list)
+- `singleEvents=true` (default false) expands a series into instances and returns no underlying recurring event. Each instance has its own opaque `id`, `recurringEventId` (the series' id) and `originalStartTime`. `orderBy=startTime` needs `singleEvents=true`; without `orderBy` the order is unspecified but stable. [events.list](https://developers.google.com/workspace/calendar/api/v3/reference/events/list), [Events resource](https://developers.google.com/calendar/api/v3/reference/events)
+- A series is expanded in its `start.timeZone` (required for a recurring event). [Events resource](https://developers.google.com/calendar/api/v3/reference/events)
+- `timeMin` is the exclusive lower bound of an event's END, `timeMax` the exclusive upper bound of its START, both RFC3339 with an offset: together, "overlaps the window". `timeZone` sets the zone of the response. [events.list](https://developers.google.com/workspace/calendar/api/v3/reference/events/list)
+- Paging: `maxResults` default 250, at most 2500. A page "may be less than this value, or none at all, even if there are more events"; only the absence of `nextPageToken` means the last page. [events.list](https://developers.google.com/workspace/calendar/api/v3/reference/events/list)
+- `showDeleted` defaults to false: cancelled events and instances are not returned. [events.list](https://developers.google.com/workspace/calendar/api/v3/reference/events/list)
+- `transparency`: `opaque` (default, takes the time) or `transparent` ("Available", takes none). [Events resource](https://developers.google.com/calendar/api/v3/reference/events)
+- An invitation's answers are in `attendees[]`: the entry with `self: true` "represents the calendar on which this copy of the event appears", and its `responseStatus` is `needsAction`, `declined`, `tentative` or `accepted` (discovery document, schema `EventAttendee`, read 2027-01-01). We leave out an event whose `self` entry is `declined`; every other answer takes the time.
+- An all-day event has `start.date` and `end.date` (`yyyy-mm-dd`), `end` exclusive, and no zone of its own in those fields: we read them in the business's zone. [Events resource](https://developers.google.com/calendar/api/v3/reference/events)
+- Working-location events are `transparent`; focus time and out of office are `opaque` and cannot be all-day. [Status events](https://developers.google.com/calendar/api/guides/calendar-status)
+- Our use (`GoogleCalendar.list_events`): `singleEvents=true`, `showDeleted=false`, `maxResults=250`, `timeMin`, `timeMax`, `timeZone`; every page followed, or the whole read fails.
+- NOT observed (no real Google call): the read on a connected account with only `calendar.events.owned` (T354's try on the Mac); which calendar zone Google uses to match an all-day event against `timeMin`/`timeMax`; what a declined invitation looks like on the owner's calendar (the rule above is from the schema only; without a `self` entry the event is listed).
+
+## Moving an event (verified 2027-01-01, T354 step 3)
+- `events.patch`: `PATCH .../calendars/{calendarId}/events/{eventId}`, "supports patch semantics": fields that are not sent stay as they are. `calendar.events.owned`, which we hold, is enough. "Each patch request consumes three quota units; prefer using a get followed by an update": we patch, because an update must send the whole event back, the owner's own changes included. [events.patch](https://developers.google.com/workspace/calendar/api/v3/reference/events/patch)
+- A field set to `null` is deleted; an invalid patch answers 400 or 422. So `date: null` beside `dateTime` turns an all-day event into one with hours. [Performance tips, patch](https://developers.google.com/workspace/calendar/api/guides/performance)
+- `sendUpdates` as for a delete (default `externalOnly`): send `none`. `If-Match` with the last etag makes it conditional, and 412 means it changed since. [Version resources](https://developers.google.com/workspace/calendar/api/guides/version-resources)
+- Our use (`GoogleCalendar.move_event`): `start` and `end` alone, `sendUpdates=none`, `If-Match`. Only the switch of diaries calls it.
+- NOT observed (no real Google call): a 412 on a patch (the version page names update and delete), and `date: null` on a real all-day event.
+
 ## Recommended approach for this project
 - Request `calendar.events.freebusy` + `calendar.events.owned` (or `calendar.freebusy` + `calendar.events`); avoid full `calendar`. Use `primary` as calendarId.
 - Keep scopes minimal and request incrementally; store refresh token encrypted per salon; use `access_type=offline` + `prompt=consent` on connect.
@@ -93,7 +115,7 @@ Implementing the salon owner's Google Calendar connection (OAuth, availability l
 - Default events.watch channel lifetime (docs give none).
 - Daily per-user Calendar API quota (only per-minute figures found; the 5,000/day cap seen applies to Calendar MCP server).
 - Unverified-app screen behavior and duration of production verification for this specific app.
-- DST/recurring-event behavior details (only the `timeZone` required-for-recurring rule was read).
+- DST behaviour of a series' instances: "expanded in `start.timeZone`" is all that was read (T354); the fake keeps the wall-clock time.
 
 ## Links
 - https://accounts.google.com/.well-known/openid-configuration
@@ -103,6 +125,7 @@ Implementing the salon owner's Google Calendar connection (OAuth, availability l
 - https://developers.google.com/workspace/calendar/api/v3/reference/events/get
 - https://developers.google.com/workspace/calendar/api/v3/reference/events/delete
 - https://developers.google.com/workspace/calendar/api/v3/reference/events/list
+- https://developers.google.com/workspace/calendar/api/v3/reference/events/patch
 - https://developers.google.com/workspace/calendar/api/v3/reference/events
 - https://developers.google.com/workspace/calendar/api/auth
 - https://developers.google.com/identity/protocols/oauth2/scopes

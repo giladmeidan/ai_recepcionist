@@ -7,7 +7,7 @@ import type { AppointmentProblem, AppointmentState } from "../business/diary-app
 // so a screen reader says the message.
 
 // What every write of the diary can say (`Diary.results`); the rest is the appointments' own (`Diary.problems`).
-const SHARED = ["too_many", "forbidden", "gone", "unavailable", "error"] as const;
+const SHARED = ["too_many", "forbidden", "gone", "unavailable", "paused", "error"] as const;
 type Shared = (typeof SHARED)[number];
 const isShared = (status: AppointmentProblem): status is Shared =>
   (SHARED as readonly string[]).includes(status);

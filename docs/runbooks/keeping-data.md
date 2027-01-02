@@ -53,9 +53,16 @@ Erases one customer who asked for it. It asks for her number, shows how much is 
 
 It refuses, and changes nothing, when:
 
-- she has an appointment to come in our own diary: cancel it first;
+- she has an appointment to come in our own diary, and the salon books there: cancel it first;
 - she has one in Google Calendar: cancel it there, then run it again with `--calendar-cancelled`. Nobody tells this app
-  that an event was cancelled there, so you say it. It does nothing for an appointment in our own diary;
+  that an event was cancelled there, so you say it. While the salon books in our own diary it does nothing for an
+  appointment in that diary;
+- the salon went back from our diary to Google, and our diary still holds an appointment of hers to come (T354). It can
+  only be read there, so `--calendar-cancelled` covers it too: cancel it in Google first. If the salon went back without
+  copying, it is not in Google: tell her, then use the same option;
+- an appointment of hers was copied to Google, and was cancelled here after the salon came back to our diary (T354):
+  its event may still stand there, and nobody can remove it for you once she is erased. Delete it in Google, then use
+  the same option;
 - she is blocked: unblock her first (the block is kept so that it holds);
 - she is being answered at that moment: try again in a minute.
 
@@ -65,6 +72,11 @@ it: a name and a message left under that number in another chat stay until then.
 
 It does not reach what somebody else wrote about her in another chat, the salon's own Google Calendar, or backups made
 before. Delete her from the calendar by hand, and erase her again after restoring an older backup.
+
+**After a switch between Google and our diary** (T354) she may be in both. Moving to our diary deletes nothing in
+Google. Going back copies every appointment ahead to the salon's Google, with the name, phone and treatment, also of
+customers whom the staff typed in and who never wrote to us. So look for her in the calendar by name and by phone,
+whichever diary the salon uses now. In our own tables an appointment that moved is found with its booking.
 
 The commands use the local stack. For another database, put its owner's address in `RETENTION_ADMIN_DATABASE_URL` in
 the shell, never in `.env`. The user, host, port and database are always shown first, and never the password.

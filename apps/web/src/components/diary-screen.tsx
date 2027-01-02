@@ -19,7 +19,7 @@ import type { AppointmentView, GiftDay, StaffView, TimeOffView } from "../api/di
 import type { Affected } from "../business/diary-actions";
 import { closedOn, isDay, layoutDay, weekOf, type DatedDay } from "../business/diary-day";
 import { addDays, localDay } from "../business/diary-time";
-import { diaryPath, staffPath } from "../business/sections";
+import { diaryPath, diarySwitchPath, staffPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import { AddAppointment } from "./diary-add";
 import { AppointmentDialog, type Change } from "./diary-appointment";
@@ -33,7 +33,8 @@ import { TeamIcon } from "./team-icon";
 
 // "יומן" (T349, the booking diary's second screen): one day of the business. From `md` a column per person; below it a
 // week strip, a filter by person and a list by time. The desk adds, moves, cancels and marks; the owner and an
-// administrator also block time; a viewer reads. Nothing here tells a customer anything, and every change says so.
+// administrator also block time; a viewer reads. Nothing here tells a customer anything, and every change says so. While
+// the appointments are copied back to Google, and after the move, everyone only reads, and it says why (T354).
 
 const LINK = "font-medium text-brand underline underline-offset-2 hover:text-brand-hover";
 
@@ -46,8 +47,9 @@ export function DiaryScreen({
   timeZone,
   day,
   today,
-  desk,
-  manage,
+  desk: books,
+  manage: edits,
+  locked = null,
   staff,
   services,
   appointments,
@@ -63,6 +65,8 @@ export function DiaryScreen({
   // Owner, administrator or operator: the appointments. Owner or administrator: blocked time.
   desk: boolean;
   manage: boolean;
+  // `paused`: being copied back to Google. `before`: Google Calendar is used now, and these are the ones from before.
+  locked?: "paused" | "before" | null;
   staff: StaffView[];
   services: Treatment[];
   // Those that overlap the day, cancelled ones too.
@@ -73,6 +77,8 @@ export function DiaryScreen({
   // The business's opening hours as the Brain holds them; only the dated ones count here.
   dated: DatedDay[];
 }) {
+  const desk = books && locked === null;
+  const manage = edits && locked === null;
   const t = useTranslations("Diary.day");
   const done = useTranslations("Diary.done");
   const blocked = useTranslations("Diary.block");
@@ -194,7 +200,25 @@ export function DiaryScreen({
   return (
     <main className="flex min-w-0 flex-col gap-4" aria-busy={moving || undefined}>
       <PageHeader title={t("title")} description={t("lead")} actions={actions || undefined} />
-      {!desk && (
+      {locked !== null && (
+        <Alert
+          tone={locked === "paused" ? "warning" : "info"}
+          actions={
+            locked === "paused" && edits ? (
+              <a
+                href={getPathname({ href: diarySwitchPath(businessId), locale })}
+                className={cn(buttonVariants({ variant: "secondary" }))}
+              >
+                {t("toSwitch")}
+              </a>
+            ) : undefined
+          }
+          data-locked={locked}
+        >
+          <p>{t(locked === "paused" && !edits ? "pausedOthers" : locked)}</p>
+        </Alert>
+      )}
+      {!books && (
         <p className="text-small text-muted-foreground" data-read-only>
           {t("readOnly")}
         </p>

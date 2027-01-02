@@ -316,6 +316,7 @@ async def handle_whatsapp_turn(
         messaging=messaging,
         llm=process_llm(),
         calendar=calendar,
+        diary=config.calendars.diary_record(context.side_transaction, business_id),
         clock=config.clock,
         defer=defer,
         quiet_gap_seconds=config.quiet_gap_seconds,

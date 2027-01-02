@@ -611,7 +611,9 @@ async def confirm(
         )
         added.append(ref)
     stored = await read_settings(session, business_id)
-    current = Rules.model_validate(stored.model_dump(exclude={"mode"}), context=STORED)
+    current = Rules.model_validate(
+        stored.model_dump(exclude={"mode", "paused_at"}), context=STORED
+    )
     merged = merge_rules(
         current,
         load_templates().templates,

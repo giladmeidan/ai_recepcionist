@@ -116,6 +116,24 @@ describe.each(["he", "en"] as const)("the diary in %s", (locale) => {
     expect(viewer).not.toContain("data-add");
   });
 
+  // T354: while the appointments are copied back to Google, and after the move.
+  it.each(["paused", "before"] as const)(
+    "offers the owner no change while %s, and says why",
+    (locked) => {
+      const out = draw({ locked });
+      expect([has(out, m.day.add), has(out, m.day.block)]).toEqual([false, false]);
+      expect(has(out, m.timeOff.remove)).toBe(false);
+      expect(out).toContain(esc(m.day[locked]));
+      expect(out).not.toContain(esc(m.day.readOnly));
+      // The way on is for who may take it.
+      const way = `/businesses/${ID}/diary/switch"`;
+      expect(out.includes(way)).toBe(locked === "paused");
+      const operator = draw({ locked, manage: false });
+      expect(operator).not.toContain(way);
+      expect(operator).toContain(esc(locked === "paused" ? m.day.pausedOthers : m.day.before));
+    },
+  );
+
   it("lets the server decide which day today is, on a diary left open overnight", () => {
     const link = new RegExp(`<a href="([^"]*)"[^>]*>${esc(m.day.today)}</a>`).exec(draw())!;
     expect(link[1]).toMatch(new RegExp(`/businesses/${ID}/diary$`));
@@ -335,6 +353,7 @@ describe.each(["he", "en"] as const)("the diary in %s", (locale) => {
       gone: m.results.gone,
       unavailable: m.results.unavailable,
       error: m.results.error,
+      paused: m.results.paused,
       diary_off: m.problems.diary_off,
       time_taken: m.problems.time_taken,
       time_not_free: m.problems.time_not_free,

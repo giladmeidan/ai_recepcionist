@@ -27,7 +27,7 @@ export function IntegrationsScreen({
   notice: Notice | null;
   // Google or our diary (T348): given only in the local setup, to who may switch. `mode` null: it could not be read;
   // `draft` (T351) null the same.
-  diary?: { mode: DiaryMode | null; draft: DraftStatus | null } | null;
+  diary?: { mode: DiaryMode | null; paused?: boolean; draft: DraftStatus | null } | null;
 }) {
   const t = useTranslations("Integrations");
   const calendar = {
@@ -64,6 +64,7 @@ export function IntegrationsScreen({
           <CalendarChoice
             businessId={business.id}
             mode={diary.mode}
+            paused={diary.paused}
             draft={diary.draft}
             google={calendar}
           />

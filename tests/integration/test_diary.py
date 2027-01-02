@@ -74,6 +74,7 @@ from tests.integration.test_businesses import (
     worker_engine,
 )
 from tests.integration.test_channel_tables import built, throwaway  # noqa: F401
+from tests.support.diary_mode import set_mode
 from tests.support.throwaway_db import JobPrincipal
 
 pytestmark = pytest.mark.anyio
@@ -144,7 +145,16 @@ class Diary:
         return found
 
     async def own(self) -> None:
-        await self.ok("PUT", "/mode", {"mode": "own"})
+        set_mode(self.target.sql, self.business, "own")
+
+    async def google(self) -> None:
+        set_mode(self.target.sql, self.business, "google")
+
+    async def switch(self) -> Json:
+        """The owner's list with nothing to decide on, and the press."""
+        seen = await self.ok("GET", "/switch")
+        press = {name: seen[name] for name in ("seen_at", "fingerprint")}
+        return await self.ok("POST", "/switch", press)
 
     async def person(self, name: str = "נועה", **fields: Any) -> str:
         made = await self.ok(
@@ -270,7 +280,7 @@ async def test_a_business_is_on_google_until_our_diary_is_switched_on(
     assert code(refused) == (409, "diary_off", [])
     await diary.own()
     made = await diary.book(staff, clock("10:00"))
-    await diary.ok("PUT", "/mode", {"mode": "google"})
+    await diary.google()
     # Back on Google: nothing is deleted, the diary is readable and not writable.
     assert (await diary.ok("GET", f"/appointments/{made['id']}"))["status"] == "booked"
     for path, body in (
@@ -280,7 +290,6 @@ async def test_a_business_is_on_google_until_our_diary_is_switched_on(
     ):
         answer = await diary.call("POST", f"/appointments/{made['id']}/{path}", body)
         assert code(answer)[:2] == (409, "diary_off")
-    assert [a for a, _ in diary.audits()].count("diary_mode.changed") == 2
 
 
 @pytest.fixture
@@ -296,20 +305,31 @@ async def unsaid(throwaway: Target, auth_users: AuthUsers) -> AsyncIterator[Diar
         yield made
 
 
+PRESS: Json = {"seen_at": NOW.isoformat(), "fingerprint": "0" * 64}
+
+
 async def test_our_diary_cannot_be_switched_on_where_nobody_said_local(
     unsaid: Diary,
 ) -> None:
-    answer = await unsaid.call("PUT", "/mode", {"mode": "own"})
-    assert code(answer)[:2] == (409, "diary_mode_refused")
+    await unsaid.person()
+    for answer in (
+        await unsaid.call("GET", "/switch"),
+        await unsaid.call("POST", "/switch", PRESS),
+    ):
+        assert code(answer) == (409, "diary_mode_refused", [])
 
 
 async def test_our_diary_cannot_be_switched_on_outside_the_local_setup(
     deployed: Diary,
 ) -> None:
-    answer = await deployed.call("PUT", "/mode", {"mode": "own"})
-    assert code(answer)[:2] == (409, "diary_mode_refused")
+    await deployed.person()
+    for answer in (
+        await deployed.call("GET", "/switch"),
+        await deployed.call("POST", "/switch", PRESS),
+    ):
+        assert code(answer) == (409, "diary_mode_refused", [])
     assert (await deployed.ok("GET", "/settings"))["mode"] == "google"
-    assert deployed.audits() == []
+    assert "diary_mode.changed" not in [action for action, _ in deployed.audits()]
 
 
 # --- criteria 1 and 2: overlap ---
@@ -711,7 +731,6 @@ async def test_who_may_do_what(diary: Diary) -> None:
 
     managers: list[tuple[str, str, Json | None]] = [
         ("PUT", "/settings", {"gap_minutes": 5}),
-        ("PUT", "/mode", {"mode": "own"}),
         ("POST", "/staff", person),
         (
             "PUT",
@@ -791,14 +810,13 @@ async def test_another_business_answers_as_if_nothing_were_there(diary: Diary) -
         ("GET", f"/appointments/{made['id']}", None),
         ("POST", "/appointments", diary.booking(noa, clock("12:00"))),
         ("POST", f"/appointments/{made['id']}/cancel", None),
-        ("PUT", "/mode", {"mode": "google"}),
     ):
         answer = await diary.call(method, path, body, user=stranger)
         assert answer.status_code == 404, path
     # Her own business, naming his person and his treatment.
     (theirs,) = seed(diary.target, Seed(stranger.id, "B"))
     diary.business = theirs
-    await diary.ok("PUT", "/mode", {"mode": "own"}, user=stranger)
+    await diary.own()
     answer = await diary.call(
         "POST", "/appointments", diary.booking(noa, clock("12:00")), user=stranger
     )
@@ -854,7 +872,6 @@ async def test_every_change_has_its_audit_event(diary: Diary) -> None:
             "POST", f"/appointments/{past['id']}/no-show", {"no_show": no_show}
         )
     assert [action for action, _ in diary.audits()] == [
-        "diary_mode.changed",
         "diary_staff.created",
         "diary_staff.updated",
         "diary_time_off.added",
@@ -913,7 +930,6 @@ async def test_no_name_phone_or_question_in_the_audit_or_a_log(
     for private in (NAME, "אורית", "7654321", "765-4321", "נועה", "אורך"):
         assert private not in written, private
     assert [action for action, _ in diary.audits()] == [
-        "diary_mode.changed",
         "diary_rules.updated",
         "diary_staff.created",
         "diary_appointment.added",
@@ -1019,8 +1035,8 @@ async def test_every_limit_is_the_setting(small: Diary) -> None:
 
 async def test_writes_have_a_limit_and_reads_do_not(diary: Diary) -> None:
     for _ in range(120):
-        await diary.ok("PUT", "/mode", {"mode": "google"})
-    answer = await diary.call("PUT", "/mode", {"mode": "google"})
+        await diary.ok("PUT", "/settings", {})
+    answer = await diary.call("PUT", "/settings", {})
     assert code(answer)[:2] == (429, "rate_limited")
     await diary.ok("GET", "/settings")
 
@@ -1038,7 +1054,11 @@ async def test_the_rules_are_replaced_and_the_mode_stays(diary: Diary) -> None:
         "approval": "first_visit",
         "questions": ["מה אורך השיער?"],
     }
-    assert await diary.ok("PUT", "/settings", rules) == {**rules, "mode": "own"}
+    assert await diary.ok("PUT", "/settings", rules) == {
+        **rules,
+        "mode": "own",
+        "paused_at": None,
+    }
     assert (await diary.ok("PUT", "/settings", {}))["gap_minutes"] == 0
     for bad in (
         {"horizon_days": 0},
@@ -1088,7 +1108,7 @@ async def test_the_templates_are_listed_to_a_signed_in_user_only(diary: Diary) -
     assert found["defaults"] == {
         name: value
         for name, value in (await diary.ok("GET", "/settings")).items()
-        if name != "mode"
+        if name not in ("mode", "paused_at")
     }
 
 
@@ -1304,7 +1324,7 @@ async def test_the_customer_write_is_one_appointment_per_key(
     # A booking that was made is still told of after the diary is switched off or
     # the salon starts to approve.
     await diary.ok("PUT", "/settings", {"approval": "always"})
-    await diary.ok("PUT", "/mode", {"mode": "google"})
+    await diary.google()
     assert (await book(diary, job, booking))[1] is False
     found = await by_key(diary, job, booking.request_key)
     assert found is not None and found.status is AppointmentStatus.CANCELLED
@@ -1996,7 +2016,7 @@ async def test_after_the_desk_s_change_the_summary_is_stale(salon: Salon) -> Non
 
 async def test_a_diary_switched_off_between_changes_nothing(salon: Salon) -> None:
     key, made = await salon.book(salon.noa, ahead("10:00"))
-    await salon.diary.ok("PUT", "/mode", {"mode": "google"})
+    await salon.diary.google()
     assert await refusal(salon.cancel(key, made)) is Refusal.DIARY_OFF
     move = salon.move(key, made, salon.noa, ahead("15:00"))
     assert await refusal(move) is Refusal.DIARY_OFF

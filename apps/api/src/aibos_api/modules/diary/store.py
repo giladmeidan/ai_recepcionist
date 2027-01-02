@@ -22,8 +22,8 @@ MANAGERS = frozenset({Role.OWNER, Role.ADMINISTRATOR})
 
 _NO_OVERLAP = "diary_appointments_no_overlap"
 _RULES = (
-    "mode, template, min_notice_minutes, horizon_days, gap_minutes, step_minutes, "
-    "cancel_until_minutes, customer_picks_staff, approval, questions"
+    "mode, paused_at, template, min_notice_minutes, horizon_days, gap_minutes, "
+    "step_minutes, cancel_until_minutes, customer_picks_staff, approval, questions"
 )
 _BOOKED_BETWEEN = (
     "business_id = :b and status = 'booked' "
@@ -55,6 +55,26 @@ async def read_mode(session: AsyncSession, business_id: uuid.UUID) -> Mode:
         )
     ).one_or_none()
     return Mode.GOOGLE if row is None else Mode(row.mode)
+
+
+async def paused_since(
+    session: AsyncSession, business_id: uuid.UUID
+) -> datetime | None:
+    """Since when the appointments stand still while they are copied back to Google
+    (T354, `switch_back.py`); None: no pause. A write path asks it under the write
+    lock, which starting the pause takes too: a change is copied, or it is refused."""
+    return await session.scalar(  # type: ignore[no-any-return]
+        text("select paused_at from public.diary_settings where business_id = :b"),
+        {"b": business_id},
+    )
+
+
+async def refuse_paused(session: AsyncSession, business_id: uuid.UUID) -> None:
+    if await paused_since(session, business_id) is not None:
+        raise refused(
+            ErrorCode.DIARY_PAUSED,
+            "The appointments are being copied back to Google.",
+        )
 
 
 async def read_settings(session: AsyncSession, business_id: uuid.UUID) -> DiarySettings:

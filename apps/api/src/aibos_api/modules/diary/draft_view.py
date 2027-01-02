@@ -1,6 +1,6 @@
 """The draft as it stands now (T351): the stored items over the Brain and the diary as
 they are, and what is still to check. Apart from `draft.py`, which writes, so that
-`staff.set_mode` can ask without the two importing each other."""
+`switch.py` can ask without the two importing each other."""
 
 import uuid
 from dataclasses import dataclass, field

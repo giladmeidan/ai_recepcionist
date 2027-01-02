@@ -127,6 +127,8 @@ describe("what each code means to the owner", () => {
       billing_not_rateable: "unavailable",
       diary_off: "unavailable",
       diary_mode_refused: "unavailable",
+      diary_switch_refused: "unavailable",
+      diary_paused: "unavailable",
       time_taken: "unavailable",
       time_not_free: "unavailable",
       appointment_state: "unavailable",

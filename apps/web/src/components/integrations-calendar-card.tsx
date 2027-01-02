@@ -110,16 +110,17 @@ export function ActionResult({ said }: { said: CalendarActionState }) {
 }
 
 // The strip at the top of a card of the choice: whether the appointments are booked here. Google may be the one chosen
-// and still not work (`waiting`): then it is a warning, because she books nowhere.
+// and still not work (`waiting`): then it is a warning, because she books nowhere. So are the two sides of a copy back to
+// Google that has not finished (T354): `copying` on Google's card, `paused` on ours.
 export function UseBand({
   use,
-  waiting = null,
+  warning = null,
 }: {
   use: "here" | "other";
-  waiting?: "waiting" | "unreachable" | null;
+  warning?: "waiting" | "unreachable" | "copying" | "paused" | null;
 }) {
   const t = useTranslations("Diary.mode.use");
-  const tone = use === "other" ? "other" : (waiting ?? "here");
+  const tone = warning ?? use;
   return (
     <p
       className={cn(
@@ -128,6 +129,8 @@ export function UseBand({
           here: "bg-accent text-accent-foreground",
           waiting: "bg-warning-soft text-warning",
           unreachable: "bg-warning-soft text-warning",
+          copying: "bg-warning-soft text-warning",
+          paused: "bg-warning-soft text-warning",
           other: "bg-secondary text-muted-foreground",
         }[tone],
       )}
@@ -148,6 +151,7 @@ export function CalendarCard({
   notice,
   use = null,
   switcher = null,
+  pause = null,
 }: {
   businessId: string;
   timeZone: string;
@@ -159,8 +163,9 @@ export function CalendarCard({
   // Beside our own diary (T390): "here", appointments are booked in Google; "other", in our diary;
   // "unknown", it could not be read. Null: no choice is shown.
   use?: "here" | "other" | "unknown" | null;
-  // The button that moves the bookings back to Google.
+  // The link to the page that moves the bookings back to Google, and that this has started and not finished (T354).
   switcher?: React.ReactNode;
+  pause?: "copying" | null;
 }) {
   const t = useTranslations("Integrations.calendar");
   const format = useFormatter();
@@ -266,7 +271,12 @@ export function CalendarCard({
       data-calendar-state={state}
     >
       {band !== null && (
-        <UseBand use={band} waiting={reachable ? null : configured ? "waiting" : "unreachable"} />
+        <UseBand
+          use={band}
+          warning={
+            band === "other" ? pause : reachable ? null : configured ? "waiting" : "unreachable"
+          }
+        />
       )}
       {/* The pill stays at the end of the title row, as in the design; the name and the address wrap instead. */}
       <div className="flex items-start gap-3">

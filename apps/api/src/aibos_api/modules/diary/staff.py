@@ -12,10 +12,8 @@ from aibos_api.core.settings import Settings
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.brain.models import EmployeeEntry, EntryKind
 from aibos_api.modules.brain.service import read_entries
-from aibos_api.modules.diary.draft_view import require_checked
 from aibos_api.modules.diary.models import (
     DiarySettings,
-    Mode,
     Rules,
     Shift,
     StaffRequest,
@@ -32,7 +30,7 @@ from aibos_api.modules.diary.store import (
     not_found,
     read_services,
     read_settings,
-    refused,
+    refuse_paused,
     take_write_lock,
 )
 from aibos_api.modules.identity.businesses import require_role
@@ -76,41 +74,6 @@ def allowed_here(settings: Settings) -> bool:
     """Whether our diary can be switched on: only where `APP_ENV=local` was GIVEN (the
     setting's default does not count), as the add-on cannot be bought yet (T355)."""
     return "app_env" in settings.model_fields_set and settings.app_env == "local"
-
-
-async def set_mode(
-    session: AsyncSession, business_id: uuid.UUID, mode: Mode, *, settings: Settings
-) -> DiarySettings:
-    """Switch between Google and our diary. `own` only where `allowed_here`, and not
-    while an open draft has an item to check (T351)."""
-    await require_role(session, business_id, MANAGERS)
-    if mode is Mode.OWN and not allowed_here(settings):
-        raise refused(
-            ErrorCode.DIARY_MODE_REFUSED, "Our diary cannot be switched on here yet."
-        )
-    await take_write_lock(session, business_id)
-    before = await read_settings(session, business_id)
-    if before.mode is mode:
-        return before
-    if mode is Mode.OWN:
-        await require_checked(session, business_id)
-    await session.execute(
-        text(
-            "insert into public.diary_settings (business_id, mode) values (:b, :mode) "
-            "on conflict (business_id) do update set mode = excluded.mode, "
-            "updated_at = now()"
-        ),
-        {"b": business_id, "mode": mode.value},
-    )
-    await record(
-        session,
-        business_id=business_id,
-        action=AuditAction.DIARY_MODE_CHANGED,
-        target_type=AuditTarget.BUSINESS,
-        target_id=business_id,
-        payload={"mode": mode.value},
-    )
-    return await read_settings(session, business_id)
 
 
 async def _employee_ids(
@@ -332,6 +295,7 @@ async def add_time_off(
     if data.ends_at <= now:  # it blocks nothing, and the count below would miss it
         raise invalid("ends_at", "past", "the time off has ended already")
     await take_write_lock(session, business_id)
+    await refuse_paused(session, business_id)
     if data.staff_id is not None and not await staff_exists(
         session, business_id, data.staff_id
     ):
@@ -349,8 +313,9 @@ async def add_time_off(
             return TimeOffAdded(time_off=off, affected=affected)
     count = await session.scalar(
         text(
+            # Google's events that a switch brought (T354) are not the owner's list.
             "select count(*) from public.diary_time_off "
-            "where business_id = :b and ends_at > :now"
+            "where business_id = :b and ends_at > :now and event_id is null"
         ),
         {"b": business_id, "now": now},
     )
@@ -394,6 +359,7 @@ async def remove_time_off(
 ) -> None:
     await require_role(session, business_id, MANAGERS)
     await take_write_lock(session, business_id)
+    await refuse_paused(session, business_id)
     removed = await session.scalar(
         text(
             "delete from public.diary_time_off "

@@ -13,7 +13,11 @@ from aibos_api.core.openapi import (
 from aibos_api.modules.identity.limits import publish_limit
 from aibos_api.modules.identity.service import UserSessionDep
 from aibos_api.modules.snapshots import service
-from aibos_api.modules.snapshots.gates import SimulationReader, WhatsappReader
+from aibos_api.modules.snapshots.gates import (
+    DiaryReader,
+    SimulationReader,
+    WhatsappReader,
+)
 from aibos_api.modules.snapshots.service import (
     LiveSnapshot,
     PublishRequest,
@@ -37,6 +41,12 @@ def _simulation(request: Request) -> SimulationReader:
 def _whatsapp(request: Request) -> WhatsappReader:
     """The state of the business's own number, wired by `app.py` (T318)."""
     reader: WhatsappReader = request.app.state.whatsapp_reader
+    return reader
+
+
+def _diary(request: Request) -> DiaryReader:
+    """Whether the business books in our own diary, wired by `app.py` (T354)."""
+    reader: DiaryReader = request.app.state.diaries
     return reader
 
 
@@ -65,7 +75,11 @@ async def get_publish_view(
     publish) and the history. Any member. The draft is the compiled Brain and is not
     stored; publish takes this hash."""
     return await service.publish_view(
-        session, business_id, _simulation(request), _whatsapp(request)
+        session,
+        business_id,
+        _simulation(request),
+        _whatsapp(request),
+        _diary(request),
     )
 
 
@@ -96,6 +110,7 @@ async def publish_snapshot(
         body.approved_hash,
         _simulation(request),
         _whatsapp(request),
+        _diary(request),
     )
 
 

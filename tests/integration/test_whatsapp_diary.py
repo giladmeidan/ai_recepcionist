@@ -216,7 +216,12 @@ class Salon(Chat):
         return None if found is None else self.wrap(found)
 
     def deps(self, **changes: Any) -> Any:
-        return super().deps(**{"calendar": self.calendar_now, **changes})
+        diary = self.directory.diary_record(
+            lambda: self.scope.side(self.business), self.business
+        )
+        return super().deps(
+            **{"calendar": self.calendar_now, "diary": diary, **changes}
+        )
 
     async def turn(
         self,

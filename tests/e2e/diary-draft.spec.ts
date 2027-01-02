@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { setDiaryMode } from "./support/admin-sql";
 import { callApi } from "./support/api";
 import { newBusiness } from "./support/details";
 import { he } from "./support/messages";
@@ -77,6 +78,12 @@ async function salonAtTheEnd(page: Page, user: string) {
       (one) => one.name,
     );
   return { id, api, staff };
+}
+
+// From "חיבורים" to the page of the switch, and the press there. With nothing ahead there is nothing to choose.
+async function switchToOwn(page: Page) {
+  await page.getByRole("link", { name: he("Diary.mode.toOwn"), exact: true }).press("Enter");
+  await button(page, he("Diary.switch.own.press")).press("Enter");
 }
 
 // The server action a press sends is held until `answer` is called, and then gets no answer.
@@ -179,16 +186,15 @@ test("the setup offers our diary, the draft is checked by keyboard, and confirme
   await expect(blocked).toContainText(d("label.cancel"));
   expect(await staff()).toEqual([]);
 
-  // So is the switch, on "חיבורים", which names them too and leads back.
+  // So is the switch, opened from "חיבורים", which names them too and leads back.
   await page.goto(`/businesses/${id}/integrations`);
   const mode = page.locator("[data-diary-mode]");
-  await button(mode, he("Diary.mode.toOwn")).press("Enter");
-  const waiting = mode.locator("[data-unchecked]");
-  await expect(waiting).toBeFocused();
-  await expect(waiting).toContainText(d("label.services", { name: "שירן" }));
-  await expect(mode).toHaveAttribute("data-diary-mode", "google");
   // The link says how much waits.
   await expect(mode.getByRole("link", { name: /טיוטה מחכה: 7 / })).toBeVisible();
+  // No button to press there while something is unchecked.
+  await page.getByRole("link", { name: he("Diary.mode.toOwn"), exact: true }).press("Enter");
+  const waiting = page.locator('[data-notice="unchecked"]');
+  await expect(waiting).toContainText(d("label.services", { name: "שירן" }));
   await look(page, "switch-refused");
   await waiting.getByRole("link", { name: he("Diary.mode.toDraft") }).press("Enter");
   await expect(cards(page)).toHaveCount(7);
@@ -323,8 +329,8 @@ test("the setup offers our diary, the draft is checked by keyboard, and confirme
   await page.goto(`/businesses/${id}/diary/draft`);
   await page.getByRole("link", { name: d("done.switch") }).press("Enter");
   await expect(mode.getByRole("link", { name: he("Diary.mode.draftDone") })).toBeVisible();
-  await button(mode, he("Diary.mode.toOwn")).press("Enter");
-  await expect(mode).toHaveAttribute("data-diary-mode", "own");
+  await switchToOwn(page);
+  await expect(page.locator('[data-done="own"]')).toBeVisible();
 });
 
 test("a 'no' from a page older than the draft leaves it, and leads to it", async ({ page }) => {
@@ -344,7 +350,7 @@ test("a 'no' from a page older than the draft leaves it, and leads to it", async
 test("a 'no' is remembered, the link still opens a draft, and a deleted one blocks nothing", async ({
   page,
 }) => {
-  const { id, staff } = await salonAtTheEnd(page, "diarydraftno");
+  const { id, api, staff } = await salonAtTheEnd(page, "diarydraftno");
   await page.goto(`/businesses/${id}/setup`);
   await button(page, d("offer.stay")).press("Enter");
   await expect(page.getByText(d("offer.stayed"))).toBeFocused();
@@ -369,17 +375,27 @@ test("a 'no' is remembered, the link still opens a draft, and a deleted one bloc
   await expect(title(page, "titleStart")).toBeFocused();
   expect(await staff()).toEqual([]);
 
+  // The team told by hand: the deleted draft does not stand in the way of the switch.
+  const { services } = await callApi<{ services: { id: string; name: string }[] }>(
+    page,
+    "GET",
+    `${api}/brain`,
+  );
+  await callApi(page, "POST", `${api}/diary/staff`, {
+    name: "נועה",
+    service_ids: services.filter((one) => one.name === "פן").map((one) => one.id),
+    hours: [{ weekday: 0, starts_at: "09:00", ends_at: "17:00" }],
+  });
   await page.goto(`/businesses/${id}/integrations`);
-  const mode = page.locator("[data-diary-mode]");
-  await button(mode, he("Diary.mode.toOwn")).press("Enter");
-  await expect(mode).toHaveAttribute("data-diary-mode", "own");
+  await switchToOwn(page);
+  await expect(page.locator('[data-done="own"]')).toBeVisible();
 });
 
 test("with our diary already on and nobody in it, the staff screen leads to the draft that fills it in", async ({
   page,
 }) => {
   const { id, api, staff } = await salonAtTheEnd(page, "diarydraftown");
-  await callApi(page, "PUT", `${api}/diary/mode`, { mode: "own" });
+  setDiaryMode(id, "own");
   const fill = page.locator("[data-fill]");
 
   await page.goto(`/en/businesses/${id}/diary/staff`);

@@ -3,10 +3,17 @@ busy times, scripted failures and a refusal of an overlapping create. Every test
 it; none reaches a network. The local demo calendar (`demo_calendar.py`) is this class
 with busy times that follow today's date."""
 
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Collection, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
+from aibos_api.modules.integrations.calendar_list import (
+    ListedEvent,
+    check_window,
+    in_window,
+    is_kept,
+    listing,
+)
 from aibos_api.modules.integrations.calendar_port import (
     MAX_DESCRIPTION_CHARS,
     MAX_SUMMARY_CHARS,
@@ -27,13 +34,18 @@ Hook = Callable[[str], Awaitable[None]]
 @dataclass
 class _Meta:
     """What the calendar knows of an event besides its fields (T331): the version, when
-    it was made and last changed, and whether it is a series or an all-day event."""
+    it was made and last changed, and whether it is a series or an all-day event. For
+    the switch's list (T354): the series it belongs to, whether it is marked free, and
+    whether it is an invitation the owner declined."""
 
     version: int = 1
     created: datetime = field(default_factory=lambda: datetime.now(UTC))
     updated: datetime | None = None
     recurring: bool = False
     all_day: bool = False
+    series_id: str | None = None
+    transparent: bool = False
+    declined: bool = False
 
     def __post_init__(self) -> None:
         if self.updated is None:
@@ -121,6 +133,31 @@ class FakeCalendar:
         meta.version += 1
         meta.updated = meta.created + after
 
+    def add_event(
+        self,
+        event_id: str,
+        start: datetime,
+        end: datetime,
+        *,
+        summary: str = "",
+        all_day: bool = False,
+        series_id: str | None = None,
+        transparent: bool = False,
+        declined: bool = False,
+    ) -> None:
+        """An event the owner wrote (T354). `series_id` makes it one instance of a
+        series; a `transparent` or a `declined` one takes no time. The
+        scripted `busy` times have no id and are not listed: an event is."""
+        _require_range(start, end)
+        self.events[event_id] = CalendarEvent(event_id, start, end, summary)
+        self._meta[event_id] = _Meta(
+            recurring=series_id is not None,
+            all_day=all_day,
+            series_id=series_id,
+            transparent=transparent,
+            declined=declined,
+        )
+
     def fail(
         self,
         operation: str,
@@ -130,7 +167,8 @@ class FakeCalendar:
         after_effect: bool = False,
     ) -> None:
         """Make the next `times` calls of `operation` (`free_busy`, `create_event`,
-        `get_event`, `read_event_state` or `delete_event`) raise `code`. With
+        `get_event`, `read_event_state`, `delete_event` or `list_events`) raise `code`.
+        With
         `after_effect` a `create_event` first stores the event, and a `delete_event`
         first removes it,
         and then fails: a timeout whose result the caller cannot know."""
@@ -218,12 +256,42 @@ class FakeCalendar:
             raise CalendarError(failure.code)
         return removed
 
+    # --- the switch's list, beside the port (`calendar_list.py`) ---
+
+    async def list_events(
+        self, start: datetime, end: datetime, *, keep: Collection[str] = ()
+    ) -> list[ListedEvent]:
+        await self._begin("list_events")
+        check_window(start, end)
+        found = []
+        for event in self.events.values():
+            meta = self._meta.setdefault(event.event_id, _Meta())
+            takes_none = meta.transparent or meta.declined
+            if takes_none and not is_kept(event.event_id, meta.series_id, keep):
+                continue
+            listed = ListedEvent(
+                event.event_id,
+                event.start.astimezone(UTC),
+                event.end.astimezone(UTC),
+                all_day=meta.all_day,
+                series_id=meta.series_id,
+                version=str(meta.version),
+                title=event.summary,
+            )
+            if in_window(listed, start, end):
+                found.append(listed)
+        return listing(found)
+
     # --- inside ---
 
     def _all_busy(self) -> list[BusyInterval]:
         return [
             *self._busy,
-            *(BusyInterval(e.start, e.end) for e in self.events.values()),
+            *(
+                BusyInterval(e.start, e.end)
+                for e in self.events.values()
+                if not self._meta.get(e.event_id, _Meta()).transparent
+            ),
         ]
 
     async def _begin(self, operation: str) -> _Failure | None:

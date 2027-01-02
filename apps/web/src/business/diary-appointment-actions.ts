@@ -27,6 +27,8 @@ export type AppointmentProblem =
   | "forbidden"
   | "gone"
   | "unavailable"
+  // The appointments are being copied back to Google (T354).
+  | "paused"
   | "diary_off"
   | "time_taken"
   | "time_not_free"
@@ -68,6 +70,7 @@ const STALE = [
   "not_started",
   "key_used",
   "diary_off",
+  "paused",
   "gift_off",
   "gift_not_due",
   "gift_not_started",

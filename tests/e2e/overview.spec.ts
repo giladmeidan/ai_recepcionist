@@ -5,6 +5,7 @@ import {
   connectCalendar,
   connectWhatsapp,
   runBusinessSql,
+  setDiaryMode,
   whatsappNeedsReconnect,
 } from "./support/admin-sql";
 import { callApi } from "./support/api";
@@ -189,7 +190,7 @@ test("סקירה: from a new business to a live one, and a customer who waits", 
   }
 
   // ---- the menu on a phone, with our own diary's three pages: all of it at once ---------------------------------
-  await callApi(page, "PUT", `${api}/diary/mode`, { mode: "own" });
+  setDiaryMode(id, "own");
   for (const [prefix, menuName, staff] of [
     ["", he("Sidebar.menu"), he("Sidebar.staff")],
     ["/en", en("Sidebar.menu"), en("Sidebar.staff")],

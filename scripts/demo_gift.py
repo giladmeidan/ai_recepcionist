@@ -4,7 +4,7 @@ LOCAL ONLY.
     make demo-salon   (once, before)
     make demo-gift
 
-It switches the demo salon to our own diary, adds one person, writes seven months of
+It adds one person, switches the demo salon to our own diary, writes seven months of
 visits of 40 invented customers with her (most who reached the number already had their
 gift), turns the gift on as if it had been on since the first of them, and books two for
 today: one whose gift is due and one in the middle. A number and words the owner saved
@@ -55,16 +55,31 @@ from aibos_api.modules.diary.models import (
     Shift,
     StaffRequest,
 )
-from aibos_api.modules.diary.staff import read_staff, save_staff, set_mode
-from aibos_api.modules.diary.store import read_services
+from aibos_api.modules.diary.staff import read_staff, save_staff
+from aibos_api.modules.diary.store import read_mode, read_services
+from aibos_api.modules.diary.switch import (
+    SwitchRefused,
+    switch_list,
+    switch_to_own,
+)
+from aibos_api.modules.diary.switch_models import SwitchList, SwitchPress
 from aibos_api.modules.identity.businesses import BusinessView, business_zone
 from aibos_api.modules.identity.service import UserContext, user_session_scope
+from aibos_api.modules.integrations.connections import google_account
+from aibos_api.modules.tools.switch_reads import SwitchBookings
 from pydantic import ValidationError
 
 demo_salon: Any = importlib.import_module("demo_salon")
 
 PERSON = "רוני (הדגמה)"
 GIFT = "חפיפה וקרם עיצוב"
+# What is ahead in another calendar is the owner's to decide on, appointment by
+# appointment: a script does not.
+SWITCH_FIRST = (
+    "The demo salon has a Google Calendar connected, or appointments ahead in another "
+    "calendar. Switch it to our diary on 'חיבורים' first, then run this again. Nothing "
+    "was switched."
+)
 VISITS = 5  # when the owner saved no number
 DAYS = 210  # seven months of history
 CUSTOMERS = 40
@@ -198,6 +213,33 @@ class Demo:
             )
             return made.id, service
 
+    async def own_diary(self) -> None:
+        """The switch itself (T354), with nothing to decide on, or a word and no
+        switch."""
+        async with self.scope() as session:
+            if await read_mode(session, self.business_id) is Mode.OWN:
+                return
+            connected = await google_account(session, self.business_id) is not None
+        ports: dict[str, Any] = {
+            "google": None,
+            "bookings": SwitchBookings(),
+            "settings": self.settings,
+        }
+        try:
+            seen = await switch_list(self.scope, self.business_id, self.now, **ports)
+            if connected or seen.not_read:
+                raise demo_salon.DemoError(SWITCH_FIRST)
+            press = SwitchPress(seen_at=seen.seen_at, fingerprint=seen.fingerprint)
+            done = await switch_to_own(
+                self.scope, self.business_id, press, self.now, **ports
+            )
+        except SwitchRefused as error:
+            raise demo_salon.DemoError(
+                f"The switch to our diary was refused ({error.reason.value})."
+            ) from None
+        if isinstance(done, SwitchList):
+            raise demo_salon.DemoError(SWITCH_FIRST)
+
     async def turn_on(self, first: date) -> tuple[int, date]:
         """The gift on since `first` or before: the number of visits and the first day
         that counts. The owner's own number and words stay."""
@@ -253,7 +295,7 @@ class Demo:
                 session, self.business_id, self.at(since), self.at(self.today)
             )
             gift = await day_marks(session, self.business_id, listed, self.now)
-        assert gift is not None  # `turn_on` and `set_mode` ran before
+        assert gift is not None  # `own_diary` and `turn_on` ran before
         latest = {
             one.phone: gift.marks[one.id] for one in listed if one.id in gift.marks
         }
@@ -271,8 +313,8 @@ class Demo:
         due_key, middle_key = f"today/{self.today}/due", f"today/{self.today}/middle"
         if await self.found(due_key) or await self.found(middle_key):
             return False
-        async with self.scope() as session:
-            await set_mode(session, self.business_id, Mode.OWN, settings=self.settings)
+        staff_id, service_id = await self.person()
+        await self.own_diary()
         newest = await self.found("history/0/0")
         anchor = (
             self.today
@@ -281,7 +323,6 @@ class Demo:
             + timedelta(days=history_days(0, VISITS)[0])
         )
         visits, since = await self.turn_on(anchor - timedelta(days=DAYS))
-        staff_id, service_id = await self.person()
         await self.history(anchor, visits, staff_id, service_id)
         due, middle = await self.choose(since, visits)
         async with self.scope() as session:  # both or neither

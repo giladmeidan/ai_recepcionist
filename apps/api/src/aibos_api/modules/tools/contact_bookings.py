@@ -19,6 +19,23 @@ bound, no calendar, a calendar that cannot read events back or one of another pr
 than the booking's leaves it `unconfirmed`: stated from the salon's records, "may have
 changed". It never raises.
 
+AFTER A SWITCH OF DIARIES (T354). Google and our own diary hold each other's bookings
+under the same event id, so the calendar the business books in NOW is asked for both,
+and it alone makes a booking `held`. One it does not have is `gone` only where our diary
+says that it was cancelled, or has no such appointment for a booking made in Google.
+Otherwise nobody here knows (it may be in Google under another id, which a turn cannot
+read, or was never copied): `unconfirmed`.
+
+OUR DIARY'S RECORD (`diary_has`, one short read beside the calendar's) gives the time
+of an `unconfirmed` booking it has an appointment of: it knows what the desk moved,
+the booking's row only the time first booked. With no calendar at all (the pause, or
+Google left or expired) it also says what was cancelled. What it had a part in is never
+kept for a later turn (`by_diary`): the desk changes it at any time, and so does a
+switch back.
+
+`HERE_SQL` is the read for a turn in our own diary: also this chat's own bookings made
+in Google before the switch, which T353's list of the diary's own ones does not hold.
+
 "YOU ALREADY HAVE ONE" (decision 5). `unnamed` is the listed bookings none of her
 replies in this chat named: ONE sentence of a reply (text parts only) must hold both the
 booking's time (T301's test, `confirmation.times_named`, in the salon's zone) and its
@@ -40,10 +57,19 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aibos_api.modules.integrations.calendar_port import CalendarEvent, CalendarPort
+from aibos_api.modules.integrations.calendar_choice import (
+    DiaryHas,
+    DiaryRecord,
+    diary_beside,
+)
+from aibos_api.modules.integrations.calendar_port import (
+    CalendarError,
+    CalendarPort,
+)
 from aibos_api.modules.tools.confirmation import times_named
 
 __all__ = [
+    "HERE_SQL",
     "MAX_LISTED",
     "READ_BACK_SECONDS",
     "UPCOMING_SQL",
@@ -51,10 +77,13 @@ __all__ = [
     "BookingRow",
     "ChatBooking",
     "DayNamed",
+    "DiaryHas",
+    "DiaryRecord",
     "EarlierBooking",
     "Upcoming",
     "chat_bookings",
     "days_named",
+    "diary_has",
     "listed_bookings",
     "names_start",
     "read_back",
@@ -69,20 +98,28 @@ MAX_LISTED = 5
 # call's bound (`booking.CALENDAR_CALL_SECONDS`, pinned by a test).
 READ_BACK_SECONDS = 5.0
 
+# The two calendars a switch moves bookings between, each holding the other's.
+_SWITCHED = frozenset({"google", "diary"})
+
 type CheckState = Literal["held", "unconfirmed", "gone"]
 
 # The contact is the conversation row's own (`c.contact_id = :contact`), in the same
 # statement as the bookings: the caller names a chat and the contact it read from that
 # chat's row, and a pair that does not match finds nothing.
-UPCOMING_SQL = (
+_UPCOMING = (
     "select b.id, b.event_id, b.calendar_provider, b.service_name, b.customer_name, "
-    "b.starts_at, b.ends_at from public.conversations c "
+    "b.starts_at, b.ends_at, b.conversation_id is not distinct from c.id as own "
+    "from public.conversations c "
     "join public.bookings b on b.business_id = c.business_id "
     "and b.contact_id = c.contact_id "
     "where c.business_id = :business and c.id = :conversation "
-    "and c.contact_id = :contact and b.conversation_id is distinct from c.id "
+    "and c.contact_id = :contact and {which} "
     "and not b.simulated and b.starts_at > :now "
     "order by b.starts_at, b.id limit :limit"
+)
+UPCOMING_SQL = _UPCOMING.format(which="b.conversation_id is distinct from c.id")
+HERE_SQL = _UPCOMING.format(
+    which="(b.conversation_id is distinct from c.id or b.calendar_provider <> 'diary')"
 )
 
 
@@ -97,12 +134,14 @@ class BookingRow:
     customer_name: str
     starts_at: datetime.datetime
     ends_at: datetime.datetime
+    own: bool = False  # made in this very chat (`HERE_SQL`)
 
 
 @dataclass(frozen=True)
 class Upcoming:
-    """The contact's upcoming bookings from other chats, nearest first, at most
-    `MAX_LISTED`; `more` when there were more."""
+    """The contact's upcoming bookings from other chats (and, in our own diary, this
+    chat's from before the switch), nearest first, at most `MAX_LISTED`; `more` when
+    there were more."""
 
     rows: tuple[BookingRow, ...] = ()
     more: bool = False
@@ -114,11 +153,14 @@ async def upcoming_bookings(
     conversation_id: uuid.UUID,
     contact_id: uuid.UUID,
     now: datetime.datetime,
+    *,
+    in_diary: bool = False,
 ) -> Upcoming:
-    """The read of decision 2, in the caller's session and its Row-Level Security."""
+    """The read of decision 2, in the caller's session and its Row-Level Security.
+    `in_diary`: for a turn in our own diary (the module docstring)."""
     found = (
         await session.execute(
-            text(UPCOMING_SQL),
+            text(HERE_SQL if in_diary else UPCOMING_SQL),
             {
                 "business": business_id,
                 "conversation": conversation_id,
@@ -137,6 +179,7 @@ async def upcoming_bookings(
             customer_name=r.customer_name,
             starts_at=r.starts_at,
             ends_at=r.ends_at,
+            own=r.own,
         )
         for r in found
     )
@@ -176,16 +219,20 @@ async def chat_bookings(
 @dataclass(frozen=True)
 class BookingCheck:
     """What the calendar said of one booking: `start` and `end` are the event's when
-    it is `held`, None otherwise. Kept with the chat (`as_json`): later turns reuse
-    it."""
+    it is `held`, our diary's when it is not confirmed and our diary has it, None
+    otherwise. Kept with the chat (`as_json`): later turns reuse it, unless our own
+    diary had a part in it (`by_diary`)."""
 
     booking_id: uuid.UUID
     state: CheckState
     start: datetime.datetime | None = None
     end: datetime.datetime | None = None
+    by_diary: bool = False
 
     def as_json(self) -> dict[str, Any]:
         out: dict[str, Any] = {"id": str(self.booking_id), "state": self.state}
+        if self.by_diary:
+            out["by_diary"] = True
         if self.start is not None and self.end is not None:
             out["start"] = self.start.isoformat()
             out["end"] = self.end.isoformat()
@@ -199,43 +246,95 @@ class BookingCheck:
             state=value["state"],
             start=None if start is None else datetime.datetime.fromisoformat(start),
             end=None if end is None else datetime.datetime.fromisoformat(end),
+            by_diary=value.get("by_diary", False),
         )
 
 
-def _checked(
-    row: BookingRow, event: CalendarEvent | None, now: datetime.datetime
+NO_DIARY = DiaryHas()
+
+
+async def diary_has(
+    calendar: CalendarPort | None,
+    record: DiaryRecord | None,
+    rows: Sequence[BookingRow],
+) -> DiaryHas | None:
+    """What our diary has of these bookings: `record`, else the diary that comes with
+    the calendar. `NO_DIARY` where there is none to ask, None when it did not answer.
+    Bounded, and never raises."""
+    diary = record or diary_beside(calendar)
+    asked = [r.event_id for r in rows if r.provider in _SWITCHED]
+    if diary is None or not asked:
+        return NO_DIARY
+    try:
+        async with asyncio.timeout(READ_BACK_SECONDS):
+            return await diary.has(asked)
+    except (CalendarError, TimeoutError):
+        return None
+
+
+def _by_the_record(
+    row: BookingRow, has: DiaryHas | None, now: datetime.datetime, *, alone: bool
 ) -> BookingCheck:
-    if event is None or event.start <= now:
-        return BookingCheck(row.booking_id, "gone")
-    return BookingCheck(row.booking_id, "held", event.start, event.end)
+    """A booking the calendar in use did not confirm, by what our diary has of it.
+    `alone`: nothing else can say more (no calendar, or it does not have the event), so
+    one that our diary cancelled or moved into the past is gone. Not so when the
+    calendar did not answer: it may know better."""
+    if has is None:  # to be asked again at the next turn
+        return BookingCheck(row.booking_id, "unconfirmed", by_diary=True)
+    kept = has.bookings.get(row.event_id)
+    if kept is None:
+        return BookingCheck(row.booking_id, "unconfirmed", by_diary=has.in_use)
+    if alone and (not kept.booked or kept.start <= now):
+        return BookingCheck(row.booking_id, "gone", by_diary=True)
+    return BookingCheck(row.booking_id, "unconfirmed", kept.start, kept.end, True)
+
+
+async def _check(
+    calendar: CalendarPort,
+    row: BookingRow,
+    has: DiaryHas | None,
+    now: datetime.datetime,
+) -> BookingCheck:
+    """One booking, by the calendar in use and, where that one does not have it, by what
+    our diary has of it. Raises what the calendar raises."""
+    event = await calendar.get_event(row.event_id)
+    ours = has is None or has.in_use or row.event_id in has.bookings
+    if event is not None:
+        if event.start <= now:
+            return BookingCheck(row.booking_id, "gone", by_diary=ours)
+        return BookingCheck(row.booking_id, "held", event.start, event.end, ours)
+    known = row.provider == calendar.capabilities.provider
+    if known and has is not None and row.event_id not in has.bookings:
+        return BookingCheck(row.booking_id, "gone", by_diary=ours)
+    return _by_the_record(row, has, now, alone=True)
 
 
 async def read_back(
     calendar: CalendarPort | None,
     rows: Sequence[BookingRow],
     now: datetime.datetime,
+    has: DiaryHas | None = NO_DIARY,
 ) -> tuple[BookingCheck, ...]:
-    """Decision 3: each row's event, all at once, bounded. Never raises."""
-    unconfirmed = tuple(BookingCheck(r.booking_id, "unconfirmed") for r in rows)
+    """Decision 3: each row's event, all at once, bounded; `has`: what our diary has of
+    them (`diary_has`). Never raises."""
     if calendar is None or not calendar.capabilities.reads_events_back:
-        return unconfirmed
+        return tuple(_by_the_record(r, has, now, alone=True) for r in rows)
     provider = calendar.capabilities.provider
     asked = {
-        r.booking_id: asyncio.ensure_future(calendar.get_event(r.event_id))
+        r.booking_id: asyncio.ensure_future(_check(calendar, r, has, now))
         for r in rows
-        if r.provider == provider
+        if r.provider == provider or {r.provider, provider} == _SWITCHED
     }
     if asked:
         await asyncio.wait(asked.values(), timeout=READ_BACK_SECONDS)
     out: list[BookingCheck] = []
-    for row, fallback in zip(rows, unconfirmed, strict=True):
+    for row in rows:
         task = asked.get(row.booking_id)
-        if task is None or not task.done():
-            out.append(fallback)  # another provider's event, or no answer in time
-        elif task.cancelled() or task.exception() is not None:
-            out.append(fallback)
+        if task is None or not task.done() or task.cancelled() or task.exception():
+            # Another provider's event, an error, or no answer in time.
+            out.append(_by_the_record(row, has, now, alone=False))
         else:
-            out.append(_checked(row, task.result(), now))
+            out.append(task.result())
     for task in asked.values():
         if not task.done():
             task.cancel()
@@ -245,8 +344,8 @@ async def read_back(
 @dataclass(frozen=True)
 class EarlierBooking:
     """A booking the block lists and decision 5 counts: the service as booked, the
-    name it was made for, the start to state (the calendar's when `held`, the row's
-    otherwise) and the row's own start."""
+    name it was made for, the start to state (the check's, by the calendar or
+    our diary; else the row's) and the row's own start."""
 
     booking_id: uuid.UUID
     service_name: str
@@ -266,15 +365,14 @@ def listed_bookings(
         check = checks.get(row.booking_id)
         if check is None or check.state == "gone":
             continue
-        held = check.state == "held" and check.start is not None
         out.append(
             EarlierBooking(
                 booking_id=row.booking_id,
                 service_name=row.service_name,
                 customer_name=row.customer_name,
-                start=check.start if held and check.start else row.starts_at,
+                start=check.start or row.starts_at,
                 booked_start=row.starts_at,
-                held=held,
+                held=check.state == "held",
             )
         )
     return tuple(out)

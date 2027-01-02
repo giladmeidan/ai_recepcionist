@@ -229,11 +229,117 @@ def test_an_appointment_with_that_number_that_she_did_not_book_stays(
     assert world.count("public.bookings", f"contact_id = '{daughter.id}'") == 1
 
 
+def test_a_booking_that_moved_here_from_google_takes_its_appointment_with_it(
+    world: World,
+) -> None:
+    """T354: the move wrote down which event each row came from, so nothing is guessed:
+    neither its age nor a booking made with that number in the hour of the move."""
+    salon = world.salon()
+    hers, daughter = world.customer(salon, phone=PHONE), world.customer(salon)
+    booked, rows_here = [], []
+    for customer, made in ((hers, 30.0), (daughter, 25.0)):
+        chat = world.chat(salon, customer, days=3)
+        booked.append(
+            world.booking(
+                salon, customer=customer, chat=chat, phone=OTHER, ended=1, made=made
+            )
+        )
+        rows_here.append(world.diary(salon, phone=OTHER, ended=1 + len(booked), made=2))
+        world.same(salon, booked[-1], rows_here[-1])
+    # The daughter's row is linked to her own booking: this one of hers, made in our
+    # diary as the salon moved and whose row is gone, does not take it.
+    world.booking(
+        salon,
+        customer=hers,
+        chat=world.chat(salon, hers, days=2),
+        phone=OTHER,
+        ended=0.5,
+        made=2,
+        provider="diary",
+    )
+    went = erase(world, salon)
+    assert (went["bookings"], went["diary_appointments"]) == (2, 1)
+    assert world.sql("select id from public.diary_appointments") == [str(rows_here[1])]
+    assert world.sql("select id from public.bookings") == [str(booked[1])]
+    assert world.sql("select appointment_id from public.diary_copies") == [
+        str(rows_here[1])
+    ]
+
+
+def test_a_booking_that_is_one_row_for_certain_takes_no_other(world: World) -> None:
+    """Hers was copied to Google, so its row is known. A second one with that number of
+    the same hour is somebody's whose booking row is not there: it stays."""
+    salon = world.salon()
+    hers = world.customer(salon, phone=PHONE)
+    booking = world.booking(
+        salon,
+        customer=hers,
+        chat=world.chat(salon, hers, days=3),
+        phone=OTHER,
+        ended=1,
+        made=3,
+        provider="diary",
+    )
+    mine = world.diary(salon, phone=OTHER, ended=1, made=3)
+    world.same(salon, booking, mine)
+    other = world.diary(salon, phone=OTHER, ended=2, made=3)
+    assert erase(world, salon)["diary_appointments"] == 1
+    assert world.sql("select id from public.diary_appointments") == [str(other)]
+
+
+def test_back_on_google_she_is_erased_once_it_was_cancelled_there(world: World) -> None:
+    """T354: a copied appointment ahead stands in our diary too, where nobody can
+    cancel it any more. Google is the record, so the owner says that it was."""
+    salon = world.salon()
+    customer = world.customer(salon, phone=PHONE)
+    chat = world.chat(salon, customer, days=3)
+    ours = world.booking(
+        salon, customer=customer, chat=chat, ended=-5, made=3, provider="diary"
+    )
+    world.same(salon, ours, world.diary(salon, phone=PHONE, ended=-5, made=3))
+    world.diary(salon, phone=PHONE, ended=-6, made=3, by_staff=True)
+    world.books_in(salon, "own")
+    for said in (False, True):  # in our diary the diary's own word counts
+        refused(world, salon, "55000", PHONE, None, said)
+    world.books_in(salon, "google")
+    refused(world, salon, "55000")
+    with pytest.raises(AssertionError, match="outside calendar(.|\n)*--calendar-canc"):
+        erase(world, salon)
+    went = erase(world, salon, calendar_cancelled=True)
+    assert (went["bookings"], went["diary_appointments"]) == (1, 2)
+    assert world.count("public.diary_appointments") == 0
+
+
+def test_a_copy_in_google_of_what_was_cancelled_here_is_said_before_she_is_erased(
+    world: World,
+) -> None:
+    """T354: copied to Google, ours again, then cancelled here. Its link is the only way
+    to that event, and it goes with the appointment."""
+    salon = world.salon()
+    world.books_in(salon, "own")
+    customer = world.customer(salon, phone=PHONE)
+    chat = world.chat(salon, customer, days=3)
+    ours = world.booking(
+        salon, customer=customer, chat=chat, ended=-5, made=3, provider="diary"
+    )
+    row = world.diary(salon, phone=PHONE, ended=-5, made=3)
+    world.sql(
+        f"update public.diary_appointments set status = 'cancelled' where id = '{row}'"
+    )
+    world.same(salon, ours, row)
+    refused(world, salon, "55000")
+    with pytest.raises(AssertionError, match="outside calendar(.|\n)*--calendar-canc"):
+        erase(world, salon)
+    assert erase(world, salon, calendar_cancelled=True)["diary_appointments"] == 1
+    assert world.count("public.diary_copies") == 0
+
+
 def test_an_appointment_that_was_cancelled_in_an_outside_calendar_is_hers_to_say(
     world: World,
 ) -> None:
     """Nothing tells us that it was. Of our own diary we know, so it stays refused."""
     salon = world.salon()
+    world.books_in(salon, "own")
     customer = world.customer(salon, phone=PHONE)
     chat = world.chat(salon, customer, days=3)
     world.booking(salon, customer=customer, chat=chat, ended=-20, made=3)

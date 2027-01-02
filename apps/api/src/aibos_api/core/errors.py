@@ -126,6 +126,12 @@ class ErrorCode(StrEnum):
     # `appointment_state`: it is cancelled or marked already, or has not started yet.
     DIARY_OFF = "diary_off"
     DIARY_MODE_REFUSED = "diary_mode_refused"
+    # T354: a switch between Google and our diary is refused (409, nothing written).
+    # Every detail's `type` is the reason (`diary.switch.SwitchReason`), and one that is
+    # about an appointment ends its `loc` with the id. `diary_paused`: the diary's
+    # appointments are being copied back to Google, so none can be booked or changed.
+    DIARY_SWITCH_REFUSED = "diary_switch_refused"
+    DIARY_PAUSED = "diary_paused"
     TIME_TAKEN = "time_taken"
     TIME_NOT_FREE = "time_not_free"
     APPOINTMENT_STATE = "appointment_state"

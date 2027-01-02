@@ -7,8 +7,8 @@ seconds, and the real one (T303) is a network call. So `execute_calendar_tool` t
 SCOPE (a function that opens a short transaction) and runs three steps:
 
   A. one short transaction: refuse what code can refuse, find a booking this call
-     already made (a retry, which answers before the read-back guard does), then
-     commit;
+     already made (a retry, which answers before the read-back guard does, once B
+     read in the calendar that its event still stands), then commit;
   B. NO transaction, no connection and no conversation lock: the calendar is
      called;
   C. one short transaction: write the booking, the invocation and the audit event,
@@ -69,6 +69,14 @@ read-back; a repeat of a booking reads the diary before it answers (`booking_cha
 where the desk cancelled or moved it); the diary checks every rule under its own lock
 instead of the live free/busy read; no claim (it refuses an overlap itself).
 
+A BUSINESS THAT MOVES TO OUR DIARY MEANWHILE (T354). The turn picked its calendar before
+it books, so `_stands` asks that calendar whether the business still books in it, under
+`lock_claims`, which the switch holds too until it commits: in A, before the claim (not:
+`calendar_unavailable`, no claim, the calendar is not asked), and in C, before the row
+(not: `booking_unconfirmed`, no row, never "booked"). In between, an open claim is what
+the switch waits for and then refuses on (`switch_reads.in_progress`), so C's own check
+matters only for work that outlived that wait.
+
 THE SUMMARY ON EVERY OTHER CALENDAR (T386; `booking_summary.py`). v1's `create_booking`
 there books the stored values of the summary her last reply showed, by this path."""
 
@@ -101,7 +109,9 @@ from aibos_api.modules.integrations.availability import (
     free_slots,
     is_open_slot,
 )
+from aibos_api.modules.integrations.calendar_choice import still_chosen
 from aibos_api.modules.integrations.calendar_port import (
+    MAX_SUMMARY_CHARS,
     CalendarCode,
     CalendarError,
     CalendarEvent,
@@ -558,6 +568,12 @@ async def _not_bookable(plan: _Plan) -> _Verdict:
     return _Verdict(code="slot_taken", slots=await _alternatives(plan))
 
 
+def event_summary(*parts: str) -> str:
+    """The title of a booking's calendar event: the treatment, the customer, and the
+    person where the calendar knows one (T354), within the port's bound."""
+    return _SUMMARY_SEPARATOR.join(parts)[:MAX_SUMMARY_CHARS]
+
+
 def event_description(phone: str) -> str | None:
     """The description of a booking's calendar event (T328): the customer's phone as the
     owner dials it, on one line, or none when there is no phone. `phone` is
@@ -611,7 +627,7 @@ async def _confirm(plan: _Plan, name: str) -> _Verdict:
     if refused is not None:
         return refused
     # 3. The event, under the id made from the key.
-    summary = (plan.service.name + _SUMMARY_SEPARATOR + name)[:200]
+    summary = event_summary(plan.service.name, name)
     description = event_description(plan.phone)
     try:
         event = await _call(
@@ -698,7 +714,7 @@ async def _existing_booking(
     session: AsyncSession, context: ToolContext, plan: _Plan
 ) -> ToolOutcome | None:
     """The booking this key already made, as a repeat success: the same call again
-    writes nothing and asks no calendar."""
+    writes nothing. Whether it still stands, the calendar says (`_repeat_read_back`)."""
     row = (
         await session.execute(
             text(
@@ -977,7 +993,7 @@ async def booked_events(
             row.event_id,
             row.starts_at,
             row.ends_at,
-            (row.service_name + _SUMMARY_SEPARATOR + row.customer_name)[:200],
+            event_summary(row.service_name, row.customer_name),
         )
         for row in rows
     ]
@@ -1010,8 +1026,7 @@ async def execute_calendar_tool(
     hints = own_hints
     if knows_people(context.calendar):
         tool, hints = DIARY_CALENDAR_TOOLS[name], diary_hints(context)
-    # The booking this call already made on a diary: the diary is read before it is
-    # said again.
+    # The booking this call already made: the calendar is read before it is said again.
     made: ToolOutcome | None = None
     # Whether a yes to a newer read-back may book that very time again (T353).
     again = False
@@ -1080,8 +1095,9 @@ async def execute_calendar_tool(
                 # A twin of this call may have committed between the two reads: then
                 # this is its repeat, not a new booking over the limit.
                 already = await _existing_booking(session, context, plan)
-            made = already if plan.diary is not None else None
-            if made is not None and plan.held is None:
+            reads = plan.calendar.capabilities.reads_events_back
+            made = already if plan.diary is not None or reads else None
+            if made is not None and plan.diary is not None and plan.held is None:
                 again = await _answered_since(session, context, plan.key)
             if already is not None and made is None:
                 if leave is not None:
@@ -1092,7 +1108,9 @@ async def execute_calendar_tool(
                     session, context, tool, "booking_limit", hints=hints
                 )
             claim: _Claim | None = None
-            if not plan.calendar.capabilities.refuses_overlap:
+            if not await _stands(session, context, plan):
+                claim = _Claim(None, moved=True)
+            elif not plan.calendar.capabilities.refuses_overlap:
                 claim = await _take_claim(session, context, plan)
 
     # --- B: the calendar; no transaction, no connection, no lock ---
@@ -1110,7 +1128,7 @@ async def execute_calendar_tool(
                 agreement=agreement,
                 gone=gone | {plan.key},
             )
-        return await _repeat_from_diary(scope, context, plan, made, enter, leave)
+        return await _repeat_read_back(scope, context, plan, made, enter, leave)
     if isinstance(parsed, CreateBookingInput):
         # B and C of a booking are shielded from the turn's deadline (review R2).
         return await _shielded(
@@ -1146,7 +1164,7 @@ async def execute_calendar_tool(
     return outcome
 
 
-async def _repeat_from_diary(
+async def _repeat_read_back(
     scope: Scope,
     context: ToolContext,
     plan: _Plan,
@@ -1154,12 +1172,24 @@ async def _repeat_from_diary(
     enter: Enter | None,
     leave: Leave | None,
 ) -> ToolOutcome:
-    """A booking that has its row, asked again, on a diary: "booked" only while the
-    diary still has it as it was made (T352 point 13)."""
-    assert plan.diary is not None and plan.start is not None and plan.end is not None
-    code = await diary_standing(
-        plan.diary, plan.event_id, plan.start, plan.end, CALENDAR_CALL_SECONDS
-    )
+    """A booking that has its row, asked again: "booked" only while the diary (T352
+    point 13) or the calendar (T354: the owner, or a switch of diaries, may have removed
+    or moved its event) still has it as it was made. A read with no answer is not
+    known."""
+    assert plan.start is not None and plan.end is not None
+    code: str | None
+    if plan.diary is not None:
+        code = await diary_standing(
+            plan.diary, plan.event_id, plan.start, plan.end, CALENDAR_CALL_SECONDS
+        )
+    else:
+        try:
+            found = await _call(plan.calendar.get_event(plan.event_id))
+        except CalendarError:
+            code = "booking_unconfirmed"
+        else:
+            stands = found is not None and _same_event(found, plan)
+            code = None if stands else "booking_changed"
     async with scope() as session:
         if enter is not None:
             await enter(session)
@@ -1209,9 +1239,12 @@ async def _confirm_and_write(
 ) -> ToolOutcome:
     """B and C of `create_booking`: the calendar, then the answer written. A claim
     that another chat's live claim refused is `slot_taken` with no write to the
-    calendar; a claim that was taken is settled in C."""
+    calendar; a claim that was taken is settled in C. A business that no longer books
+    in this calendar (`moved`) is refused the same way."""
     tool = plan.tool
-    if claim is not None and claim.id is None:
+    if claim is not None and claim.moved:
+        verdict = _Verdict(code="calendar_unavailable")
+    elif claim is not None and claim.id is None:
         verdict = _Verdict(code="slot_taken", slots=await _alternatives(plan))
     elif plan.diary is not None:
         verdict = await _confirm_in_diary(plan, context, given)
@@ -1230,6 +1263,8 @@ async def _confirm_and_write(
         async with scope() as session:
             if enter is not None:
                 await enter(session)
+            if verdict.event is not None and not await _stands(session, context, plan):
+                verdict = _Verdict(code="booking_unconfirmed")
             await _settle(session, context, claim, kept=verdict.event is not None)
             if verdict.event is None:
                 assert verdict.code is not None
@@ -1282,8 +1317,10 @@ async def _keep_row(
     logged by its class and not raised: the first error is the one that matters."""
     try:
         async with scope() as session:
-            await _settle(session, context, claim, kept=True)
-            await _write_booking(session, context, plan, event)
+            stands = await _stands(session, context, plan)
+            await _settle(session, context, claim, kept=stands)
+            if stands:
+                await _write_booking(session, context, plan, event)
     except Exception as error:  # noqa: BLE001 - the caller re-raises the first one
         _log.error(
             "a booked event has no row",
@@ -1303,9 +1340,11 @@ async def _keep_row(
 @dataclass(frozen=True)
 class _Claim:
     """The claim phase A tried to take: its id, or None when a live claim of another
-    booking refused it."""
+    booking refused it, or when the business no longer books in this calendar
+    (`moved`, T354)."""
 
     id: uuid.UUID | None
+    moved: bool = False
 
 
 async def lock_claims(session: AsyncSession, business_id: uuid.UUID) -> None:
@@ -1314,7 +1353,12 @@ async def lock_claims(session: AsyncSession, business_id: uuid.UUID) -> None:
     reconciler's hold). Written at the same instant, two would each wait for the other
     at the constraint, and the database would stop one with a deadlock, which says
     nothing about the slot. Held until the transaction ends; no such transaction calls a
-    calendar. Order: the conversation's lock, where one is taken, comes before it."""
+    calendar.
+
+    LOCK ORDER. This lock is the LAST one taken: whoever holds it asks for no other
+    advisory lock that it does not hold already. Before it may come the conversation's
+    lock (a turn) or the diary's write lock (a switch, T354: `diary.switch`), never
+    both. So no two can each hold what the other waits for."""
     await session.execute(
         text(
             "select pg_advisory_xact_lock(hashtext('tools.booking_claims'), "
@@ -1322,6 +1366,15 @@ async def lock_claims(session: AsyncSession, business_id: uuid.UUID) -> None:
         ),
         {"b": str(business_id)},
     )
+
+
+async def _stands(session: AsyncSession, context: ToolContext, plan: _Plan) -> bool:
+    """Does the business still book in the calendar this turn holds (T354)? True holds
+    until the transaction ends: a switch needs the lock taken here."""
+    if plan.diary is not None:  # it reads its mode under its own lock at every write
+        return True
+    await lock_claims(session, context.business_id)
+    return await still_chosen(plan.calendar, session)
 
 
 async def _take_claim(

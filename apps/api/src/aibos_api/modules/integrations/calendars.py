@@ -25,7 +25,10 @@ T352: OUR OWN DIARY IS ASKED FIRST. With `diaries` (`Diaries`, handed in by the 
 the worker: this module may not import `diary`), `prepare` reads the business's mode
 every turn. A business whose mode is `own` gets its diary, or, for a caller who may not
 write to it, no calendar: never Google and never the demo one. A mode that cannot be
-read raises, and the turn goes on with no calendar. Any other business is as above.
+read raises, and the turn goes on with no calendar. Any other business is as above, and
+the calendar it gets can be asked, at the moment it books, whether the business has
+moved to our diary since (`calendar_choice.py`, T354). While a diary is copied back to
+Google it takes no change, so a turn gets no calendar and she takes a message.
 """
 
 import asyncio
@@ -37,6 +40,11 @@ from typing import Protocol
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.settings import Settings
+from aibos_api.modules.integrations.calendar_choice import (
+    Choice,
+    DiaryRecord,
+    diary_beside,
+)
 from aibos_api.modules.integrations.calendar_port import (
     BusyInterval,
     CalendarCapabilities,
@@ -69,10 +77,14 @@ type Loader = Callable[[], Awaitable[Iterable[CalendarEvent]]]
 
 class Diaries(Protocol):
     """Our own diary, as the directory asks it (`diary.calendar_adapter.OwnDiaries`).
-    Both calls stay inside the caller's Row-Level Security."""
+    Every call stays inside the caller's Row-Level Security."""
 
     async def in_use(self, session: AsyncSession, business_id: uuid.UUID) -> bool:
         """Is this business's mode `own`?"""
+        ...
+
+    async def paused(self, session: AsyncSession, business_id: uuid.UUID) -> bool:
+        """Do its appointments stand still, while they are copied back to Google?"""
         ...
 
     def calendar(self, scope: Scope, business_id: uuid.UUID) -> CalendarPort:
@@ -93,9 +105,21 @@ class FollowingCalendar:
     same instant, before either wrote its row, can both succeed; the real calendar
     (T303) refuses an overlap itself."""
 
-    def __init__(self, calendar: DemoCalendar, load: Loader) -> None:
+    def __init__(
+        self,
+        calendar: DemoCalendar,
+        load: Loader,
+        *,
+        choice: Choice | None = None,
+    ) -> None:
         self._calendar = calendar
         self._load = load
+        self._choice = choice
+
+    @property
+    def choice(self) -> Choice | None:
+        """Why the business books here (`calendar_choice.py`, T354)."""
+        return self._choice
 
     @property
     def demo(self) -> DemoCalendar:
@@ -191,14 +215,27 @@ class CalendarDirectory:
         `diary_writer`, by default `writer`), then, with `google`, its Google
         connection; else the calendar without a connection, seeded from its booking
         rows if it keeps its events in memory."""
-        if self._diaries is not None and scope is not None:
+        diaries = self._diaries
+        choice: Choice | None = None
+        if diaries is not None and scope is not None:
             async with scope() as session:
-                own = await self._diaries.in_use(session, business_id)
+                own = await diaries.in_use(session, business_id)
+                paused = own and await diaries.paused(session, business_id)
+            if paused:
+                return None
             if own:
                 may = writer if diary_writer is None else diary_writer
-                return self._diaries.calendar(scope, business_id) if may else None
+                return diaries.calendar(scope, business_id) if may else None
+
+            async def not_moved(session: AsyncSession) -> bool:
+                return not await diaries.in_use(session, business_id)
+
+            choice = Choice(not_moved, diaries.calendar(scope, business_id))
+
         if self._google is not None and scope is not None:
-            found = await self._google.lookup(scope, business_id, writer=writer)
+            found = await self._google.lookup(
+                scope, business_id, writer=writer, choice=choice
+            )
             if found.kind == "connected":
                 return found.calendar  # None for a caller who may not write to it
             if found.kind != "none":
@@ -210,8 +247,15 @@ class CalendarDirectory:
                     calendar.seed(await load())
             # Other processes book in the same demo calendar: look at the rows again on
             # every read, not only once since the start.
-            return FollowingCalendar(calendar, load)
+            return FollowingCalendar(calendar, load, choice=choice)
         return calendar
+
+    def diary_record(self, scope: Scope, business_id: uuid.UUID) -> DiaryRecord | None:
+        """Our diary of the business, only to read what it has: for a turn that gets no
+        calendar too (T354)."""
+        if self._diaries is None:
+            return None
+        return diary_beside(self._diaries.calendar(scope, business_id))
 
     async def provider_of(self, session: AsyncSession, business_id: uuid.UUID) -> str:
         """What the settings line shows (`GET /brain`'s `calendar`), read in the

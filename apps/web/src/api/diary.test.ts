@@ -14,7 +14,6 @@ import {
   readTimeOff,
   removeTimeOff,
   saveDiaryStaff,
-  setDiaryMode,
 } from "./diary";
 
 const ID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
@@ -61,11 +60,15 @@ const REQUEST = {
 };
 
 describe("reads", () => {
-  it("gives the mode and the staff", async () => {
-    expect(await readDiaryMode(TOKEN, ID, options(answering(200, { mode: "own" })))).toEqual({
-      status: "ok",
-      mode: "own",
-    });
+  it("gives the mode, the pause and the staff", async () => {
+    for (const paused_at of [null, "2027-01-05T08:00:00Z"]) {
+      const body = { mode: "own", paused_at };
+      expect(await readDiaryMode(TOKEN, ID, options(answering(200, body)))).toEqual({
+        status: "ok",
+        mode: "own",
+        paused: paused_at !== null,
+      });
+    }
     expect(await readDiaryMode(TOKEN, ID, options(answering(200, { mode: "odd" })))).toEqual({
       status: "error",
     });
@@ -200,14 +203,12 @@ describe("writes", () => {
     expect(gone.mock.calls[0]).toMatchObject([`${BASE}/time-off/${OTHER}`, { method: "DELETE" }]);
   });
 
-  it("switches the mode, and says when it is refused", async () => {
-    const fetcher = answering(200, { mode: "own" });
-    expect(await setDiaryMode(TOKEN, ID, "own", options(fetcher))).toEqual({ status: "ok" });
-    expect(fetcher.mock.calls[0]).toMatchObject([`${BASE}/mode`, { method: "PUT" }]);
-    const refused = answering(409, error("diary_mode_refused"));
-    expect(await setDiaryMode(TOKEN, ID, "own", options(refused))).toEqual({
-      status: "mode_refused",
-    });
+  // T354: while the appointments are copied back to Google none of them changes, and no time off either.
+  it("says that the diary is paused", async () => {
+    const paused = () => options(answering(409, error("diary_paused")));
+    const expected = { status: "paused" };
+    expect(await removeTimeOff(TOKEN, ID, OTHER, paused())).toEqual(expected);
+    expect(await cancelAppointment(TOKEN, ID, OTHER, paused())).toEqual(expected);
   });
 });
 

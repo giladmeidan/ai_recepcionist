@@ -41,6 +41,7 @@ from collections.abc import (
     Iterator,
     Mapping,
 )
+from contextlib import AbstractAsyncContextManager
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
@@ -56,10 +57,12 @@ from typing import (
     get_args,
     get_origin,
 )
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
 from aibos_api.app import create_app
+from aibos_api.core.credentials import CredentialKeyring
 from aibos_api.core.db import (
     SessionFactory,
     create_engine,
@@ -71,7 +74,11 @@ from aibos_api.core.settings import Settings
 from aibos_api.core.storage import FakeStorage
 from aibos_api.modules.brain.models import EntryKind
 from aibos_api.modules.channels.jobs import WHATSAPP_TURN
+from aibos_api.modules.identity.limits import diary_write_limit
 from aibos_api.modules.identity.service import UserContext, user_session_scope
+from aibos_api.modules.integrations.connections import GoogleCalendars
+from aibos_api.modules.integrations.fake_google import FakeEvent, FakeGoogle
+from aibos_api.modules.integrations.google_oauth import OAuthClient
 from aibos_api.modules.llm import ScriptedLLM, scripted_reply
 from aibos_api.modules.onboarding.preferences import PreferencesOut
 from aibos_api.modules.proposals.entries import match_key
@@ -83,6 +90,7 @@ from pydantic import AliasChoices, AliasPath, BaseModel, Field, SecretStr
 from pydantic.fields import FieldInfo
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.routing import WebSocketRoute
 from starlette.testclient import TestClient
 
@@ -1667,6 +1675,8 @@ NOT_PER_TABLE = {
     "test_a_viewer_or_operator_of_a_cannot_read_its_calendar_secret_or_write_it",
     "test_b_naming_a_s_diary_ids_is_answered_as_a_random_id",
     "test_b_naming_a_s_ids_in_a_draft_is_answered_as_a_random_id",
+    "test_b_naming_a_s_ids_in_a_switch_is_answered_as_a_random_id",
+    "test_b_naming_a_s_ids_in_a_connected_switch_is_answered_as_a_random_id",
     "test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_chat_routes_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_inbox_routes_as_for_a_missing_one",
@@ -2244,7 +2254,28 @@ ROUTE_CASES: dict[str, RouteCase] = {
     # T347: our own diary, in use in A's business and in B's.
     f"GET {DIARY}/settings": diary_case(),
     f"PUT {DIARY}/settings": diary_case(body={"gap_minutes": 5}),
-    f"PUT {DIARY}/mode": diary_case(body={"mode": "google"}),
+    # T354: the switch. A is on our diary with no Google: the two routes to our diary
+    # and the start answer that in a 409 or as done, and the copy needs the pause.
+    **{
+        f"{verb} {DIARY}/switch{tail}": diary_case(ok, body)._replace(
+            tables=(*DIARY_TABLES, "public.diary_copies")
+        )
+        for verb, tail, ok, body in (
+            ("GET", "", 409, None),
+            (
+                "POST",
+                "",
+                200,
+                {"seen_at": SOON.isoformat(), "fingerprint": "0" * 64},
+            ),
+            ("GET", "/back", 200, None),
+            ("POST", "/back/start", 409, None),
+            ("POST", "/back/copy", 409, {}),
+            ("POST", "/back/finish", 409, {}),
+            ("POST", "/back/stay", 200, None),
+            ("POST", "/back/leave", 200, {"confirmed": True}),
+        )
+    },
     f"GET {DIARY}/staff": diary_case(),
     f"POST {DIARY}/staff": diary_case(201, {"name": "x"}),
     f"PUT {DIARY}/staff/{{staff_id}}": diary_case(
@@ -2389,6 +2420,26 @@ OTHER_CASES: dict[str, str] = {
             f"PUT {DIARY}/draft/items/{{item_id}} body:body.service_ids",
         ),
         "test_b_naming_a_s_ids_in_a_draft_is_answered_as_a_random_id",
+    ),
+    # T354: the ids the bodies of a switch take, each asked with B's Google connected
+    # and something of B's own on the list, so that the id itself is what is looked up.
+    **dict.fromkeys(
+        (
+            *(
+                f"POST {DIARY}/switch body:body.{name}"
+                for name in (
+                    "appointments[].id",
+                    "appointments[].staff_id",
+                    "come_back[].id",
+                    "come_back[].staff_id",
+                    "events[].staff_id",
+                )
+            ),
+            f"POST {DIARY}/switch/back/copy body:body.after",
+            f"POST {DIARY}/switch/back/copy body:body.choices[].event_id",
+            f"POST {DIARY}/switch/back/finish body:body.choices[].event_id",
+        ),
+        "test_b_naming_a_s_ids_in_a_connected_switch_is_answered_as_a_random_id",
     ),
     # T381: the outside monitor's address takes no id; any method but a read is as if
     # there were no address.
@@ -3049,6 +3100,320 @@ async def test_b_naming_a_s_diary_ids_is_answered_as_a_random_id(
     assert made[0] == 201, made
     assert made[1]["staff_id"] == b["staff"]
     assert everything_of(target, registry_names, business_a) == before[0]
+
+
+async def test_b_naming_a_s_ids_in_a_switch_is_answered_as_a_random_id(
+    target: Target,
+    http: httpx.AsyncClient,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """T354. B moves B's own salon, and names A's appointment, person or event: B gets
+    what a random id gets, and nothing of A's or B's is written."""
+    tables_or_skip(target, registry_names, (*DIARY_TABLES, "public.diary_copies"))
+    user_a, user_b = auth_users
+    business_a = seed_salon(target, user_a.id, "private")
+    business_b = seed_salon(target, user_b.id, "mine")
+    for business in (business_a, business_b):
+        target.sql(SEED_DIARY.format(business=business))
+    (visit,) = target.sql(
+        f"select id from public.diary_appointments where business_id = '{business_a}'"
+    )
+    target.sql(
+        "insert into public.diary_copies (business_id, event_id, appointment_id, "
+        f"account) values ('{business_a}', 'privateevent', '{visit}', "
+        "repeat('a', 64)); update public.services set duration_minutes = 30 where "
+        f"business_id = '{business_b}'; insert into public.diary_staff_services "
+        f"(business_id, staff_id, service_id) select '{business_b}', "
+        f"'{business_b}', id from public.services where business_id = '{business_b}'; "
+        "insert into public.diary_staff_hours (business_id, staff_id, weekday, "
+        f"starts_at, ends_at) values ('{business_b}', '{business_b}', 1, '09:00', "
+        "'17:00')"
+    )
+    url = f"/v1/businesses/{business_b}/diary/switch"
+
+    async def call(method: str, path: str, body: Any = None) -> tuple[int, Any]:
+        answer = await http.request(
+            method, f"{url}{path}", json=body, headers=bearer(user_b)
+        )
+        found = answer.json()
+        assert "private" not in answer.text
+        if "error" in found:
+            found["error"].pop("request_id")
+        return answer.status_code, found
+
+    async def same(path: str, bodies: list[Any], reason: str) -> None:
+        answers = [await call("POST", path, body) for body in bodies]
+        assert answers[0] == answers[1]
+        status, found = answers[0]
+        assert status == 409 and found["error"]["details"][0]["type"] == reason
+
+    def everything() -> list[list[str]]:
+        both = (business_a, business_b)
+        return [everything_of(target, registry_names, x) for x in both]
+
+    before = everything()
+    for path in ("/back/copy", "/back/finish"):
+        choices = [
+            {"choices": [{"event_id": one, "version": "1", "keep": "ours"}]}
+            for one in ("privateevent", "randomevent")
+        ]
+        await same(path, choices, "not_paused")
+    afters = [{"after": visit}, {"after": str(uuid.uuid4())}]
+    await same("/back/copy", afters, "not_paused")
+    assert everything() == before
+
+    target.sql(
+        "update public.diary_settings set mode = 'google' "
+        f"where business_id = '{business_b}'"
+    )
+    before = everything()
+    _, seen = await call("GET", "")
+    press = {name: seen[name] for name in ("seen_at", "fingerprint")}
+    mine, theirs, random = str(business_b), str(business_a), str(uuid.uuid4())
+    for kind, field, held in (
+        ("appointments", "id", visit),
+        ("appointments", "staff_id", theirs),
+        ("come_back", "id", visit),
+        ("come_back", "staff_id", theirs),
+        ("events", "staff_id", theirs),
+    ):
+        whole = (
+            {"key": "x", "block": "person"}
+            if kind == "events"
+            else {"id": random, "staff_id": mine}
+        )
+        bodies = [
+            {**press, kind: [{**whole, field: one}]}
+            for one in (held, str(uuid.uuid4()))
+        ]
+        await same("", bodies, "unknown_choice")
+    assert everything() == before
+
+
+async def test_b_naming_a_s_ids_in_a_connected_switch_is_answered_as_a_random_id(
+    target: Target,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """T354, panel Q3. As above with Google connected: B has an appointment to move, one
+    to bring back, an event, and on the way back a pause and a conflict, so that no
+    press is refused before A's id is looked up. The same presses with B's own ids go
+    through."""
+    tables_or_skip(target, registry_names, (*DIARY_TABLES, "public.diary_copies"))
+    user_a, user_b = auth_users
+    business_a = seed_salon(target, user_a.id, "private")
+    business_b = seed_salon(target, user_b.id, "mine")
+    for business in (business_a, business_b):
+        target.sql(SEED_DIARY.format(business=business))
+    target.sql(
+        f"update public.diary_staff set name = 'mine' where id = '{business_b}'; "
+        f"delete from public.diary_appointments where business_id = '{business_b}'"
+    )
+    (visit,) = target.sql(
+        "update public.diary_appointments set starts_at = "
+        f"'{SOON.isoformat()}', ends_at = '{SOON.isoformat()}'::timestamptz + "
+        f"interval '1 hour' where business_id = '{business_a}' returning id"
+    )[:1]
+    target.sql(
+        "insert into public.diary_copies (business_id, event_id, appointment_id, "
+        f"account) values ('{business_a}', 'privateevent', '{visit}', "
+        "repeat('a', 64)); update public.services set duration_minutes = 30 where "
+        f"business_id = '{business_b}'; insert into public.diary_staff_services "
+        f"(business_id, staff_id, service_id) select '{business_b}', "
+        f"'{business_b}', id from public.services where business_id = '{business_b}'; "
+        "insert into public.diary_staff_hours (business_id, staff_id, weekday, "
+        f"starts_at, ends_at) values ('{business_b}', '{business_b}', 1, '09:00', "
+        "'17:00'); update public.diary_settings set mode = 'google' where "
+        f"business_id = '{business_b}'"
+    )
+    redirect = "http://t/callback"
+    fake = FakeGoogle(redirect_uri=redirect)
+    settings = target.settings.model_copy(update={"app_env": "local"})
+    app = create_app(settings)
+    # More presses than an owner makes in a minute; the limit has tests of its own, and
+    # the next test's user is this one.
+    app.dependency_overrides[diary_write_limit] = lambda: None
+    engine = create_engine(settings)
+    sessions = app.state.session_factory = create_session_factory(engine)
+    google = app.state.google = GoogleCalendars(
+        http=fake.client(),
+        oauth_client=OAuthClient("client-id", SecretStr("not-a-secret"), redirect),
+        keyring=CredentialKeyring((("k1", os.urandom(32)),)),
+        clock=app.state.clock,
+    )
+
+    def scope() -> AbstractAsyncContextManager[AsyncSession]:
+        return user_session_scope(sessions, UserContext(user_id=user_b.id))
+
+    def event(event_id: str, hours: int) -> None:
+        start = SOON + timedelta(hours=hours)
+        fake.events[event_id] = FakeEvent(
+            event_id, start, start + timedelta(minutes=30), "mine", "Asia/Jerusalem"
+        )
+
+    def booking(event_id: str, hours: int) -> str:
+        """One of B's bookings, and its event in B's Google."""
+        event(event_id, hours)
+        start = fake.events[event_id].start.isoformat()
+        (made, *_) = target.sql(
+            "insert into public.bookings (business_id, booking_key, event_id, "
+            "calendar_provider, service_id, service_name, starts_at, ends_at, "
+            "customer_name, phone, simulated) select business_id, gen_random_uuid(), "
+            f"'{event_id}', 'google', id, 'mine', '{start}', "
+            f"'{start}'::timestamptz + interval '30 minutes', 'mine', "
+            "'+972509999999', false from public.services where business_id = "
+            f"'{business_b}' limit 1 returning id"
+        )
+        return made
+
+    def everything() -> list[list[str]]:
+        both = (business_a, business_b)
+        return [everything_of(target, registry_names, x) for x in both]
+
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://t") as http:
+
+        async def call(method: str, path: str, body: Any = None) -> tuple[int, Any]:
+            answer = await http.request(
+                method,
+                f"/v1/businesses/{business_b}/diary/switch{path}",
+                json=body,
+                headers=bearer(user_b),
+            )
+            found = answer.json()
+            assert "private" not in answer.text
+            if "error" in found:
+                found["error"].pop("request_id")
+            return answer.status_code, found
+
+        async def press(**choices: Any) -> tuple[int, Any]:
+            _, seen = await call("GET", "")
+            same = {name: seen[name] for name in ("seen_at", "fingerprint")}
+            return await call("POST", "", {**same, **choices})
+
+        async def alike(calls: Callable[[str], Awaitable[Any]], theirs: str) -> Any:
+            """B's answer to A's id, which is the one to an id nobody has."""
+            before = everything()
+            random = "randomevent" if theirs == "privateevent" else str(uuid.uuid4())
+            named = await calls(theirs)
+            assert named == await calls(random)
+            assert everything() == before
+            return named
+
+        mine, theirs = str(business_b), str(business_a)
+        address = await google.start_connect(scope, business_b, locale="he")
+        back = parse_qs(urlsplit(fake.authorize(address)).query)
+        await google.finish_connect(scope, state=back["state"][0], code=back["code"][0])
+        first, second = booking("bfirst", 0), booking("bsecond", 2)
+        status, done = await press(
+            appointments=[{"id": one, "staff_id": mine} for one in (first, second)]
+        )
+        assert (status, done["outcome"]) == (200, "switched"), done
+        target.sql(
+            "update public.diary_appointments set status = 'cancelled' where id = "
+            "(select appointment_id from public.diary_copies where business_id = "
+            f"'{business_b}' and event_id = 'bsecond'); update public.diary_settings "
+            f"set mode = 'google' where business_id = '{business_b}'"
+        )
+        moving = {"id": booking("bthird", 4), "staff_id": mine}
+        event("lunch", 24)
+        _, seen = await call("GET", "")
+        assert [a["id"] for a in seen["appointments"]] == [moving["id"]]
+        assert [e["key"] for e in seen["events"]] == ["lunch"]
+        (cancelled,) = [a["id"] for a in seen["cancelled_here"]]
+        for reason, held, calls in (
+            (
+                "unknown_choice",
+                visit,
+                lambda i: press(appointments=[{**moving, "id": i}]),
+            ),
+            (
+                "person_not_active",
+                theirs,
+                lambda i: press(appointments=[{**moving, "staff_id": i}]),
+            ),
+            (
+                "unknown_choice",
+                visit,
+                lambda i: press(
+                    appointments=[moving], come_back=[{"id": i, "staff_id": mine}]
+                ),
+            ),
+            (
+                "person_not_active",
+                theirs,
+                lambda i: press(
+                    appointments=[moving], come_back=[{"id": cancelled, "staff_id": i}]
+                ),
+            ),
+            (
+                "person_not_active",
+                theirs,
+                lambda i: press(
+                    appointments=[moving],
+                    events=[{"key": "lunch", "block": "person", "staff_id": i}],
+                ),
+            ),
+        ):
+            status, found = await alike(calls, held)
+            assert status == 409, found
+            assert found["error"]["details"][0]["type"] == reason
+        status, done = await press(
+            appointments=[moving],
+            events=[{"key": "lunch", "block": "person", "staff_id": mine}],
+        )
+        assert (status, done["outcome"]) == (200, "switched"), done
+
+        # The way back: the owner moved one event, and B's Google holds events by the
+        # very names that are asked about, which are nobody's appointments here.
+        hour = SOON + timedelta(hours=7)
+        fake.events["bfirst"].edit(start=hour, end=hour + timedelta(minutes=30))
+        for name in ("privateevent", "randomevent"):
+            event(name, 30)
+        status, _ = await call("POST", "/back/start")
+        assert status == 200
+        status, step = await call("POST", "/back/copy", {})
+        assert (status, step["copied"], len(step["conflicts"])) == (200, 1, 1), step
+        status, again = await alike(
+            lambda i: call("POST", "/back/copy", {"after": i}), visit
+        )
+        assert (status, again) == (200, step)
+
+        def said(event_id: str) -> dict[str, str]:
+            return {
+                "event_id": event_id,
+                "version": fake.events[event_id].etag,
+                "keep": "ours",
+            }
+
+        for path in ("/back/copy", "/back/finish"):
+            status, found = await alike(
+                lambda i, path=path: call(  # type: ignore[misc]
+                    "POST", path, {"choices": [said(i)]}
+                ),
+                "privateevent",
+            )
+            found = found.get("view", found)
+            assert status == 200 and len(found["conflicts"]) == 1
+        keep = {**said("bfirst"), "keep": "google"}
+        status, found = await alike(
+            lambda i: call(
+                "POST", "/back/finish", {"choices": [keep], "removals": [i]}
+            ),
+            "privateevent",
+        )
+        assert (status, found["outcome"]) == (200, "incomplete")
+        assert [r["event_id"] for r in found["view"]["removals"]] == ["bsecond"]
+        before = everything_of(target, registry_names, business_a)
+        status, found = await call(
+            "POST", "/back/finish", {"choices": [keep], "removals": ["bsecond"]}
+        )
+        assert (status, found["outcome"]) == (200, "switched"), found
+        gone = [name for name, one in fake.events.items() if one.cancelled]
+        assert gone == ["bsecond"]
+        assert everything_of(target, registry_names, business_a) == before
+    await engine.dispose()
 
 
 async def test_b_naming_a_s_ids_in_a_draft_is_answered_as_a_random_id(

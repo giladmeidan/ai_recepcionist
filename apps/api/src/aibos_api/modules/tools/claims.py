@@ -111,6 +111,7 @@ from aibos_api.modules.integrations.calendar_port import (
     CalendarPort,
     EventState,
     event_id_from_key,
+    untouched_since_made,
 )
 from aibos_api.modules.tools.booking import (
     BOOKING_SECONDS,
@@ -436,10 +437,7 @@ def _untouched(state: EventState, claim: DueClaim, policy: ReconcilePolicy) -> b
         return False
     if state.start != claim.starts_at or state.end != claim.ends_at:
         return False
-    if state.created is None or state.updated is None:
-        return False
-    gap = state.updated - state.created
-    return timedelta(0) <= gap <= policy.touch_tolerance
+    return untouched_since_made(state.created, state.updated, policy.touch_tolerance)
 
 
 def _log_changed(business_id: uuid.UUID) -> None:

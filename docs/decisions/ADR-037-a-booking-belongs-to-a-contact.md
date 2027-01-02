@@ -94,3 +94,25 @@ time that was booked and is never changed.
   an appointment, the same time with the same person can be booked again in the same chat, after a new summary and yes;
   an old "כן" sent twice books nothing.
 - Google and the demo calendar are unchanged.
+
+## Note, 2027-01-02 (T354: decisions 2 and 3 after the salon changed calendars)
+
+A booking's row names the calendar that took it, and that calendar may no longer be the one the business books in.
+
+- **What is asked is the calendar in use now,** under the booking's own event id: our diary keeps the key of an appointment
+  that came from Google, and an event copied back has the id the booking had. Only what it confirms is stated as held, at its time.
+- **Not there** is "gone" in the calendar that took the booking, as before. In the other one it is "not confirmed", because a
+  copy may have another id, unless our diary's own record says that the appointment was cancelled: then it is gone.
+  On Google that record is read beside Google, and it is never what makes a booking "held".
+- **In our diary** the read holds this chat's own Google bookings too, and every turn asks again.
+- **"Once per chat" holds only for a business that our diary has nothing of.** Before the chat's stored result is used, our
+  diary is asked what it has of the listed bookings (one short read of our own database, no Google call). If it has any, or is
+  in use or paused, the calendar is asked again: what Google said before a switch is never repeated after it.
+- **"Not confirmed" is said at the time our diary has,** where it has the appointment: the booking's row knows only the time
+  first booked. So during the pause, after leaving without Google, when Google does not answer, and for a copy under another
+  id. With no calendar to ask, one that our diary cancelled is gone; while Google only does not answer, it is not confirmed.
+- **To move or cancel one that came from Google** stays a message to the salon (T353 changes only what was booked in our diary).
+- **Known limits, each on the side of "not confirmed":** a copy whose id Google refused, known only to `diary_copies`, which
+  the worker's role does not read; so also an appointment that went to our diary and back and was then deleted in Google;
+  and a Google event deleted before the move to us. An appointment moved after its first time, and then carried over a switch,
+  is not listed once that first time passed (the row's time decides what is ahead).

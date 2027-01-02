@@ -28,6 +28,7 @@ from aibos_api.core.db import create_session_factory
 from aibos_api.core.jobs.business import JobScope, business_scope
 from aibos_api.core.jobs.port import JobId, execute_job
 from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
+from aibos_api.modules.diary.calendar_adapter import OwnDiaries
 from aibos_api.modules.integrations.calendar_port import (
     CalendarCapabilities,
     CalendarPort,
@@ -1245,6 +1246,47 @@ async def test_the_tick_queues_one_job_per_due_business_and_the_job_removes_the_
     assert throwaway.sql("select count(*) from public.booking_claims") == ["0"]
     # Nothing is due once both ran.
     assert await due_businesses(job_engine) == []
+
+
+@pytest.mark.parametrize("paused", ["null", "now()"], ids=["own", "paused"])
+async def test_an_orphan_is_removed_after_the_salon_moved_to_our_diary(
+    rig: Rig, throwaway: Target, monkeypatch: pytest.MonkeyPatch, paused: str
+) -> None:
+    """T354: a booking that died before the switch left its event in Google, and the
+    worker's turns get our diary (or none, during the copy back) since. The owner's own
+    event and a booking's stay."""
+    key, _ = await rig.died_after_create(monkeypatch)
+    kept = await booking(rig.google, start=at(TUESDAY, 14))
+    assert kept.outcome == "booked", kept.content
+    booked = rig.google.one("select booking_key from public.bookings")
+    for one in (key, booked):
+        rig.age(one, 30)
+    rig.directory = CalendarDirectory(
+        lambda _b: None, google=rig.worker_google, diaries=OwnDiaries(as_job=True)
+    )
+    throwaway.sql(
+        "insert into public.diary_settings (business_id, mode, paused_at) values "
+        f"('{rig.business}', 'own', {paused})"
+    )
+    calendar_reconcile.configure(throwaway.settings, rig.directory)
+    throwaway.sql("delete from procrastinate.procrastinate_jobs")
+    queue = ProcrastinateJobQueue(throwaway.settings, [CALENDAR_RECONCILE])
+    try:
+        await worker.calendar_reconcile_tick(
+            create_session_factory(rig.engine),
+            queue,
+            rig.job,
+            grace=GRACE,
+            keep_age=timedelta(days=30),
+            limit=100,
+        )
+        await run_queued_reconcile(rig, throwaway, rig.business)
+    finally:
+        await queue.close()
+        throwaway.sql("delete from procrastinate.procrastinate_jobs")
+        calendar_reconcile.forget()
+    assert not rig.has_live_event(key) and rig.has_live_event(booked)
+    assert rig.claim_keys() == [] and len(rig.audits()) == 1
 
 
 async def test_after_a_playground_booking_the_grace_and_one_job_leave_no_claim(
