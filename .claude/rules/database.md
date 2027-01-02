@@ -53,9 +53,11 @@ Follow the `db-migration` skill for every change here.
   `authenticated`, either job role. A secret the job reads is never a table SELECT policy: use a definer function bound to
   `private.job_business_id()` that names the connection and the purpose (`private.job_channel_token`, ADR-044 D7;
   `integration_credentials` is next).
-- Old data is deleted only by the `private.retention_*` functions and `private.erase_customer` (T384, ADR-053), and a waiting
-  request that is over by `private.waitlist_*` (T394): no role of the worker gets DELETE for it. A migration that adds a table with a customer's data adds it there too. Code that pins a snapshot (a chat, a
+- Old data is deleted only by the `private.retention_*` functions and `private.erase_customer` (T384, ADR-053): no role gets
+  DELETE for it. A migration that adds a table with a customer's data adds it there too. Code that pins a snapshot (a chat, a
   run) calls `snapshots.hold_snapshots` first, in the same transaction.
+- A waiting request that is over goes by `private.waitlist_*` (T394): the job roles get no right on `diary_waitlist`, and
+  members delete by their own policy.
 - User data access goes through `identity.user_session_scope`. `session_scope` alone has no
   privilege on tenant tables.
 - Temporary tables only `ON COMMIT DROP`. No large objects, and no tenant data in `NOTIFY`.
