@@ -31,6 +31,7 @@ from aibos_api.modules.diary.customer import (
     Standing,
     Treatment,
     appointment_by_key,
+    appointments_by_key,
     customer_book,
     customer_cancel,
     customer_look,
@@ -48,6 +49,7 @@ from aibos_api.modules.diary.models import (
 )
 from aibos_api.modules.diary.store import paused_since, read_mode
 from aibos_api.modules.identity.businesses import business_zone
+from aibos_api.modules.integrations.calendar_choice import DiaryHas
 from aibos_api.modules.integrations.calendar_port import (
     BusyInterval,
     CalendarCapabilities,
@@ -203,6 +205,32 @@ class DiaryCalendar:
     async def read_booking(self, event_id: str) -> PersonBooking | None:
         made = await self._appointment(event_id)
         return None if made is None else _booking(event_id, made)
+
+    async def has(self, event_ids: Sequence[str]) -> DiaryHas:
+        """`integrations.calendar_choice.DiaryRecord`."""
+        by_key = {request_key_of(event_id): event_id for event_id in event_ids}
+
+        async def read(session: AsyncSession) -> DiaryHas:
+            found = await appointments_by_key(
+                session, self._business_id, by_key.keys(), as_job=self._as_job
+            )
+            mode = await read_mode(session, self._business_id)
+            return DiaryHas(
+                mode is Mode.OWN,
+                {
+                    by_key[key]: PersonBooking(
+                        by_key[key],
+                        kept.starts_at,
+                        kept.ends_at,
+                        kept.staff_id,
+                        kept.booked,
+                        kept.customer_change,
+                    )
+                    for key, kept in found.items()
+                },
+            )
+
+        return await self._in_transaction(read)
 
     async def upcoming(
         self, event_ids: Sequence[str], *, now: datetime

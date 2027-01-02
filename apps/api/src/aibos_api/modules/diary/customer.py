@@ -132,6 +132,17 @@ class Standing:
 
 
 @dataclass(frozen=True)
+class KeptAppointment:
+    """What is asked of an appointment whoever it is for."""
+
+    staff_id: uuid.UUID
+    starts_at: datetime
+    ends_at: datetime
+    booked: bool
+    customer_change: str | None
+
+
+@dataclass(frozen=True)
 class Upcoming:
     """A booked appointment that is still ahead, at its time now. `changeable`: the
     customer may move or cancel it here (the receptionist booked it, the salon books in
@@ -340,6 +351,28 @@ async def appointment_by_key(
     if not as_job:
         await require_role(session, business_id, MEMBERS)
     return await find_appointment(session, business_id, "request_key", request_key)
+
+
+async def appointments_by_key(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    request_keys: Collection[uuid.UUID],
+    *,
+    as_job: bool = False,
+) -> dict[uuid.UUID, KeptAppointment]:
+    """The appointments these keys made, as they are now, whatever their status and the
+    mode. No customer's name, phone or answers are read."""
+    if not as_job:
+        await require_role(session, business_id, MEMBERS)
+    result = await session.execute(
+        text(
+            "select request_key, staff_id, starts_at, ends_at, status = 'booked', "
+            "customer_change from public.diary_appointments "
+            "where business_id = :b and request_key = any(:keys)"
+        ),
+        {"b": business_id, "keys": list(request_keys)},
+    )
+    return {row[0]: KeptAppointment(*row[1:]) for row in result}
 
 
 async def customer_upcoming(

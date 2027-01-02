@@ -374,6 +374,70 @@ async def test_the_same_chat_hears_what_the_desk_changed_after_the_switch(
     assert APPOINTMENT_GONE in await salon.asks_when()
 
 
+@pytest.mark.parametrize("then", ["pause", "to_google"])
+async def test_what_google_said_before_a_switch_is_asked_again(
+    salon: Switching, then: str
+) -> None:
+    """Panel M2, case A: the chat read Google and was silent while the salon moved to
+    our diary, the desk moved the appointment, and the way back began or ended."""
+    await salon.books_in_google()
+    a_day_later(salon)
+    assert line("תספורת אישה", TEN, NAME, EARLIER_HELD) in await salon.asks_when()
+    await salon.to_ours()
+    salon.desk(moved(12))
+    await getattr(salon, then)()
+    state = EARLIER_UNCONFIRMED if then == "pause" else EARLIER_HELD
+    for _ in range(2):
+        block = await salon.asks_when()
+        assert line("תספורת אישה", TWELVE, NAME, state) in block and TEN not in block
+    if then == "pause":
+        return
+    # Google is the record now: what the owner does there is said in this chat too.
+    event = salon.event()
+    event.start, event.end = at(TUESDAY, 15), at(TUESDAY, 16)
+    block = await salon.asks_when()
+    assert line("תספורת אישה", THREE, NAME, EARLIER_HELD) in block
+
+
+@pytest.mark.parametrize("how", ["pause", "left", "no_answer", "other_id"])
+async def test_not_confirmed_is_said_at_the_time_our_diary_has(
+    salon: Switching, how: str
+) -> None:
+    """Panel M2, case B: booked at ten, moved to twelve by the desk, and no calendar
+    says where it stands."""
+    await salon.to_ours()
+    await salon.books_in_ours()
+    salon.desk(moved(12))
+    if how == "pause":
+        await salon.pause()
+    elif how == "left":
+        salon.target.sql("update public.integrations set status = 'needs_reconnect'")
+        await leave_without_google(salon.owner(), salon.business, confirmed=True)
+    else:
+        await salon.to_google()
+    if how == "other_id":  # deleted there, and copied again after one more round
+        await salon.to_ours()
+        salon.event().cancelled = True
+        await salon.to_google()
+    a_day_later(salon)
+    if how == "no_answer":
+        salon.fake.fail("get", "server_error", times=9)
+    block = await salon.asks_when()
+    assert line("תספורת אישה", TWELVE, CUSTOMER, EARLIER_UNCONFIRMED) in block
+    assert TEN not in block
+
+
+async def test_one_the_desk_cancelled_is_not_said_during_the_pause(
+    salon: Switching,
+) -> None:
+    await salon.to_ours()
+    await salon.books_in_ours()
+    salon.desk(CANCELLED)
+    await salon.pause()
+    a_day_later(salon)
+    assert "<earlier_bookings>" not in await salon.asks_when()
+
+
 # --- an appointment that came from Google: a message ---------------------------------
 
 

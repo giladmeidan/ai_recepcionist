@@ -104,9 +104,13 @@ A booking's row names the calendar that took it, and that calendar may no longer
 - **Not there** is "gone" in the calendar that took the booking, as before. In the other one it is "not confirmed", because a
   copy may have another id, unless our diary's own record says that the appointment was cancelled: then it is gone.
   On Google that record is read beside Google, and it is never what makes a booking "held".
-- **In our diary** the read holds this chat's own Google bookings too, and every turn asks again. What our diary had a part in is
-  never reused from the chat's events, so a pause or a switch back shows at the next message.
-- **While the diary is paused** there is no calendar: every appointment ahead is "from the salon's records".
+- **In our diary** the read holds this chat's own Google bookings too, and every turn asks again.
+- **"Once per chat" holds only for a business that our diary has nothing of.** Before the chat's stored result is used, our
+  diary is asked what it has of the listed bookings (one short read of our own database, no Google call). If it has any, or is
+  in use or paused, the calendar is asked again: what Google said before a switch is never repeated after it.
+- **"Not confirmed" is said at the time our diary has,** where it has the appointment: the booking's row knows only the time
+  first booked. So during the pause, after leaving without Google, when Google does not answer, and for a copy under another
+  id. With no calendar to ask, one that our diary cancelled is gone; while Google only does not answer, it is not confirmed.
 - **To move or cancel one that came from Google** stays a message to the salon (T353 changes only what was booked in our diary).
 - **Known limits, each on the side of "not confirmed":** a copy whose id Google refused, known only to `diary_copies`, which
   the worker's role does not read; so also an appointment that went to our diary and back and was then deleted in Google;

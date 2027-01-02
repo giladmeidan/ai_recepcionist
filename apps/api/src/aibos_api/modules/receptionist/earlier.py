@@ -25,6 +25,12 @@ IN OUR OWN DIARY (T354) every turn reads it again: it is our own database, and w
 desk changed must be said at once, also of an appointment that came from Google. What is
 stored there is written only when it changed, and is used by no later turn: not while
 the diary is paused and there is no calendar, nor after a switch back.
+
+Nor is what GOOGLE said used again after such a switch. So before a stored result is
+used, our diary is asked what it has of the listed bookings (`tools.diary_has`, one
+short read, no Google call): one that has any of them, is in use, or does not answer
+means asking the calendar again. A business that was never on our diary has none, and
+there Google is read once per chat, as decided.
 """
 
 import uuid
@@ -45,8 +51,10 @@ from aibos_api.modules.receptionist.conversations import (
 from aibos_api.modules.tools import (
     BookingCheck,
     CalendarPort,
+    DiaryRecord,
     EarlierBooking,
     Upcoming,
+    diary_has,
     knows_people,
     listed_bookings,
     read_back,
@@ -113,20 +121,29 @@ async def checked_against_calendar(
     calendar: CalendarPort | None,
     now: datetime,
     stored: dict[uuid.UUID, BookingCheck] | None = None,
+    record: DiaryRecord | None = None,
 ) -> Earlier | None:
     """The bookings a turn lists: `stored` when it covers every one read (the chat's
-    earlier result) and our own diary has no part in it, else a new read-back, stored
-    (with a calendar). None when the turn was closed meanwhile (the caller ends it); no
-    rows, nothing to list, no call."""
+    earlier result) and our own diary has no part in it, then or now, else a new
+    read-back, stored (with a calendar). `record` is that diary, for a turn whose
+    calendar does not bring it. None when the turn was closed meanwhile (the caller ends
+    it); no rows, nothing to list, no call."""
     if not upcoming.rows:
         return Earlier()
     kept = stored or {}
-    if not knows_people(calendar) and all(
-        r.booking_id in kept and not kept[r.booking_id].by_diary for r in upcoming.rows
+    has = await diary_has(calendar, record, upcoming.rows)
+    never_ours = has is not None and not has.in_use and not has.bookings
+    if (
+        never_ours
+        and not knows_people(calendar)
+        and all(
+            r.booking_id in kept and not kept[r.booking_id].by_diary
+            for r in upcoming.rows
+        )
     ):
         checks = kept
     else:
-        found = await read_back(calendar, upcoming.rows, now)
+        found = await read_back(calendar, upcoming.rows, now, has)
         checks = {c.booking_id: c for c in found}
         new = stored is None or any(kept.get(c.booking_id) != c for c in found)
         if calendar is not None and new and not await keep_checks(scope, turn, found):

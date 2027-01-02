@@ -201,6 +201,7 @@ from aibos_api.modules.channels.render import (
     render_reply,
 )
 from aibos_api.modules.channels.whatsapp_connect import NEEDS_RECONNECT_CODES
+from aibos_api.modules.integrations.calendar_choice import DiaryRecord
 from aibos_api.modules.integrations.calendar_port import CalendarPort
 from aibos_api.modules.receptionist import (
     BegunTurn,
@@ -317,6 +318,9 @@ class TurnDeps:
     # T381: the read that marks a connection whose token Meta refuses
     # (`reconnect.py`). None for the simulator's connection, a test or a script.
     connection: ConnectionWatch | None = None
+    # T354: what our own diary has of an earlier booking, whatever `calendar` gives.
+    # None: only a calendar that brings it is asked (a test, a script).
+    diary: DiaryRecord | None = None
 
 
 @dataclass
@@ -1542,6 +1546,7 @@ async def _ask(deps: TurnDeps, claim: _Claim) -> None:
         extra_text=claim.extra_text,
         simple=deps.simple,
         on_failure=on_failure,
+        diary=deps.diary,
     )
 
 

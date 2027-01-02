@@ -141,6 +141,7 @@ from aibos_api.modules.tools import (
     BookingCheck,
     CalendarError,
     CalendarPort,
+    DiaryRecord,
     EarlierBooking,
     LookedTime,
     PeopleRules,
@@ -482,6 +483,7 @@ async def _ask(
     extra_text: str | None,
     simple: SimpleSettings | None,
     deadline_seconds: float,
+    diary: DiaryRecord | None,
 ) -> tuple[dict[str, object], list[FactView]]:
     """Everything between the claim and the ending: read, prompt, model and tools,
     reply. Returns the payload of a `reply` event and the entries its facts point at
@@ -521,7 +523,7 @@ async def _ask(
     # The calendar, with no transaction open, only on the turns ADR-037 decision 3
     # names; never for a chat with no contact.
     earlier = await checked_against_calendar(
-        scope, turn, context.upcoming, calendar, now, context.stored
+        scope, turn, context.upcoming, calendar, now, context.stored, diary
     )
     if earlier is None:
         raise TurnClosed
@@ -725,6 +727,7 @@ async def finish_turn(
     extra_text: str | None = None,
     simple: SimpleSettings | None = None,
     on_failure: OnFailure | None = None,
+    diary: DiaryRecord | None = None,
 ) -> TurnView:
     """Answer a claimed turn and store its ending. Returns the turn as stored, with the
     entries its facts point at (`facts_used`) when it replied. With a `sink` the model
@@ -735,7 +738,9 @@ async def finish_turn(
     pinned version is read without a member check. `extra_text` is a fixed line a
     channel adds after the reply. `permissions` None is what the pinned configuration
     allows; a set is what the caller grants, cut to that. `calendar` is the one behind
-    booking, if any (none: booking is off at run time and she takes a message).
+    booking, if any (none: booking is off at run time and she takes a message). `diary`
+    is our own diary's record, to state an earlier booking by when the calendar cannot
+    (T354: a pause, Google left or expired).
     `simple` makes it the second receptionist's turn (`simple.py`); none means v1.
     `on_failure` adds to a failed turn's ending, in its transaction (T381: a channel
     that tries again says so there); an `interrupted` one does not call it.
@@ -772,6 +777,7 @@ async def finish_turn(
                 extra_text,
                 simple,
                 deadline_seconds,
+                diary,
             )
     except asyncio.CancelledError:
         await asyncio.shield(

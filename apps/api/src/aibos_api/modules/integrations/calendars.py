@@ -40,7 +40,11 @@ from typing import Protocol
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.settings import Settings
-from aibos_api.modules.integrations.calendar_choice import Choice
+from aibos_api.modules.integrations.calendar_choice import (
+    Choice,
+    DiaryRecord,
+    diary_beside,
+)
 from aibos_api.modules.integrations.calendar_port import (
     BusyInterval,
     CalendarCapabilities,
@@ -245,6 +249,13 @@ class CalendarDirectory:
             # every read, not only once since the start.
             return FollowingCalendar(calendar, load, choice=choice)
         return calendar
+
+    def diary_record(self, scope: Scope, business_id: uuid.UUID) -> DiaryRecord | None:
+        """Our diary of the business, only to read what it has: for a turn that gets no
+        calendar too (T354)."""
+        if self._diaries is None:
+            return None
+        return diary_beside(self._diaries.calendar(scope, business_id))
 
     async def provider_of(self, session: AsyncSession, business_id: uuid.UUID) -> str:
         """What the settings line shows (`GET /brain`'s `calendar`), read in the

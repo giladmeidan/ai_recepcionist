@@ -8,6 +8,8 @@ import asyncio
 import json
 import time
 import uuid
+from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -15,7 +17,9 @@ import pytest
 from aibos_api.modules.integrations.calendar_port import (
     CalendarCapabilities,
     CalendarCode,
+    CalendarError,
     CalendarEvent,
+    PersonBooking,
 )
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.integrations.zones import business_zone
@@ -31,7 +35,9 @@ from aibos_api.modules.tools.booking import CALENDAR_CALL_SECONDS, _plan
 from aibos_api.modules.tools.contact_bookings import (
     BookingCheck,
     BookingRow,
+    DiaryHas,
     EarlierBooking,
+    diary_has,
     listed_bookings,
     read_back,
     unnamed,
@@ -188,6 +194,42 @@ async def test_a_booking_made_on_another_calendar_is_not_looked_for_on_this_one(
     google = FakeCalendar(capabilities=CalendarCapabilities(provider="google"))
     checks = await read_back(google, [row(1, at(TUESDAY, 10))], NOW)
     assert states(checks) == ["unconfirmed"] and google.calls == []
+
+
+@pytest.mark.anyio
+async def test_while_google_does_not_answer_our_diary_says_only_when() -> None:
+    """After a switch back Google may know better than what our diary cancelled."""
+    first, second = row(1, at(TUESDAY, 10)), row(2, at(TUESDAY, 11))
+    google = FakeCalendar(capabilities=CalendarCapabilities(provider="google"))
+    google.fail("get_event", CalendarCode.UNAVAILABLE, times=2)
+    rows = [replace(r, provider="google") for r in (first, second)]
+    has = DiaryHas(
+        False,
+        {
+            r.event_id: PersonBooking(
+                r.event_id, at(TUESDAY, 15), at(TUESDAY, 16), uuid.UUID(int=9), booked
+            )
+            for r, booked in zip(rows, (True, False), strict=True)
+        },
+    )
+    checks = await read_back(google, rows, NOW, has)
+    assert [(c.state, c.start) for c in checks] == [
+        ("unconfirmed", at(TUESDAY, 15))
+    ] * 2
+    # With no calendar at all our diary's word is the last one there is.
+    assert states(await read_back(None, rows, NOW, has)) == ["unconfirmed", "gone"]
+
+
+@pytest.mark.anyio
+async def test_a_diary_that_does_not_answer_is_asked_again() -> None:
+    class Silent:
+        async def has(self, event_ids: Sequence[str]) -> DiaryHas:
+            raise CalendarError(CalendarCode.UNAVAILABLE)
+
+    rows = [row(1, at(TUESDAY, 10), provider="google")]
+    has = await diary_has(None, Silent(), rows)
+    (check,) = await read_back(None, rows, NOW, has)
+    assert has is None and (check.state, check.by_diary) == ("unconfirmed", True)
 
 
 def test_a_kept_check_reads_back_as_it_was_written() -> None:
