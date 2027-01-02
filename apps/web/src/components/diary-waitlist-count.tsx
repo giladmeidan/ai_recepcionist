@@ -24,6 +24,10 @@ function useWaitlistCount(businessId: string, draw: unknown): WaitlistCount | nu
 const useListHref = (businessId: string) =>
   getPathname({ href: waitlistPath(businessId), locale: useLocale() });
 
+// The count comes after the page, so the button has room for it from the start, at every width: it must not push the
+// day's other buttons as they are pressed.
+const ROOM = "w-72 max-w-full justify-start";
+
 // The button's face: the words, how many wait, and how many of them fit a free time now.
 export function WaitlistButtonFace({ count }: { count: WaitlistCount | null | undefined }) {
   const t = useTranslations("Diary.waitlist.button");
@@ -31,7 +35,7 @@ export function WaitlistButtonFace({ count }: { count: WaitlistCount | null | un
     <>
       {t("label")}
       {count != null && count.waiting > 0 && (
-        <Badge className="min-w-5.5 justify-center rounded-full px-1.5 tabular-nums">
+        <Badge className="ms-auto min-w-5.5 justify-center rounded-full px-1.5 tabular-nums">
           <span aria-hidden="true">{count.waiting}</span>
           <span className="sr-only">{t("waiting", { count: count.waiting })}</span>
         </Badge>
@@ -48,7 +52,7 @@ export function WaitlistButton({ businessId, draw }: { businessId: string; draw:
   return (
     <a
       href={useListHref(businessId)}
-      className={cn(buttonVariants({ variant: "secondary" }))}
+      className={cn(buttonVariants({ variant: "secondary" }), ROOM)}
       data-waitlist={count === undefined ? "asking" : count === null ? "unknown" : "known"}
     >
       <WaitlistButtonFace count={count} />

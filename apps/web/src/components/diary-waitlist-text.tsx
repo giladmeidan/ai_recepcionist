@@ -20,6 +20,12 @@ export function useShortDay() {
     });
 }
 
+// "ראשון", for where "יום" is said already, or once for several. 0 is Sunday.
+export function useWeekdayName() {
+  const t = useTranslations("Diary.waitlist");
+  return (weekday: number) => t("weekdayName", { day: `${weekday}` });
+}
+
 // An instant as a day and a time.
 export function useMoment(timeZone: string) {
   const t = useTranslations("Diary.waitlist");
@@ -32,7 +38,7 @@ export function useMoment(timeZone: string) {
 export function useAsked(today: string, timeZone: string) {
   const t = useTranslations("Diary.waitlist.asked");
   const short = useShortDay();
-  const dayName = useDayName();
+  const weekdayName = useWeekdayName();
   const format = useFormatter();
   return (row: WaitlistRow): string => {
     const said = daysOf(row, today, timeZone);
@@ -45,7 +51,7 @@ export function useAsked(today: string, timeZone: string) {
         ? null
         : t("weekdays", {
             count: row.weekdays.length,
-            days: format.list(row.weekdays.map((weekday) => dayName({ weekday }))),
+            days: format.list(row.weekdays.map(weekdayName)),
           });
     const [from, until] = [row.from_time ?? "", row.until_time ?? ""];
     const hours =

@@ -12,6 +12,7 @@ import {
   Label,
   SegmentedControl,
   Select,
+  StrokeIcon,
 } from "@aibos/ui";
 import type { StaffView } from "../api/diary";
 import type { WaitlistRow } from "../api/diary-waitlist";
@@ -27,12 +28,11 @@ import {
   type WaitProblems,
 } from "../business/diary-waitlist";
 import { addToWaitlistAction } from "../business/diary-waitlist-actions";
-import { useDayName } from "./day-name";
 import { ProblemAlert } from "./diary-problem";
 import { ServicesLink, type Treatment } from "./diary-staff-screen";
 import { useActionForm, useDiaryAction } from "./diary-staff-status";
 import { useWaitlistProblem } from "./diary-waitlist-problem";
-import { useShortDay } from "./diary-waitlist-text";
+import { useShortDay, useWeekdayName } from "./diary-waitlist-text";
 
 // Adding somebody to the waiting list by hand (T394): who, what, and either any time in the coming month or days that
 // were chosen, with presses that fill them. A person, hours and weekdays are optional. What is typed stays through every
@@ -67,7 +67,7 @@ export function AddToWaitlist({
   const problemText = useWaitlistProblem();
   const actionForm = useActionForm(businessId);
   const router = useRouter();
-  const dayName = useDayName();
+  const weekdayName = useWeekdayName();
   const short = useShortDay();
   const id = useId();
   const [draft, setDraft] = useState<WaitDraft>({
@@ -314,11 +314,15 @@ export function AddToWaitlist({
             )}
           </div>
 
-          <details className="group rounded-lg border px-3" data-narrow>
-            <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium">
+          {/* It folds: no frame, so that it is not taken for a field. */}
+          <details className="group" data-narrow>
+            <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-2 text-sm font-medium text-brand [&::-webkit-details-marker]:hidden">
+              <StrokeIcon className="group-open:rotate-180">
+                <path d="M4 6l4 4 4-4" />
+              </StrokeIcon>
               {t("narrow")}
             </summary>
-            <div className="flex flex-col gap-3 pb-3">
+            <div className="flex flex-col gap-3">
               <div className="grid grid-cols-2 gap-3">
                 {(["from", "until"] as const).map((field) => (
                   <div key={field} className="flex min-w-0 flex-col gap-1.5">
@@ -353,7 +357,7 @@ export function AddToWaitlist({
                         )
                       }
                     >
-                      {t("weekday", { day: dayName({ weekday }) })}
+                      {weekdayName(weekday)}
                     </Checkbox>
                   ))}
                 </div>

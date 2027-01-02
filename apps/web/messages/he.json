@@ -4248,9 +4248,9 @@
       "freeNow": "פנוי עכשיו:",
       "call": "חיוג אל {name}, {phone}",
       "called": "התקשרתי",
-      "calledAbout": "על {when} עד {until}",
-      "calledToday": "התקשרתם היום, {time}",
-      "calledOn": "התקשרתם ב-{day}, {time}",
+      "calledAbout": "התקשרתם לגבי {when} עד {until}",
+      "calledToday": "שיחה אחרונה: היום, {time}",
+      "calledOn": "שיחה אחרונה: {day}, {time}",
       "undoCall": "ביטול הסימון",
       "book": "לקבוע",
       "move": "להעביר",
@@ -4274,7 +4274,7 @@
         "until": "עד {last}",
         "range": "{first} עד {last}",
         "day": "רק ב{day}",
-        "weekdays": "{count, plural, one {רק ב{days}} other {רק בימים: {days}}}",
+        "weekdays": "{count, plural, one {רק ביום {days}} other {רק בימים {days}}}",
         "from": "החל מ-{from}",
         "before": "לפני {until}",
         "between": "בין {from} ל-{until}"
@@ -4307,7 +4307,6 @@
         "from": "התור מתחיל משעה",
         "until": "ומתחיל לפני",
         "weekdays": "ימים בשבוע",
-        "weekday": "{day}",
         "weekdaysHint": "בלי סימון, כל הימים מתאימים.",
         "problems": {
           "nameRequired": "צריך למלא שם.",
@@ -4336,7 +4335,14 @@
         "off": "כשמכבים, הבקשות נשמרות עד היום האחרון שלהן, ומופיעות שוב אם מפעילים לפני כן.",
         "open": "לרשימת ההמתנה",
         "kinds": "בקשה היא לכל זמן שמתפנה או לימים מסוימים, עד חודש קדימה, ואחר כך היא נמחקת לבד."
-      }
+      },
+      "rowLabel": "{press}: {name}",
+      "undoLabel": "{press}: {name}, {when}",
+      "weekdayName": "{day, select, 0 {ראשון} 1 {שני} 2 {שלישי} 3 {רביעי} 4 {חמישי} 5 {שישי} other {שבת}}",
+      "calledNext": "סימנתם שהתקשרתם אל {name}. יש עוד זמן פנוי שמתאים: {when}.",
+      "calledNone": "סימנתם שהתקשרתם אל {name}. אין כרגע זמן פנוי אחר שמתאים, והשורה עברה אל \"עדיין מחכים\".",
+      "uncalledNext": "הסימון של {name} בוטל. השורה ב\"מתאימים לזמן פנוי עכשיו\": {when}.",
+      "uncalledNone": "הסימון של {name} בוטל. אין כרגע זמן פנוי שמתאים, והשורה ב\"עדיין מחכים\"."
     }
   }
 }

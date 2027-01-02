@@ -99,22 +99,31 @@ export function NoWaitlist({
 type Notice =
   | { kind: Change | "added"; appointment: AppointmentView }
   | { kind: "listed"; row: WaitlistRow; replaced: boolean; cut: boolean }
-  | { kind: "unlisted"; name: string };
+  | { kind: "unlisted"; name: string }
+  // About the row that was pressed.
+  | { kind: "called" | "uncalled" };
+
+// What was stopped: a mark on the row that was pressed, or the removal that was asked about.
+type Problem = { of: "mark" | "remove"; text: string };
 
 type Press = "call" | "add" | "move" | "remove";
 
 function Row({
   row,
+  headingId,
   today,
   timeZone,
   staff,
   services,
   desk,
   busy,
+  problem,
   onPress,
   onUndo,
 }: {
   row: WaitlistRow;
+  // The name takes the focus after a press that moved the row.
+  headingId: string;
   today: string;
   timeZone: string;
   staff: StaffView[];
@@ -122,6 +131,8 @@ function Row({
   desk: boolean;
   // What runs on this row: a press, or the undo of the stretch that starts then.
   busy: string | null;
+  // What stopped the last press on this row: said here, where the press was.
+  problem: string | null;
   onPress: (press: Press, button: HTMLElement) => void;
   onUndo: (startsAt: string, button: HTMLElement) => void;
 }) {
@@ -135,6 +146,8 @@ function Row({
   const person = (id: string) => staff.find((one) => one.id === id);
   const wanted = row.staff_id === null ? null : person(row.staff_id);
   const off = busy !== null;
+  // A screen reader hears whose button it is.
+  const named = (press: string) => t("rowLabel", { press, name: row.customer_name });
   const calledOn = row.called_at === null ? null : localDay(row.called_at, timeZone);
 
   return (
@@ -146,9 +159,14 @@ function Row({
         className={cn("flex min-w-0 flex-col gap-1 text-sm wrap-anywhere", !fit && "xl:col-span-2")}
       >
         <div className="flex items-start justify-between gap-3">
-          <h3 className="text-base font-semibold text-foreground">
-            <bdi>{row.customer_name}</bdi>
-          </h3>
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
+            <h3 id={headingId} tabIndex={-1} className="text-base font-semibold text-foreground">
+              <bdi>{row.customer_name}</bdi>
+            </h3>
+            <bdi dir="ltr" className="text-muted-foreground tabular-nums">
+              {readPhone(row.phone)}
+            </bdi>
+          </div>
           {desk && (
             <Button
               type="button"
@@ -208,6 +226,11 @@ function Row({
                     className="px-1"
                     loading={busy === stretch.starts_at}
                     disabled={off}
+                    aria-label={t("undoLabel", {
+                      press: t("undoCall"),
+                      name: row.customer_name,
+                      when: moment(stretch.starts_at),
+                    })}
                     onClick={(event) => onUndo(stretch.starts_at, event.currentTarget)}
                   >
                     {t("undoCall")}
@@ -235,12 +258,9 @@ function Row({
         <a
           href={`tel:${row.phone}`}
           aria-label={t("call", { name: row.customer_name, phone: readPhone(row.phone) })}
-          className={cn(buttonVariants({ variant: "secondary" }), fit && "max-sm:px-3.5")}
+          className={cn(buttonVariants({ variant: "secondary" }), "px-3.5")}
         >
           <PhoneIcon />
-          <bdi dir="ltr" className={cn("tabular-nums", fit && "max-sm:hidden")}>
-            {readPhone(row.phone)}
-          </bdi>
         </a>
         {desk && fit && (
           <>
@@ -249,6 +269,7 @@ function Row({
               variant="secondary"
               loading={busy === "call"}
               disabled={off}
+              aria-label={named(t("called"))}
               onClick={(event) => onPress("call", event.currentTarget)}
             >
               {t("called")}
@@ -257,6 +278,7 @@ function Row({
               type="button"
               className="max-sm:flex-1"
               disabled={off}
+              aria-label={named(t(appointment ? "move" : "book"))}
               onClick={(event) => onPress(appointment ? "move" : "add", event.currentTarget)}
             >
               {t(appointment ? "move" : "book")}
@@ -266,6 +288,7 @@ function Row({
                 type="button"
                 variant="secondary"
                 disabled={off}
+                aria-label={named(t("another"))}
                 onClick={(event) => onPress("add", event.currentTarget)}
               >
                 {t("another")}
@@ -285,6 +308,9 @@ function Row({
             {t("remove")}
           </Button>
         )}
+      </div>
+      <div className={problem === null ? "sr-only" : "xl:col-span-3"}>
+        <ProblemAlert>{problem}</ProblemAlert>
       </div>
     </li>
   );
@@ -313,6 +339,7 @@ export function WaitlistScreen({
   const done = useTranslations("Diary.done");
   const locale = useLocale();
   const when = useWhen(timeZone);
+  const moment = useMoment(timeZone);
   const asked = useAsked(today, timeZone);
   const short = useShortDay();
   const problemText = useWaitlistProblem();
@@ -335,12 +362,21 @@ export function WaitlistScreen({
   const [removing, setRemoving] = useState<{ row: WaitlistRow; open: boolean } | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   // What runs, and on which row.
-  const [press, setPress] = useState<{ id: string; what: string } | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [press, setPress] = useState<{ row: WaitlistRow; what: string } | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
   const said = useRef<HTMLDivElement>(null);
+  const stopped = useRef<HTMLDivElement>(null);
 
-  const answered = (next: WaitlistState) => {
-    setProblem(problemText(next));
+  const stop = (of: Problem["of"], next: WaitlistState) => {
+    const text = problemText(next);
+    setProblem(text === null ? null : { of, text });
+  };
+  const marked = (next: WaitlistState) => {
+    stop("mark", next);
+    if (next.status === "called" || next.status === "uncalled") setNotice({ kind: next.status });
+  };
+  const removed = (next: WaitlistState) => {
+    stop("remove", next);
     if (next.status === "unlisted" || next.status === "gone") {
       setRemoving((now) => now && { ...now, open: false });
     }
@@ -348,18 +384,44 @@ export function WaitlistScreen({
       setNotice({ kind: "unlisted", name: removing.row.customer_name });
     }
   };
-  const [, mark, marking] = useDiaryAction(markCalledAction, answered);
-  const [, remove, leaving] = useDiaryAction(removeFromWaitlistAction, answered);
+  const [, mark, marking] = useDiaryAction(markCalledAction, marked);
+  const [, remove, leaving] = useDiaryAction(removeFromWaitlistAction, removed);
   const pressed = useFocusBack(marking);
 
   // What was pressed may be gone once its row is: then the focus goes to what is said.
   useEffect(() => {
-    if (notice === null) return;
+    if (notice === null && problem === null) return;
     const later = setTimeout(() => {
-      if (document.activeElement === document.body) said.current?.focus();
+      if (document.activeElement === document.body) (problem ? stopped : said).current?.focus();
     }, 100);
     return () => clearTimeout(later);
-  }, [notice]);
+  }, [notice, problem]);
+
+  // A mark, and its undo, moves the row to the other part of the list, with the button that was pressed. What is said of
+  // it waits for the list that was read after it.
+  const before = press?.row;
+  const now = list.rows.find((row) => row.id === before?.id);
+  const called = notice?.kind === "called" || notice?.kind === "uncalled" ? notice : null;
+  const drawn = now !== before ? called : null;
+  useEffect(() => {
+    const heading = drawn && document.getElementById(`${id}-${before?.id}`);
+    if (!heading) return;
+    heading.focus({ preventScroll: true });
+    heading.closest("li")?.scrollIntoView({ block: "center" });
+  }, [drawn, before, id]);
+  // The row a problem is shown in; the one of a removal is in its question, while that is open.
+  const about =
+    problem && !removing?.open ? (problem.of === "mark" ? before : removing?.row)?.id : null;
+  const aboutNone =
+    problem !== null && !removing?.open && !list.rows.some(({ id }) => id === about);
+  const callSaid = () => {
+    if (!drawn || !before) return null;
+    const name = before.customer_name;
+    if (!now) return t("unlisted", { name });
+    return now.fit
+      ? t(`${drawn.kind}Next`, { name, when: moment(now.fit.starts_at) })
+      : t(`${drawn.kind}None`, { name });
+  };
 
   const fresh = () => {
     setNotice(null);
@@ -368,7 +430,7 @@ export function WaitlistScreen({
   const call = (row: WaitlistRow, startsAt: string, called: boolean, button: HTMLElement) => {
     fresh();
     pressed(button);
-    setPress({ id: row.id, what: called ? "call" : startsAt });
+    setPress({ row, what: called ? "call" : startsAt });
     mark(actionForm({ waitlist_id: row.id, starts_at: startsAt, called: `${called}` }));
   };
   const onPress = (row: WaitlistRow, what: Press, button: HTMLElement) => {
@@ -396,12 +458,14 @@ export function WaitlistScreen({
         <Row
           key={row.id}
           row={row}
+          headingId={`${id}-${row.id}`}
           today={today}
           timeZone={timeZone}
           staff={staff}
           services={services}
           desk={desk}
-          busy={marking && press?.id === row.id ? press.what : null}
+          busy={marking && before?.id === row.id ? press!.what : null}
+          problem={about === row.id ? problem!.text : null}
           onPress={(what, button) => onPress(row, what, button)}
           onUndo={(startsAt, button) => call(row, startsAt, false, button)}
         />
@@ -437,7 +501,7 @@ export function WaitlistScreen({
         ref={said}
         tabIndex={-1}
         role="status"
-        className={notice === null ? "sr-only" : undefined}
+        className={notice === null || (called && !drawn) ? "sr-only" : undefined}
       >
         {booked && (
           <Alert tone="success" data-notice={booked.kind}>
@@ -476,8 +540,16 @@ export function WaitlistScreen({
             <p>{t("unlisted", { name: notice.name })}</p>
           </Alert>
         )}
+        {drawn && (
+          <Alert tone="success" data-notice={drawn.kind}>
+            <p>{callSaid()}</p>
+          </Alert>
+        )}
       </div>
-      <ProblemAlert>{removing?.open ? null : problem}</ProblemAlert>
+      {/* About a row that is not there any more. */}
+      <div ref={stopped} tabIndex={-1} className={aboutNone ? undefined : "sr-only"}>
+        <ProblemAlert>{aboutNone ? problem.text : null}</ProblemAlert>
+      </div>
 
       {list.rows.length === 0 ? (
         <EmptyState
@@ -584,7 +656,7 @@ export function WaitlistScreen({
           confirmLabel={t("removeConfirm")}
           cancelLabel={t("keep")}
         >
-          <ProblemAlert>{removing.open ? problem : null}</ProblemAlert>
+          <ProblemAlert>{removing.open ? problem?.text : null}</ProblemAlert>
         </ConfirmDialog>
       )}
     </main>
