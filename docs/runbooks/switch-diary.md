@@ -5,9 +5,10 @@ Every automatic test runs on a fake Google. This is the one try on the real one,
 
 ## What keeps the real calendar safe
 
-- **Only the business "סטודיו ניסיון"**, and best a Google **test account** whose calendar holds nothing that matters. The page
-  lists every busy event of the next 180 days in that account's main calendar, with its title, so with a personal account the owner's own
-  events would show on the screen (titles are never stored).
+- **Only the business "סטודיו ניסיון", and a separate Google test account** (not your own, and not the one the other salons on the Mac are
+  connected with). Why: the page lists every busy event of the next 180 days in that account's main calendar, so another account would
+  show other salons' customers and your personal events, and the try writes and deletes events there. Add the account as a test user first
+  (`connect-google-calendar.md`, step 2). The other salons' connections are not touched.
 - **To our diary changes nothing in Google**: it only reads.
 - **Back to Google** adds one event per appointment, and moves or deletes only events that our own app made for an appointment of this business,
   and only if nobody edited them in Google since, or the owner chose so on the page. An event the owner wrote is never touched. Nobody is invited, so Google sends no mail.
@@ -19,24 +20,29 @@ Every automatic test runs on a fake Google. This is the one try on the real one,
 1. Read the migration `20270101200000_diary_switch.sql`, with the two erasure functions it replaces (`private.retention_diary_links`, `private.erase_customer`),
    then apply it: `pnpm exec supabase --agent no migration up --include-all`. It adds the column `diary_settings.paused_at`, the column
    `diary_time_off.event_id` and the table `diary_copies`; it changes and deletes no row. `main` runs on with it in place, except that `main` does not know the pause.
-2. Put the handed-over commit in the checkout whose `.env` has the calendar's client ID and secret, and start it with `APP_ENV=local make start`
-   (without `APP_ENV=local` our diary is refused). "סטודיו ניסיון" must be in Google mode.
-3. On "צוות": at least two active people, both with hours and a treatment that has a length. On "הגדרות המזכירה" booking is on, and it is published.
-4. After the owner's step 1: make three appointments in "שיחת ניסיון" for three hours next week, named "ניסיון אחת", "ניסיון שתיים" and "ניסיון שלוש",
-   with the invented phone 050-000-0000 (Haiku, about two cents, or less; the owner can do it instead).
+2. Put the handed-over commit in a checkout of its own and start it with `APP_ENV=local make start` (without `APP_ENV=local` our diary is refused). It needs
+   `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` in its `.env`. They are only in the owner's main checkout, so this step follows the owner's answer: either
+   the session copies those two lines, never printing them, and deletes them after the try; or the owner starts the commit from the main checkout (stop the app, `git fetch`,
+   `git switch --detach <commit>`, `make setup`, `APP_ENV=local make start`; afterwards `git switch main`).
+3. "סטודיו ניסיון" starts on **our diary**, with no Google and perhaps one appointment ahead. Leave it so. On "צוות": at least two active people, both with hours and a treatment that
+   has a length. On "הגדרות המזכירה" booking is on, and it is published.
 
 ## The try: the owner
 
-1. Open `http://127.0.0.1:3000` (not `localhost`), sign in, "סטודיו ניסיון", "חיבורים". If Google says "צריך חיבור מחדש", press "חיבור מחדש" and tick both permissions.
-2. In Google Calendar, next week, write two events of your own: "ניסיון ספק" (one hour) and "ניסיון שיעור" (one hour, weekly, ending after 3 times).
-   The three appointments are there too.
-3. "חיבורים", "מעבר ליומן שלנו". **See** three appointments and two lines of your own, with the times of Google. Choose a person for each appointment; leave your events on "חסום לכולם".
-4. Before you press: in Google, move "ניסיון אחת" one hour later. Now press "מעבר ליומן שלנו". **See** "משהו השתנה, ולכן עוד לא עברנו." and the new time marked. Press again.
+1. Open `http://127.0.0.1:3000` (not `localhost`), sign in, "סטודיו ניסיון", "חיבורים". Press "חיבור ל-Google", choose the **test account**, tick both permissions.
+2. Still on our diary, open the switch page from "חיבורים" ("חזרה ל-Google Calendar"). **See** what is ahead here (one appointment, or none). Press "העתקה וחזרה ל-Google" ("חזרה ל-Google" if nothing is ahead).
+   **See** "חזרתם ל-Google Calendar", and in Google the appointment once, at its hour.
+3. In "שיחת ניסיון" book three appointments for three different hours next week, each in a new chat, named "ניסיון אחת", "ניסיון שתיים" and "ניסיון שלוש", phone 050-000-0000
+   (Haiku, about two cents; the session on the Mac can do this for you).
+4. In Google Calendar, next week, write two events of your own: "ניסיון ספק" (one hour) and "ניסיון שיעור" (one hour, weekly, ending after 3 times).
+5. "חיבורים", "מעבר ליומן שלנו". **See** the three appointments and two lines of your own, with the times of Google. Choose a person for each appointment; leave your events on "חסום לכולם".
+   The appointment of step 2 is already here and is only counted.
+6. Before you press: in Google, move "ניסיון אחת" one hour later. Now press "מעבר ליומן שלנו". **See** "משהו השתנה, ולכן עוד לא עברנו." and the new time marked. Press again.
    **See** "עברתם ליומן שלנו".
-5. Open "יומן". **See** the three appointments at the right hours with the right people, and your own events as blocked time. In Google nothing changed.
-6. In "יומן": move "ניסיון אחת" to another hour, cancel "ניסיון שתיים", and add "ניסיון ארבע" yourself, phone 050-000-0000.
-7. "חיבורים", the way back. **See** what will be copied, moved and removed ("ניסיון שתיים" by name). Press "העתקה וחזרה ל-Google". **See** "חזרתם ל-Google Calendar".
-8. In Google: "ניסיון אחת" at its new hour and once only, "ניסיון שתיים" gone, "ניסיון שלוש" unchanged, "ניסיון ארבע" added with the phone and the person, and your two own events untouched. No mail arrived.
+7. Open "יומן". **See** the appointments at the right hours with the right people, and your own events as blocked time. In Google nothing changed.
+   Then move "ניסיון אחת" to another hour, cancel "ניסיון שתיים", and add "ניסיון ארבע" yourself, phone 050-000-0000.
+8. "חיבורים", the way back. **See** what will be copied, moved and removed ("ניסיון שתיים" by name). Press "העתקה וחזרה ל-Google". **See** "חזרתם ל-Google Calendar".
+9. In Google: "ניסיון אחת" at its new hour and once only, "ניסיון שתיים" gone, "ניסיון שלוש" unchanged, "ניסיון ארבע" added with the phone and the person, and your two own events untouched. No mail arrived.
 
 ## After: the session on the Mac
 
@@ -47,8 +53,9 @@ These need the connection, not the owner. They prove what only the real Google c
    **See** that the copies are gone from Google and that none is called "edited". A copy that is called edited though nobody touched it is a defect: stop and say so.
 3. The way back in full: 12 events in Google, once each. Move one of them in Google, go to our diary again, and see it listed at Google's time.
 4. An all-day change: make one copied event all-day in Google, start the way back, choose "כמו ביומן שלנו": it must become an hour again.
-5. **Clean up:** in our diary cancel every "ניסיון" appointment, then go back to Google: the page names them under "יוסרו מ-Google" and removes them. Delete "ניסיון ספק" and "ניסיון שיעור" in Google by hand.
-   Search Google Calendar for "ניסיון": nothing may be left. "סטודיו ניסיון" ends in Google mode, as it began.
+5. **Clean up:** in our diary cancel every "ניסיון" appointment, then go back to Google: the page names them under "יוסרו מ-Google" and removes them. Delete "ניסיון ספק", "ניסיון שיעור" and the copy
+   of the appointment that was there before by hand. Search Google Calendar for "ניסיון": nothing may be left. Then go to our diary again and disconnect Google: "סטודיו ניסיון" ends as it
+   began. Stop the app and delete the two copied lines, if they were copied.
 
 Write what was seen, step by step, in the task file's Verification; screenshots go to `tasks/evidence/T354/` with the account's address masked.
 

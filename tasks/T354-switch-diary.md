@@ -214,6 +214,7 @@ Needed: yes (`schema`, `security`, and question 3 changes ADR-046) · Given on: 
 | U7 to U10 | minor | the page | What moves or stays is not fully said; `aria-invalid`; no word when the list is ready; a lost answer names Google when there is none | fixed in 2f1982f |
 | S13 | note | `google_calendar.py` `_listed` | Unanswered invitations are listed and block by default: look at it with the real account | accepted |
 | S14 | note | `keeping-data.md` | After the way back desk customers' details are in the salon's Google too: say so | fixed in b176e07 |
+| R1 | major | `private.erase_customer` | Found by the Mac's read: copied to Google, ours again, cancelled here, then erased: the event stays in Google and nothing can remove it | fixed in f64d178 |
 
 ## Verification — written by `verifier` (full track only)
 
