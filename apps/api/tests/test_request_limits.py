@@ -557,14 +557,22 @@ def test_rate_route_table_limits_every_write_of_the_brain_and_no_read(
                 assert method != "GET", route.path
                 publishes.add((method, route.path))
     prefix = "/v1/businesses/{business_id}"
+    # T354: the two reads of the switch count too: each of them reads Google.
+    switch_reads = {
+        ("GET", f"{prefix}/diary/switch"),
+        ("GET", f"{prefix}/diary/switch/back"),
+    }
+    assert switch_reads <= diary_writes
     # T347: every write of the diary, and nothing but the diary.
+    diary_writes -= switch_reads
     assert diary_writes == {
         (method, route.path)
         for route in iter_route_contexts(app.routes)
         for method in route.methods or ()
         if (route.path or "").startswith(f"{prefix}/diary/") and method != "GET"
     }
-    assert len(diary_writes) == 19  # ten of T347, six of T351, three of T373
+    # Nine of T347, six of T351, three of T373, six of T354.
+    assert len(diary_writes) == 24
     assert publishes == {
         ("POST", "/v1/businesses/{business_id}/snapshots"),
         ("POST", "/v1/businesses/{business_id}/snapshots/rollback"),

@@ -42,8 +42,10 @@ outside opening hours), save, and start a new chat on the version you publish.
 
 A business that uses our diary (ADR-046) books a named person, or whoever is free. Local only.
 
-1. Start as above. On "חיבורים" press "מעבר ליומן שלנו"; on "צוות" add people, the treatments each does and weekly
-   hours; on "הגדרת התורים" add a question or two. A treatment needs a length in the published version.
+1. Start as above. First the team: on `/businesses/<id>/diary/staff` (the sidebar shows "צוות" only after the move) add
+   people, the treatments each does and weekly hours. Then on "חיבורים" press "מעבר ליומן שלנו": it is refused while
+   nobody is in the team and, until the switch has its page (T354), while an appointment is ahead. On "הגדרת התורים" add
+   a question or two. A treatment needs a length in the published version.
 2. "הגדרות המזכירה" shows "היומן שלנו". In the playground start a new chat. Owners, administrators and operators can
    book; for a viewer she takes a message.
 

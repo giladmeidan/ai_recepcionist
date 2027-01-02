@@ -180,9 +180,21 @@ own services write); no transaction is held during the call; it has its own spen
   later, so a copy given up at "stay" is never counted as a copy again: the next attempt makes another. The mark is
   `updated_at` before `created_at` (no column, no migration).
 - **At the next move to our diary** an event that nobody touched leaves our diary's word as it is. One cancelled here whose
-  event still stands is named, and stays cancelled unless the owner brings it back. A changed one is listed as Google has it,
-  and one the owner deleted there is listed and cancelled by the press. Without Google read, the earlier blocks stay.
+  event still stands, changed in Google or not, is named, and stays cancelled unless the owner brings it back, at Google's
+  hour. Another changed one is listed as Google has it, and one the owner deleted there is listed and cancelled by the
+  press. Without Google read, the earlier blocks stay.
 - **A repeated yes reads the calendar** before it says "booked" (`tools/booking.py`), on Google as on our diary: a switch, or
   the owner, may have removed or moved the event since. Gone or moved is `booking_changed`, no answer `booking_unconfirmed`.
 - **Known limit:** where Google refuses an id that was deleted, the appointment gets a new one, and a booking row of hers still
   names the old. Only `diary_copies` knows both, and the worker's role cannot read it.
+
+## Note, 2027-01-02 (T354 step 4a: the switch's routes)
+
+- **The mode changes only through the switch.** `PUT /diary/mode` and its service are gone; `diary/switch_routes.py` has the
+  move, the pause, the copy, the finish, "stay" and "leave without Google". A test that is about something else writes the
+  row itself (`tests/support/diary_mode.py`).
+- **A list that changed is an answer, not an error:** 200 with `outcome` (`switched` or `changed`, and on the way back
+  `incomplete`) and the new list. Everything else that stops a switch is 409 `diary_switch_refused`; the reason is the
+  detail's `type`, and its `loc` names an id, never a customer. Also where Google did not answer: a 503 would say that we are down.
+- **A paused diary is its own code,** `diary_paused`, and `GET /diary/settings` says `paused_at`.
+- **The calls to Google run before the request's own transaction opens,** in a dependency, each database step in a short one.

@@ -356,6 +356,8 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "contact.unblocked",
         "diary_rules.updated",
         "diary_mode.changed",
+        "diary_copy.started",
+        "diary_copy.stopped",
         "diary_staff.created",
         "diary_staff.updated",
         "diary_time_off.added",
