@@ -6,11 +6,11 @@ track: fast
 tags:
 depends:
 touches: .github/workflows/ci.yml, scripts/page_at_failure.py, docs/process/testing.md
-status: review
+status: done
 lane: cloud
 branch: task/T393-page-at-failure
-pr:
-done:
+pr: 260
+done: 2027-01-02
 waits:
 spend:
 ---
@@ -80,6 +80,6 @@ Finding 3 is said in the script's own text, not built. Verdict: changes needed; 
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
+- Pull request: #260
 - Added to `BEFORE_PILOT.md`: nothing
 - Docs, rules or skills changed because of what we learned: `docs/process/testing.md`
