@@ -156,6 +156,9 @@ Needed: yes (`schema`, `security`, and question 3 changes ADR-046) · Given on: 
 - Run: `make test` 10528 API and workers (2 skipped), 6614 web, 279 and 5 packages passed; lint, typecheck, imports, contract-check green; browser: switch 3, and staff, draft, diary, gift, settings, integrations, menu and overview specs passed (draft and diary on a second run, after the changes above). Integration and isolation stages not run: no API code changed.
 - NOT done: a real Google account; the rest of the browser suite and `make build` (CI).
 
+### Fix pass, API (2027-01-02)
+- **The migration `20270101200000` is final** with S11/m3 (and S14 in the runbook): first commit of this pass, reapplied on this machine; owner and grants of the two T384 functions compared, the same.
+
 ## Review
 
 ### Early security read of steps 1 to 3 — `security-reviewer`, at d0ca7e7 (the full panel follows after step 5)

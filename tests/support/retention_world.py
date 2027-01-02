@@ -386,6 +386,22 @@ class World:
         )
         return appointment
 
+    def same(self, salon: Salon, booking: uuid.UUID, appointment: uuid.UUID) -> None:
+        """A switch of diaries (T354) wrote down that they are one appointment: the
+        event of this booking is the one that stands for this row of our diary."""
+        self.sql(
+            "insert into public.diary_copies (business_id, event_id, appointment_id, "
+            f"account) values ('{salon.business}', '{booking.hex}', "
+            f"'{appointment}', '{'a' * 64}')"
+        )
+
+    def books_in(self, salon: Salon, mode: str) -> None:
+        self.sql(
+            "insert into public.diary_settings (business_id, mode) values "
+            f"('{salon.business}', '{mode}') "
+            "on conflict (business_id) do update set mode = excluded.mode"
+        )
+
     # --- simulations, suggestions, files, jobs ---
 
     def simulation(

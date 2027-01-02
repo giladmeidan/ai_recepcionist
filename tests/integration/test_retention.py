@@ -632,6 +632,17 @@ async def test_a_moved_appointment_keeps_its_booking_until_the_new_time_is_old(
     assert await cleaned(rig, salon) == {"appointments": 1}
 
 
+async def test_a_booking_that_moved_here_from_google_stays_as_long_as_its_appointment(
+    rig: Rig,
+) -> None:
+    """T354: made long before the move, and the link says which row it became."""
+    world = rig.world
+    salon = world.salon()
+    booking = world.booking(salon, ended=740, made=900)
+    world.same(salon, booking, world.diary(salon, ended=700, made=760))
+    assert world.counts(salon) == {}
+
+
 async def test_which_versions_stay(rig: Rig) -> None:
     world = rig.world
     salon = world.salon()  # version 1, 2000 days ago
