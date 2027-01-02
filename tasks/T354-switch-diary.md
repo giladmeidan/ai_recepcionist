@@ -133,6 +133,16 @@ Needed: yes (`schema`, `security`, and question 3 changes ADR-046) · Given on: 
 - Run: unit tests of the API and workers 10475 passed, 2 skipped, 2 failed (the pinned lists of audit actions and limited routes; extended, both files pass again), web and packages 6743 passed; integration files for the diary, switch, gift, receptionist and WhatsApp on our diary, google, limits, audit, job role, snapshots, simulation 807 passed, 2 skipped; `make tenant-isolation`'s whole suite 2378 passed; browser: the 11 tests of the diary, staff, draft, settings, gift and overview specs passed (settings on a second run: it sent `paused_at` back to a route that takes only rules); lint, typecheck, imports (27 kept, 0 broken), contract-check green.
 - NOT done: a real Google account; the page; chat, gate and orphan-event items (wait for T384 and T386).
 
+### Step 5: The page (2027-01-02)
+- Built: `/businesses/<id>/diary/switch`, both ways, and the card on "חיבורים" as a link to it; `diary_paused` in words on every diary write; the paused and, in Google mode, the read-only day. Hebrew draft: inbox T354-2.
+- A lost answer (75 seconds) reads the state again and only then says done, not done, or not known. The choices live in the page only, never in the address.
+- Beyond the drawings: cards for cancelled here, removed, gone, not read, conflicts; gender-neutral Hebrew; the line that a customer leaves a message to move an appointment that came from Google.
+- Limits: the strip cannot tell a copy that runs from one that stopped (only `paused_at` is known); what "stay" left in Google is shown once, because the API does not keep it. In Google mode "צוות" and "הגדרת התורים" stay editable, against point 10, because the team must exist before a switch; only the day is read-only.
+- Browser tests: `diary-switch.spec.ts`, 3 tests against the fake Google, through a door that exists only in the e2e server (`support/chat_api.py`). Her bookings are written by SQL with a fake event of the same id, no model call.
+- Tests changed, for the reviewer to judge: the cases of the old button's action went with it; the staff spec sets the mode by its helper instead of pressing it; the draft spec goes through the page; the diary spec's last step expected no day in Google mode and now expects the read-only one.
+- Run: `make test` 10528 API and workers (2 skipped), 6614 web, 279 and 5 packages passed; lint, typecheck, imports, contract-check green; browser: switch 3, and staff, draft, diary, gift, settings, integrations, menu and overview specs passed (draft and diary on a second run, after the changes above). Integration and isolation stages not run: no API code changed.
+- NOT done: a real Google account; the rest of the browser suite and `make build` (CI).
+
 ## Review
 
 ### Early security read of steps 1 to 3 — `security-reviewer`, at d0ca7e7 (the full panel follows after step 5)
