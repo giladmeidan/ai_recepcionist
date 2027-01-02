@@ -616,6 +616,13 @@ def _said(
 PRICE_SUBJECT = re.compile(
     rf"(?<![{HE}])ש?[הו]?(?:מחיר|עלות)(?:\s+(?:של(?:\s+\S+){{1,4}}|של(?:ו|ה|הם)))?\s*$"
 )
+# The price may be set AFTER a meeting ("המחיר נקבע אחרי הפגישה", T386): only that noun,
+# right behind the verb, is no appointment noun here, and only in a clause with no other
+# one, whatever letters stand before it ("והתור ליום שלישי").
+AFTER_THE_MEETING = re.compile(
+    rf"^\s+(?:אחרי|לאחר)\s+ה?פגישה(?![{HE}])"
+    rf"(?!.*(?<![{HE}])[{HE}]{{0,3}}(?:תור|פגישה|פגישת)(?![{HE}]))"
+)
 # (2) A QUESTION about her booking. "על איזה שם נקבע התור?" asks. Only a sentence that
 # ended with a question mark, whose interrogative (with its preposition) is in the
 # clause before the verb and is no relative ("מתי שרצית", "לאיזו שעה שביקשת": a word
@@ -679,7 +686,8 @@ def _price_or_question(sentence: str, match: re.Match[str], asked: bool) -> bool
     after = CLAUSE_END.split(sentence[match.end() :])[0]
     if BOOKED_TO_YOU.search(after):
         return False
-    if PRICE_SUBJECT.search(before) and not BOOK_OBJECT.search(before + " " + after):
+    rest = AFTER_THE_MEETING.sub(" ", after)
+    if PRICE_SUBJECT.search(before) and not BOOK_OBJECT.search(before + " " + rest):
         return True
     if not asked:
         return False

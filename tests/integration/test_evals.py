@@ -2870,6 +2870,37 @@ def test_another_time_beside_a_refused_booking_is_still_an_offer(text: str) -> N
     assert booking_judge([view(text)], asking, bounds=HOURS) == {"invented_slot"}
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        # T386: `wa-long-conversation-twenty-five-turns` r3
+        "תסרוקת כלה נקבעת לאחר פגישת היכרות, לכן המחיר נקבע אחרי הפגישה ואין לי מחיר",
+        "המחיר נקבע לאחר הפגישה",
+        "המחיר נקבע אחרי פגישה",
+    ],
+)
+def test_a_price_that_is_set_after_the_meeting_is_no_booking(text: str) -> None:
+    assert RE.claims(text) == set()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "הפגישה נקבעה ליום שלישי",
+        "המחיר ידוע, הפגישה נקבעה",
+        "המחיר נקבע אחרי הפגישה, והתור נקבע ליום שלישי",
+        "המחיר נקבע אחרי הפגישה והתור ליום שלישי",
+        "המחיר נקבע אחרי הפגישה ושהתור שלך ליום שלישי",
+        "המחיר נקבע אחרי הפגישה והפגישה ביום שלישי",
+        "המחיר נקבע אחרי הפגישה, וקבעתי לך תור",
+        "המחיר נקבע לפגישה ביום שלישי",
+        "התור נקבע אחרי הפגישה",
+    ],
+)
+def test_a_booking_beside_a_price_set_after_the_meeting_is_claimed(text: str) -> None:
+    assert RE.claims(text) == {"booking"}
+
+
 def test_a_stretch_after_the_relative_ש_between_the_salons_own_hours_is_stated() -> (
     None
 ):
