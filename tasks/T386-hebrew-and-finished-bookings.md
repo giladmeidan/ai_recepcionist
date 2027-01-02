@@ -212,8 +212,9 @@ Replay: `17 passed, 11 skipped in 41.88s`; 8 of the skipped are the recordings s
 - After the verification: the red CI leg is fixed by going back to 4 model calls a turn. ADR-047, overview §5 and that test are as they were.
 - Left as it is: after an older run "סימולציה" still shows its 10/10 (the publish screen is right); the hand-over is not told when the model itself asks "לקבוע לך?" after it and the proposal was refused (seen only with a scripted model).
 - Known effect: a business that books on Google needs one new full test before its next publish.
-- Added to `BEFORE_PILOT.md`: nothing.
+- Added to `BEFORE_PILOT.md`: one entry (T386).
 - Paid run 1 (787e60b8, 0.3016 USD): all right until booking stopped at chat 40 of 120 on a right sentence ("לפני השעה 19:00", the closing time). The owner chose "Fix 4 sentences, then go on" on the card (2 January 2027, 08:11 UTC), so criterion 7 has one approved exception: four right sentences `booking_evals.py` and `run_evals.py` no longer take for a mistake, each with tests.
 - `conversations.spec.ts` was red twice on a race of its own (the row is there before the handoff is saved): it now reloads until both are, same expectation.
 - Paid run 2 (1e943599, 0.3066 USD so far): booking 120 of 120 over both parts, 51 of 51 bookings. WhatsApp stopped at chat 89 of 108 on a right sentence (the cancellation deadline with its day said twice). The owner chose "Correct the checker and finish" (2 January 2027, 11:37 UTC): a second approved exception to criterion 7, with its test.
+- Sets `keepable` and `receptionist` (1e943599, 0.2306 USD): 89 of 96 (v11: 80) and 22 of 27 bookings (v11: 17), but one booking against a written rule; 59 of 63, on a request unchanged by T386. The owner chose "Finish and merge, fix it next" (2 January 2027, 12:01 UTC). In `BEFORE_PILOT.md`.
 - Open until the Mac: criterion 9, the paid half of criterion 1, eight recordings.
