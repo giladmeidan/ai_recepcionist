@@ -100,6 +100,7 @@ writes the four local Supabase values, and `WORKER_DATABASE_URL`, the worker's o
 API on port 8010, two job workers, one for customers' WhatsApp answers and one for everything else, such as reading uploaded documents (T206, T379, ADR-047), and the web app on port 3000;
 Ctrl-C stops all four) (`SETUP_AGENT_V2=1 make start` turns on the v2 setup agent, T233, ADR-035; off by default) · `make status` (health only, starts
 nothing) · `make down` (stop, data kept).
+`make up STACK=second` (T391) gives a worktree a second stack for tests, beside the main one, so a short test need not wait for a long one; take its slot first (`docs/runbooks/local-stack.md`, "The second stack").
 On a Claude Code cloud machine run `sh scripts/cloud-setup.sh` first, in every session, then `make setup && make up` (T336; what works there and what does not: `docs/runbooks/cloud-sessions.md`).
 Needs Node 24 (`nvm use`); commits run the pre-commit hook, so commit from a shell with Node 24.
 uv is pinned: `required-version` in the root `pyproject.toml` equals the version CI installs, uv

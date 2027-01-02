@@ -245,6 +245,16 @@ class Chat:
         )
         return pid
 
+    def quiet_left(self) -> float:
+        """How much of the 3 quiet seconds is left since the newest message, by the
+        database's clock at this moment, to the microsecond it is read in."""
+        (left,) = self.target.sql(
+            "select (3 - extract(epoch from clock_timestamp() - max(received_at))) "
+            f"from public.channel_messages where contact_id = '{self.contact}' "
+            "and direction = 'inbound'"
+        )
+        return float(left)
+
     def age_everything(self, seconds: float) -> None:
         self.target.sql(
             "update public.channel_messages set received_at = received_at - "
@@ -493,11 +503,15 @@ async def test_she_waits_until_the_customer_is_quiet_and_takes_what_came_meanwhi
     chat.inbound("היי", age=1.0)
     chat.model.queue.append(said("כן?"))
 
-    waiting = await chat.run()
-
     # 3 seconds of quiet, 1 passed: she asks to be woken in 2, and has asked nothing.
-    assert waiting.deferred_seconds is not None
-    assert 1.9 < waiting.deferred_seconds <= 2.0 and chat.asked() == 0
+    # The turn reads the message's age by the database's clock, so the exact wait is
+    # between what that clock leaves just before the turn and just after it (T392).
+    most = chat.quiet_left()
+    waiting = await chat.run()
+    least = chat.quiet_left()
+
+    assert waiting.deferred_seconds is not None and most <= 2.0
+    assert least <= waiting.deferred_seconds <= most and chat.asked() == 0
     chat.pass_time(1.0)
     chat.inbound("עוד דבר", age=0.0)  # written while she waited
     still = await chat.run()

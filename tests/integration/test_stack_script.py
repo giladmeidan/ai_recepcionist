@@ -24,6 +24,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.stack import chosen, project_id
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "scripts/stack.sh"
 CONFIG = REPO_ROOT / "supabase/config.jsonc"
@@ -34,10 +36,11 @@ def stack_is_up() -> None:
     """Replaces the conftest gate: these tests do not need a reachable database."""
 
 
-def project_id() -> str:
-    found = re.search(r'"project_id"\s*:\s*"([^"]+)"', CONFIG.read_text())
-    assert found is not None
-    return found.group(1)
+def script_env() -> dict[str, str]:
+    """This process's environment without the stack's own variables, and with the name
+    of the stack this checkout uses: a scratch `.env` does not say it (T391)."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("AIBOS_")}
+    return env | {"AIBOS_STACK": chosen()}
 
 
 def load_config() -> dict[str, dict[str, object]]:
@@ -91,7 +94,7 @@ def run_status(
     home.mkdir(exist_ok=True)
     env_file = base / "env"
     env_file.write_text(env_text)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("AIBOS_")}
+    env = script_env()
     env["HOME"] = str(home)
     env["DOCKER_CONFIG"] = os.environ.get("DOCKER_CONFIG", str(Path.home() / ".docker"))
     env["AIBOS_SECRETS_DIR"] = str(directory)
@@ -585,7 +588,7 @@ def test_status_never_prints_the_google_values(tmp_path: Path) -> None:
     home.mkdir()
     env_file = tmp_path / "env"
     env_file.write_text(f"{GOOGLE_ID_VAR}={client_id}\n{GOOGLE_SECRET_VAR}={secret}\n")
-    env = {k: v for k, v in os.environ.items() if not k.startswith("AIBOS_")}
+    env = script_env()
     env |= {
         "HOME": str(home),
         "AIBOS_SECRETS_DIR": str(s.dir),

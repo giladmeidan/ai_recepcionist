@@ -1,22 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { test } from "@playwright/test";
+import { dbContainer } from "./stack";
 
 // THE ADMIN PATH, as in tests/integration/conftest.py `run_admin_sql`: one `psql -U postgres`
 // inside the local db container. No credential, no service-role key; it works only where the local
 // stack runs. Used for cleanup and for counting rows, never to make the app do something.
-function container(): string {
-  const config = readFileSync(path.resolve(__dirname, "../../../supabase/config.jsonc"), "utf8");
-  const project = /"project_id"\s*:\s*"([^"]+)"/.exec(config);
-  if (project === null) throw new Error("no project_id in supabase/config.jsonc");
-  return `supabase_db_${project[1]}`;
-}
-
 export function runAdminSql(sql: string, database = "postgres"): string[] {
   const out = execFileSync(
     "docker",
-    ["exec", "-i", container(), "psql", "-U", "postgres", "-d", database].concat([
+    ["exec", "-i", dbContainer(), "psql", "-U", "postgres", "-d", database].concat([
       "-X",
       "-q",
       "-At",

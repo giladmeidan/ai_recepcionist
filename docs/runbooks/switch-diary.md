@@ -24,6 +24,8 @@ Every automatic test runs on a fake Google. This is the one try on the real one,
    `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` in its `.env`. They are only in the owner's main checkout, so this step follows the owner's answer: either
    the session copies those two lines, never printing them, and deletes them after the try; or the owner starts the commit from the main checkout (stop the app, `git fetch`,
    `git switch --detach <commit>`, `make setup`, `APP_ENV=local make start`; afterwards `git switch main`).
+   The chat in step 3 of the try also needs the Claude key (`ANTHROPIC_API_KEY`) there, and spends real money: three short bookings on Haiku, estimated at about two cents in all.
+   It is a secret of its own: copy it only after the owner's separate yes, never print it, and delete it after the try. Without it, do every step that needs no chat.
 3. "סטודיו ניסיון" starts on **our diary**, with no Google and perhaps one appointment ahead. Leave it so. On "צוות": at least two active people, both with hours and a treatment that
    has a length. On "הגדרות המזכירה" booking is on, and it is published.
 
@@ -56,7 +58,7 @@ These need the connection, not the owner. They prove what only the real Google c
 5. **Clean up, in this order:** in our diary cancel every "ניסיון" appointment, then go back to Google: the page names them under "יוסרו מ-Google" and removes them. Delete "ניסיון ספק" and
    "ניסיון שיעור" in Google by hand. Go to our diary again. **Only then** delete the copy of the appointment that was there before the try from Google, and disconnect Google. (Deleted before that last switch, our
    diary would take it as deleted by the owner and cancel the appointment.) Search Google Calendar for "ניסיון": nothing may be left. "סטודיו ניסיון" is on our diary with its old appointment,
-   as it began; the "ניסיון" appointments stay there as cancelled. Stop the app and delete the two copied lines, if they were copied.
+   as it began; the "ניסיון" appointments stay there as cancelled. Stop the app and delete the copied lines (the two Google ones, and the Claude key).
 
 Write what was seen, step by step, in the task file's Verification; screenshots go to `tasks/evidence/T354/` with the account's address masked.
 

@@ -232,6 +232,11 @@ jobs:
           df -h /
           sudo ss -tanp '( sport >= :54320 and sport <= :54329 )' # who holds a port of the stack
 
+      # T393: the page of a failed browser test as text, without what was typed. Nothing is uploaded.
+      - name: The page of a failed browser test
+        if: failure() || cancelled()
+        run: python3 -I scripts/page_at_failure.py
+
   # The one required check. `needs` alone would skip this job when a leg fails, and GitHub counts
   # a skipped required check as passed, so it runs always and decides from the result itself.
   verify:

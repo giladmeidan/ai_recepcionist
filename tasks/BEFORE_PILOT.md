@@ -56,6 +56,8 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   "שיחות" shows a booking at its original time after the desk or the customer moved or cancelled it: `channels` may not
   import `diary`, and the `bookings` row is never changed (since T352 for the desk's changes).
 
+- **T386** `ai` · *the next change to what she says before a booking, and before any pilot salon books on Google*
+  (1) Code shows the booking summary before she has weighed the salon's written rules and team notes. In the `keepable` set (2 January 2027, v12) she booked a first-time colour for tomorrow against "בדיקת רגישות יומיים לפני" (1 run of 3), and in six chats she refused after the customer's yes (three rightly). Accepted by the owner for T386; the fix is to come next: with the summary she names what speaks against the booking, and then code shows none. It changes her prompt, so every set is played again. (2) "יאללה סגור, תודה רבה מאמי!" is still asked again (0 of 3, as on v11).
 - **T344** `ai` · *T352 (she books in the diary), or before v2 (`RECEPTIONIST_V2`) is turned on for anybody*
 
   From the comparison in T344. (1) Done in T352 for a salon on our diary; still open on Google. Who does what on which day is checked by code against the diary, for v1 and v2: v2 booked 8 appointments the salon
