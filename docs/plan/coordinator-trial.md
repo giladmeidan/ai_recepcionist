@@ -153,6 +153,10 @@ In the order they merged. Read as above: GitHub for the merge times and CI, the 
 | T383 | #249 | 13:15 (the yes) | 22:30, from the Mac | 9 h 15 min; a migration; its test set-up used up the Mac's database connections, which took two fixes and two more CI rounds |
 | T373 | #250 | 07:48 (first part), 15:42 (the rest, after #228) | 23:27, from the Mac | 15 h 39 min with the wait for #228; $0.0208 in two paid runs: the first missed (16 of 18, mark 90%), the second passed |
 | T384 | #254 | 18:38 | 00:24 (2 January), from the Mac | 5 h 46 min; a migration; three red CI runs before the first green one (22:03), then #249 and #250 taken in |
+| T391 | #258 | 09:44 (2 January, the yes) | 10:56 | 1 h 12 min; a change to the checks, read and merged by another thread; two CI legs re-run once, both on tests it does not touch |
+| T392 | #259 | 10:36 (the go-ahead) | 11:16 | 40 min; one of those two tests, fixed |
+| T393 | #260 | 10:36 (the go-ahead) | 11:37 | 1 h 1 min; a change to the checks, read and merged by another thread |
+| T386 | #255 | 13:28 (1 January, the yes) | 12:43 (2 January) | 23 h 15 min; $0.9465 in paid runs, stopped three times by a checker that took right sentences for mistakes; the owner accepted one miss |
 
 - **Screens and reads went through alone:** seven of the first ten merged themselves within a minute of green CI, and five of those needed the owner for nothing
   but the one yes to the whole list of tasks (T360 to T371).

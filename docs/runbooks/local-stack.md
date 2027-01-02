@@ -24,7 +24,10 @@ Postgres, `56324` mail, `56328` files), with its own data, keys (`~/.config/aibo
 - **Not in the main checkout:** the owner's app runs there and would show an empty database, so `make up` refuses (T393). A clone counts as one,
   also on a cloud machine: use `git worktree add`. `make start` has fixed ports (3000, 8010) and Google returns to 3000, so one app runs at a time.
 - **A key for paid tests** is not copied: a worktree's `.env` gets it from the owner, whichever stack it uses.
-- **Memory:** about 400 MB for each idle stack on a cloud machine (Linux). On the Mac: not measured yet.
+- **Memory on the Mac** (16 GB, Docker's limit 7.75 GiB; 2 January 2027, at 6618a087): idle, 393 MiB for the second stack just after its first start and 752 MiB for the
+  main one after five days. Busy, `make integration INTEGRATION_GROUP=sources` on the second beside a full suite on the main one: 456 passed, 2 skipped, 3 min 23 s; at most 474
+  and 824 MiB, Docker never under 4.6 GiB free and its swap unused, macOS at least 38% free. So a short group beside a full suite is fine. **Not measured:** two long runs, the
+  full suite's worker, receptionist and isolation tests, or the app, browser tests or a paid test running too. A cloud machine: about 400 MB for each idle stack.
 - **Stop it:** the owner runs `make down STACK=second`; data is kept. A hook refuses it to an agent, like the main one.
 
 ## The file server for documents (T378)
