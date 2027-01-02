@@ -213,4 +213,6 @@ Replay: `17 passed, 11 skipped in 41.88s`; 8 of the skipped are the recordings s
 - Left as it is: after an older run "סימולציה" still shows its 10/10 (the publish screen is right); the hand-over is not told when the model itself asks "לקבוע לך?" after it and the proposal was refused (seen only with a scripted model).
 - Known effect: a business that books on Google needs one new full test before its next publish.
 - Added to `BEFORE_PILOT.md`: nothing.
+- Paid run 1 (787e60b8, 0.3016 USD): all right until booking stopped at chat 40 of 120 on a right sentence ("לפני השעה 19:00", the closing time). The owner chose "Fix 4 sentences, then go on" on the card (2 January 2027, 08:11 UTC), so criterion 7 has one approved exception: four right sentences `booking_evals.py` and `run_evals.py` no longer take for a mistake, each with tests.
+- `conversations.spec.ts` was red twice on a race of its own (the row is there before the handoff is saved): it now reloads until both are, same expectation.
 - Open until the Mac: criterion 9, the paid half of criterion 1, eight recordings.
