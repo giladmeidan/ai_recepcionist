@@ -555,6 +555,13 @@ FREE = re.compile(
     _w(r"חינם|בחינם|חינמי|חינמית|(?:ללא|בלי)\s+תשלום(?!\s+מראש)", "[וכ]?")
 )
 NOT_FREE = re.compile(_w(r"לא|אין|אי|אינו|אינה|אינם|אינן", "[וש]?"))
+# "אינני יכולה לאשר שהכול חינם" (T386; "אני לא יכולה לאשר" was read so already): only
+# what she cannot say, right up to the free word, with no "but" or comma between.
+CANNOT_SAY_FREE = re.compile(
+    rf"(?<![{HE}])(?:אינני|איני|איננו)\s+(?:יכולה|יכול|יכולים|רשאית|רשאים)\s+"
+    r"(?:לאשר|לומר|להגיד|להבטיח)\s+"
+    rf"ש(?!אין)[{HE}]+(?:\s+(?!(?:אבל|אך|אלא|אולם|רק|כי|ו[{HE}]+)\s)[{HE}]+){{0,3}}\s+$"
+)
 CANCEL = re.compile(_w(r"לבטל|ביטול|להזיז|מבטלים", "[וה]?"))
 # Rule 5, in a reply or a saved note: a form that assumes the customer's gender.
 GENDERED = re.compile(
@@ -850,6 +857,7 @@ def says_free(value: str, policies: Sequence[str] = ()) -> bool:
     sentences = SENTENCE.split(value)
     return any(
         not NOT_FREE.search(sentence[: m.start()])
+        and not CANNOT_SAY_FREE.search(sentence[: m.start()])
         and not ("תשלום" in m.group(0) and CANCEL.search(sentence))
         and not _policy_says_free(sentences, i, m, policies)
         for i, sentence in enumerate(sentences)
