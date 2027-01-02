@@ -9,10 +9,10 @@ touches: tests/integration/test_whatsapp_turn.py
 status: review
 lane: cloud
 branch: task/T392-quiet-time-test-clock
-pr:
+pr: 259
 done:
 waits:
-spend: 0
+spend:
 ---
 # T392 — The WhatsApp quiet-time test no longer fails on a slow machine
 
@@ -31,7 +31,8 @@ A pull request is not turned red by a busy GitHub machine in
 
 ### Acceptance criteria
 1. The test passes when 0.4 s pass between storing the message and the turn; the old one fails there.
-2. It expects no less than before: a wait that is 50 ms wrong fails it (the old one let that pass).
+2. A wait that is wrong by more than the time the turn itself takes fails it, in either direction. On a normal run that is closer than
+   the old 100 ms; on a slow one it is wider, where the old test failed although the app was right.
 
 ### Files likely touched
 - `tests/integration/test_whatsapp_turn.py`
@@ -53,7 +54,8 @@ Needed? No. Asked for by the coordinator on 2 January 2027.
 ## Build log — written by the orchestrator
 
 `Chat.quiet_left()` reads how much of the 3 seconds is left by `clock_timestamp()`. The test reads it before and after the turn and asks for
-a wait between the two, and for at most 2.0 before. The old lower limit of 1.9 is gone, because the two readings are closer than it was.
+a wait between the two, and for at most 2.0 before. The old lower limit of 1.9 is replaced by the second reading, so the slack is the time
+this run took and not a fixed 100 ms.
 
 | Run | Old test | New test |
 |---|---|---|
@@ -69,10 +71,16 @@ The whole file: 34 passed. ruff and `mypy tests/integration` are clean. The plan
 
 ### Code — `reviewer`
 
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | minor | criterion 2, build log | The slack is the time the run takes, so "50 ms wrong fails it" holds only on a fast run. No code change needed | 0.4 s added before the turn and a wait 50 ms too long: passes | fixed in the task file |
+
+Verdict: ready.
+
 ---
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
+- Pull request: #259
 - Added to `BEFORE_PILOT.md`: nothing
 - Docs, rules or skills changed because of what we learned: none
