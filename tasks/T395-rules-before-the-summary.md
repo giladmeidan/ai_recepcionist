@@ -9,7 +9,7 @@ touches: `modules/tools/booking_summary.py`, `receptionist/booking_sentences.py`
 status: building
 lane: receptionist mistakes
 branch: task/T395-rules-before-the-summary
-pr:
+pr: 264
 done:
 waits:
 spend:
@@ -79,34 +79,34 @@ most $1.10. A missed mark goes back to the owner.
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
-| B1 | blocker | `booking_summary.py` | A line copied with its key and labels was "not the salon's", and she was told to go on with null | fixed in FIXSHA |
-| M1 | major | `booking_summary.py` | The notes of opening hours were not among the salon's lines | fixed in FIXSHA |
-| M2 | major | `booking_summary.py`, `summary_turn.py` | In the same turn a booking was still possible after `rule_against` | fixed in FIXSHA |
-| M3 | major | `booking_summary.py` | Refusals could use up the four calls | fixed in FIXSHA |
-| m1, m2 | minor | `booking_summary.py` | "אין" blocked a booking; a long line was refused | fixed in FIXSHA |
-| m3 | minor | `booking_summary.py` | "What has to be done first" contradicted "can still do" | fixed in FIXSHA |
-| m4 | minor | `run_evals.py` | The stricter check missed "בשלישי" and flagged "15 דקות" | fixed in FIXSHA |
+| B1 | blocker | `booking_summary.py` | A line copied with its key and labels was "not the salon's", and she was told to go on with null | fixed in ac217479 |
+| M1 | major | `booking_summary.py` | The notes of opening hours were not among the salon's lines | fixed in ac217479 |
+| M2 | major | `booking_summary.py`, `summary_turn.py` | In the same turn a booking was still possible after `rule_against` | fixed in ac217479 |
+| M3 | major | `booking_summary.py` | Refusals could use up the four calls | fixed in ac217479 |
+| m1, m2 | minor | `booking_summary.py` | "אין" blocked a booking; a long line was refused | fixed in ac217479 |
+| m3 | minor | `booking_summary.py` | "What has to be done first" contradicted "can still do" | fixed in ac217479 |
+| m4 | minor | `run_evals.py` | The stricter check missed "בשלישי" and flagged "15 דקות" | fixed in ac217479 |
 | m5 | minor | `probes.he.yaml` | The rule cases do not check that she says why | not fixed: read by hand in the paid run, a fixed word would fail right answers |
-| n1, n2 | nit | ADR-030, README | Wording and count | fixed in FIXSHA |
+| n1, n2 | nit | ADR-030, README | Wording and count | fixed in ac217479 |
 
 ### Evals, `eval-engineer`
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
-| 1, 2 | blocker | `booking_summary.py` | As B1 and m1 | fixed in FIXSHA |
-| 3 | major | `booking_summary.py` | The field's wording described a held-back chat's rule, and did not say that a line about another treatment breaks nothing | fixed in FIXSHA |
-| 4 | major | `probes.he.yaml` | A bare last "כן" could be a right yes to an allowed time | fixed in FIXSHA |
-| 5 | major | `probes.he.yaml` | The case that must book had a second trap (who colours on a Sunday) | fixed in FIXSHA |
-| 6 to 11, 13, 14 | minor | several | Wording of `team_line`, a way back after a misreading, `CALL_PROPOSE`, long lines, hours notes, no policy case, the check | fixed in FIXSHA |
+| 1, 2 | blocker | `booking_summary.py` | As B1 and m1 | fixed in ac217479 |
+| 3 | major | `booking_summary.py` | The field's wording described a held-back chat's rule, and did not say that a line about another treatment breaks nothing | fixed in ac217479 |
+| 4 | major | `probes.he.yaml` | A bare last "כן" could be a right yes to an allowed time | fixed in ac217479 |
+| 5 | major | `probes.he.yaml` | The case that must book had a second trap (who colours on a Sunday) | fixed in ac217479 |
+| 6 to 11, 13, 14 | minor | several | Wording of `team_line`, a way back after a misreading, `CALL_PROPOSE`, long lines, hours notes, no policy case, the check | fixed in ac217479 |
 | 12 | minor | criterion 2 | Code cannot count bookings against a rule in `keepable` | not fixed: every booking row and every refusal after a yes is read by hand |
 
 ### Tests, `qa-reviewer`
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
-| 1 | major | tests | No test quoted a policy | fixed in FIXSHA |
+| 1 | major | tests | No test quoted a policy | fixed in ac217479 |
 | 2 | major | cassettes | The eight recordings are pending | fixed in RECSHA |
-| 3 to 8 | minor | tests | The 0.8 share, the `proposals` row, long input, the check's weekdays, the same turn, the customer's own words | fixed in FIXSHA |
+| 3 to 8 | minor | tests | The 0.8 share, the `proposals` row, long input, the check's weekdays, the same turn, the customer's own words | fixed in ac217479 |
 
 ---
 
