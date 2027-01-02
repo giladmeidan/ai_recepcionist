@@ -29,6 +29,7 @@ import { AppointmentRows } from "./diary-list";
 import { AffectedList } from "./diary-staff-time-off";
 import type { Treatment } from "./diary-staff-screen";
 import { PhoneLink, useDayText, useWhen } from "./diary-text";
+import { WaitlistButton } from "./diary-waitlist-count";
 import { TeamIcon } from "./team-icon";
 
 // "יומן" (T349, the booking diary's second screen): one day of the business. From `md` a column per person; below it a
@@ -56,6 +57,7 @@ export function DiaryScreen({
   gift = null,
   timeOff,
   dated,
+  waitlist = false,
 }: {
   businessId: string;
   timeZone: string;
@@ -76,6 +78,8 @@ export function DiaryScreen({
   timeOff: TimeOffView[];
   // The business's opening hours as the Brain holds them; only the dated ones count here.
   dated: DatedDay[];
+  // The salon keeps a waiting list (T394), and the diary is open to change.
+  waitlist?: boolean;
 }) {
   const desk = books && locked === null;
   const manage = edits && locked === null;
@@ -154,9 +158,11 @@ export function DiaryScreen({
   };
   const closeChosen = () => setChosen((now) => now && { ...now, open: false });
 
-  const actions = staff.length > 0 && (manage || desk) && (
+  const actions = ((staff.length > 0 && (manage || desk)) || waitlist) && (
     <>
-      {manage && (
+      {/* The day is read again after every change here: then how many fit is asked again too. */}
+      {waitlist && <WaitlistButton businessId={businessId} draw={appointments} />}
+      {staff.length > 0 && manage && (
         <Button
           type="button"
           variant="secondary"
@@ -168,7 +174,7 @@ export function DiaryScreen({
           {t("block")}
         </Button>
       )}
-      {desk && (
+      {staff.length > 0 && desk && (
         <Button
           type="button"
           onClick={() => {

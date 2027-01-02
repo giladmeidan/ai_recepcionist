@@ -31,6 +31,13 @@ export type FreeTimesState =
 export const bookableDay = (day: string, today: string) =>
   day >= today && day <= addDays(today, DAYS_AHEAD);
 
+// A choice as the times that were read hold it, or null when they do not hold it any more. Until they are read it stands.
+export function stillFree(choice: FreeChoice | null, free: FreeTimesState): FreeChoice | null {
+  if (choice === null || free.status !== "ready") return choice;
+  const at = Date.parse(choice.startsAt);
+  return free.times.find((one) => Date.parse(one.startsAt) === at) ?? null;
+}
+
 export function useFreeTimes(
   businessId: string,
   timeZone: string,

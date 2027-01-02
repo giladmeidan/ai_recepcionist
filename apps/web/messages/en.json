@@ -246,7 +246,11 @@
         "minutes": "{count, plural, one {# minute ago} other {# minutes ago}}",
         "hours": "{count, plural, one {# hour ago} other {# hours ago}}",
         "days": "{count, plural, one {# day ago} other {# days ago}}"
-      }
+      },
+      "waitlist": "{count, plural, one {One customer on the waiting list fits a free time} other {# customers on the waiting list fit a free time}}",
+      "waitlistText": "The time is not held, so call soon",
+      "waitlistAsking": "Checking the waiting list…",
+      "waitlistUnknown": "We couldn't check the waiting list."
     },
     "today": {
       "title": "Today's appointments",
@@ -3441,7 +3445,8 @@
       "noMove": "This appointment cannot be moved, because the treatment has no length or no longer exists. Cancel it and add a new one.",
       "noPeople": "Nobody on the team does this treatment now.",
       "notMoved": "The appointment was not moved and stays at its old time.",
-      "notAnswered": "Not answered"
+      "notAnswered": "Not answered",
+      "fromWaitlist": "From the waiting list. Moving it closes the request."
     },
     "new": {
       "title": "New appointment",
@@ -3468,7 +3473,8 @@
         "phone": "That phone number is not valid.",
         "time": "This time was not accepted. Choose another.",
         "form": "These details were not accepted. Check them and try again."
-      }
+      },
+      "fromWaitlist": "From the waiting list. Saving closes the request."
     },
     "times": {
       "title": "Free times",
@@ -3520,7 +3526,8 @@
       "mark_kept": "Another appointment is booked in this time now, so the no-show mark stays.",
       "gift_off": "The gift is turned off now, so nothing was saved.",
       "gift_not_due": "No gift is due on this appointment any more, so nothing was saved.",
-      "gift_not_started": "The gift can be marked only from the day of the appointment."
+      "gift_not_started": "The gift can be marked only from the day of the appointment.",
+      "waitlist_gone": "This request is no longer on the waiting list, because it was booked or removed, so nothing was saved. Close this and check the list and the diary."
     },
     "setup": {
       "pageTitle": "Booking settings – AI Business OS",
@@ -4202,6 +4209,134 @@
       },
       "listReady": "The check is done, and the list is ready.",
       "checked": "The check is done."
+    },
+    "waitlist": {
+      "pageTitle": "Waiting list – AI Business OS",
+      "title": "Waiting list",
+      "lead": "Customers who found no time that suits them. When something opens they are not sent a message, so you call them.",
+      "loadError": "We could not load the waiting list.",
+      "readOnly": "You can only view this list.",
+      "toDiary": "Back to the diary",
+      "add": "Add by hand",
+      "button": {
+        "label": "Waiting list",
+        "waiting": "{count, plural, one {# person waiting} other {# people waiting}}",
+        "fits": "{count, plural, one {# fits now} other {# fit now}}"
+      },
+      "none": {
+        "off": "The waiting list is off. It is turned on in the booking settings.",
+        "google": "This business books in Google Calendar, and the waiting list works only with our own diary.",
+        "paused": "The diary is paused until the move to Google is finished, and so is the waiting list. The requests are kept.",
+        "toSettings": "To the booking settings",
+        "toSwitch": "Finish the move"
+      },
+      "offMeanwhile": "The waiting list is off now, so nothing was saved.",
+      "emptyTitle": "Nobody is on the list",
+      "emptyText": "When no time suits a customer, add their name, phone and days here. As soon as a free time fits, you see it here.",
+      "emptyReader": "When somebody waits for an appointment, the request shows here.",
+      "fitsTitle": "Fit a free time now",
+      "fitsLead": "The time is not held. Call, and if it suits them book it during the call, and only then confirm. Whoever's request ends first is at the top.",
+      "fitsNone": "No free time suits anyone who is waiting right now.",
+      "waitingTitle": "Still waiting · {count}",
+      "waitingLead": "A request is deleted by itself after its last day.",
+      "moment": "{day}, {time}",
+      "anybody": "With anyone",
+      "inactive": "(not active)",
+      "noService": "A treatment that no longer exists",
+      "noFitEver": "The treatment has no length or no longer exists, so no time will be found.",
+      "there": "Has an appointment on {when}",
+      "freeNow": "Free now:",
+      "call": "Call {name}, {phone}",
+      "called": "I called",
+      "calledAbout": "About {when} to {until}",
+      "calledToday": "You called today, {time}",
+      "calledOn": "You called on {day}, {time}",
+      "undoCall": "Undo",
+      "book": "Book",
+      "move": "Move",
+      "another": "New appointment",
+      "remove": "Remove",
+      "removeLabel": "Remove from the list: {name}",
+      "removeTitle": "Remove {name} from the list?",
+      "removeText": "The name and the phone number are deleted from the list. This cannot be undone, but you can add them again. No message is sent.",
+      "removeConfirm": "Remove",
+      "keep": "Cancel",
+      "listed": "{name} is on the waiting list: {asked}.",
+      "cut": "A request can wait up to a month ahead, so it was saved only until {last}.",
+      "replaced": "There was already a request from this number for this treatment. The new one replaced it.",
+      "unlisted": "{name} is no longer on the waiting list. No message was sent.",
+      "closed": "The request is off the waiting list.",
+      "asked": {
+        "any": "Any time that opens, until {last}",
+        "anyBefore": "Any time that opens before {day}",
+        "thisWeek": "This week, until {last}",
+        "nextWeek": "Next week, {first} to {last}",
+        "until": "Until {last}",
+        "range": "{first} to {last}",
+        "day": "Only on {day}",
+        "weekdays": "{count, plural, other {only on {days}}}",
+        "from": "from {from}",
+        "before": "before {until}",
+        "between": "between {from} and {until}"
+      },
+      "since": {
+        "today": "waiting since today",
+        "yesterday": "waiting since yesterday",
+        "weekday": "waiting since {day}",
+        "date": "waiting since {day}"
+      },
+      "form": {
+        "title": "Add to the waiting list",
+        "cancel": "Cancel",
+        "save": "Add to the list",
+        "anybody": "With anyone",
+        "when": "When does it suit",
+        "any": "Any time that opens",
+        "days": "Certain days",
+        "anyHint": "Any time that opens in the coming month, until {last}.",
+        "presses": "Quick choice",
+        "presets": {
+          "thisWeek": "This week",
+          "nextWeek": "Next week",
+          "nextMonth": "The next month"
+        },
+        "first": "From",
+        "last": "Until",
+        "daysHint": "A request can wait up to a month ahead.",
+        "narrow": "Only certain hours or weekdays (optional)",
+        "from": "Starts from",
+        "until": "Starts before",
+        "weekdays": "Days of the week",
+        "weekday": "{day}",
+        "weekdaysHint": "With none marked, every day suits.",
+        "problems": {
+          "nameRequired": "A name is needed.",
+          "phoneRequired": "A phone number is needed.",
+          "serviceRequired": "Choose a treatment.",
+          "daysRequired": "Choose the first and the last date.",
+          "daysOrder": "The last date must be the same as the first or after it.",
+          "daysPast": "These days have passed.",
+          "daysFar": "A request can wait up to a month ahead. Choose a closer date.",
+          "hoursOrder": "The second time must be after the first.",
+          "name": "The name was not accepted. Check it and try again.",
+          "phone": "The phone number is not valid.",
+          "service": "Nobody can wait for this treatment: it has no length or no longer exists.",
+          "person": "The person you chose does not do this treatment right now.",
+          "nobodyWorks": "Nobody who does this treatment works on these days. Choose other days or another person.",
+          "hours": "The times were not accepted. Check them and try again.",
+          "form": "The details were not accepted. Check them and try again."
+        }
+      },
+      "switch": {
+        "title": "When no time suits",
+        "label": "Waiting list",
+        "hint": "A list in the diary of customers who wait for a free time. The change is saved at once.",
+        "adds": "You add customers to the list. The receptionist does not offer it yet.",
+        "message": "When a time opens, no customer is sent a message. You see who fits in the diary and on the overview, and call.",
+        "off": "When it is off, requests are kept until their last day, and show again if you turn it on before then.",
+        "open": "To the waiting list",
+        "kinds": "A request is for any time that opens or for certain days, up to a month ahead, and then it is deleted by itself."
+      }
     }
   }
 }

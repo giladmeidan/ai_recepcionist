@@ -54,6 +54,7 @@ export default async function DiarySettingsPage({ params }: Props) {
       manage={canEdit(business.business.role)}
       category={business.business.category}
       settings={rulesOf(settings.settings)}
+      waitlist={settings.settings.mode === "own" ? settings.settings.waitlist : null}
       templates={list.templates}
       defaults={rulesOf(list.defaults)}
       services={brain.brain.services.map((service) => ({

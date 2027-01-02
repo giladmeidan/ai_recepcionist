@@ -10,6 +10,7 @@ import { TemplateCards, useTemplateText } from "./diary-settings-cards";
 import { RulesForm } from "./diary-settings-form";
 import { TemplateReview } from "./diary-settings-review";
 import { useRuleText } from "./diary-settings-text";
+import { WaitlistSwitch } from "./diary-waitlist-switch";
 
 // "הגדרת התורים" (T350): with no template chosen and no rule changed, the ready templates and a way to start without
 // one; after that the form of every rule. Picking a template shows its review first. An operator and a viewer read the
@@ -93,6 +94,7 @@ export function DiarySettingsScreen({
   manage,
   category,
   settings,
+  waitlist = null,
   templates,
   defaults,
   services,
@@ -102,6 +104,8 @@ export function DiarySettingsScreen({
   manage: boolean;
   category: BusinessView["category"];
   settings: Rules;
+  // Whether the waiting list is on (T394); null on Google, where there is none.
+  waitlist?: boolean | null;
   templates: Template[];
   defaults: Rules;
   services: Service[];
@@ -169,6 +173,10 @@ export function DiarySettingsScreen({
       </Button>
     );
 
+  const waitlistCard = waitlist !== null && (
+    <WaitlistSwitch businessId={businessId} manage={manage} on={waitlist} />
+  );
+
   return (
     <main className="flex flex-col gap-4">
       <PageHeader
@@ -202,20 +210,27 @@ export function DiarySettingsScreen({
           }}
         />
       ) : cards ? (
-        <TemplateCards
-          templates={templates}
-          category={category}
-          current={settings.template}
-          onChoose={(template) => go({ template })}
-        />
+        <>
+          <TemplateCards
+            templates={templates}
+            category={category}
+            current={settings.template}
+            onChoose={(template) => go({ template })}
+          />
+          {/* Before anything was chosen these cards are the page, and the list does not wait for a template. */}
+          {fresh && waitlistCard}
+        </>
       ) : (
-        <RulesForm
-          businessId={businessId}
-          manage={manage}
-          settings={settings}
-          service={services[0]?.name ?? null}
-          onUnsaved={setUnsaved}
-        />
+        <>
+          {waitlistCard}
+          <RulesForm
+            businessId={businessId}
+            manage={manage}
+            settings={settings}
+            service={services[0]?.name ?? null}
+            onUnsaved={setUnsaved}
+          />
+        </>
       )}
       {manage && (
         <ConfirmDialog
