@@ -21,16 +21,14 @@ the Brain ("מוח עסקי"), filled from suggestions, documents and websites, 
 "שיחות" on a phone, what waits to be published, the go-live checklist, "סקירה"), T371 (the menu, with no full reload), T364 (the setup saves one-off days and extra charges),
 T367 (find a customer by name or number), T370 (the setup after publishing), T368 ("שיחת ניסיון" on the draft), T369 and T385 (a small change goes live after a short test, ADR-036: at most 3 changes of a price, a length or a day's hours; in our diary it asks for a time the team works). The full test asks for such a time too (T387). Neither choice of times was tried on the real model.
 **Production review** (2027-01-01, T378 to T384). Merged: T380 ("שיחות", its badge and "סקירה" stay fast with thousands of customers), T379 (a customer's reply never waits behind a file reading; two workers, ADR-047), T378 (the browser sends a document straight to file storage, S3-like, no vendor chosen or tried), T388 (two customers asking for one hour at once on a Google salon), T381 (somebody is told when she stops working; no real mail account yet, T382), T383 (two copies of the server share the same limits, counted in the database; tried on one machine only, ADR-050), T384 (old data can be deleted on time and one customer erased, ADR-053, `docs/runbooks/keeping-data.md`; **deletion is off**, turning it on is always the owner's own yes).
-**Tests side by side** (2027-01-02): a second local stack for short tests (T391, `make up STACK=second` in a worktree, never in the main checkout; its slot first;
-`docs/runbooks/local-stack.md`), running on the Mac. Full suites stay on the main one, by the owner's choice.
+**A second local stack for short tests** (T391, on the Mac too): `make up STACK=second` in a worktree, its slot first (`docs/runbooks/local-stack.md`). Full suites stay on the main one (the owner's choice).
 **Billing: T451–T458 and T460 merged** (guide `docs/runbooks/billing.md`); a card is added on a local test page only, no real provider (the owner's later choice), no real money, nothing is ever blocked (`BILLING_ENFORCEMENT=shadow` only).
 
 ## What a new session would get wrong
 
 - **Since 2026-12-28** (T332, T333) a session lands its own work (`land` skill), nobody edits the board or this page for a task, questions go to the inbox
   (`docs/process/workflow.md`, "Coordinator and lanes"). Hooks refuse a force push and `make down` (T334) and only warn of the rest.
-- **T043 (#179, ADR-044) moved the database logins:** the worker logs in as `aibos_worker` (`WORKER_DATABASE_URL`); `aibos_api` can no longer
-  become the job or queue role. The local database has it, so in every checkout bring `main` in and run `make up` once before using the stack.
+- **The worker has its own database login** (T043, ADR-044): in a checkout older than that, bring `main` in and run `make up` once before using the stack.
 - **Phase B, the cloud (T336–T339):** a cloud machine builds a task, CI is the gate (`docs/runbooks/cloud-sessions.md`). Name its branch `task/T###-slug`:
   `flow.py land` reads no other (#187 became #192). Evals on GitHub (`docs/runbooks/evals-on-github.md`) test `main` only.
 - **The coordinator is the owner's Claude Project since 2026-12-30**, its five trial tasks are done, and more since (`docs/plan/coordinator-trial.md`). A session in the app is a lane or does a Mac job.
@@ -43,9 +41,8 @@ T367 (find a customer by name or number), T370 (the setup after publishing), T36
 
 ## Next
 
-1. **In flight** (`make flow` is the truth): T354 (#257, a salon switches to our diary and back): built, its merge waits for the owner's yes (T354-3) and a try with the real Google on the
-   Mac. T394 (#261, the salon's waiting list): in review, after T354. T386's follow-up (she weighs the written rules before the summary), T374 (she tells customers about the gift),
-   T355 (the price): **not approved**; T356 waits for the pilot.
+1. **In flight** (`make flow` is the truth): T354 (#257, switching to our diary and back): built; waits for the owner's yes (T354-3) and a try with the real Google on the Mac. T394 (#261, the waiting list): in review, after T354.
+   **Not approved:** T386's follow-up (the written rules before the summary), T374 (customers hear about the gift), T355 (the price). T356 waits for the pilot.
 2. `plan-phase` 4 (Pilot). Every row there is paid or needs an owner account: plan first, build nothing without the owner's yes.
    Before the first real salon: the phone run and T331's cleanup against the real Google (`tasks/BEFORE_PILOT.md`, T313), T322 (WhatsApp cost),
    then T232 (a salon's own number, 360dialog: the owner's yes).
@@ -58,7 +55,6 @@ the inbox: the diary's price (₪49 a month is only a suggestion) and whether th
 
 ## Known issues (not blocking)
 
-- CI on GitHub's machines: `make up` port clash (again on #207 and #217); "Install Playwright's Linux libraries" hung 14 minutes on #209 and has no time limit of its own in `ci.yml` (Guarded; no task yet). A re-run passed both times.
-- The browser test of a declined card (`billing.spec.ts:271`) timed out on #249 and #258 and passed when run again; cause unknown. Since T393 the log of a failed browser test shows the page.
+- CI on GitHub's machines: `make up` port clash (again on #207 and #217); "Install Playwright's Linux libraries" hung 14 minutes on #209 and has no time limit of its own in `ci.yml` (Guarded; no task yet). A re-run passed both times. The declined-card browser test (`billing.spec.ts:271`) timed out on #249 and #258, then passed; cause unknown, and the log now shows the page (T393).
 - The eval-tool tests fail in a worktree whose `.env` has no `APP_ENV=local` (one also wants a model key); CI passes them.
 - T223: "בטלефון" (Cyrillic in Hebrew) seen once; a not-known turn showed a sources panel; `make demo-brain FRESH=1` empties the demo account.
