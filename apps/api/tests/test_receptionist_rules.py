@@ -25,7 +25,7 @@ from aibos_api.modules.receptionist.prompt import (
     render_wishes,
 )
 from aibos_api.modules.snapshots.document import SnapshotDocument
-from aibos_api.modules.tools import describe_booking_tools, describe_tools
+from aibos_api.modules.tools import describe_summed_booking_tools, describe_tools
 
 SERVICE = uuid.UUID(int=7)
 
@@ -102,7 +102,7 @@ def everything_the_model_reads() -> str:
         [
             *(b.text for b in prompt.system),
             *(t.description for t in describe_tools()),
-            *(t.description for t in describe_booking_tools()),
+            *(t.description for t in describe_summed_booking_tools(summary_shown=True)),
             loop.CORRECTION_START,
             loop.CORRECTION_CLAIM,
             loop.CORRECTION_NEED_NAME_AND_PHONE,

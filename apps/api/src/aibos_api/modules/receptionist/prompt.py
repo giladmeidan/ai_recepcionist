@@ -113,6 +113,16 @@ runs she said "saved" with nothing saved, and kept leads nobody was offered:
 rule 2's refusal of a tool call the data asks for. Two explanations of 6(a) and cuts in
 rules 6, 7, 8, 10 and 11 pay for all this under the cap.
 It is a prompt, not a guarantee: the team is free text, so no code checks it.
+
+`receptionist-v12` (T386, `booking_sentences`) is what a turn that may book on a
+calendar that knows no people sends (Google's, the demo's, a simulation's), and only
+such a turn: code writes the summary and the yes books it, so the head of rule 6's
+booking part, its (b), the places that speak of a read-back of hers
+(`booking_sentences._PLACES`), the end of `EARLIER_HEAD`, `<reply_language>` after a
+lone "ok" or a name (`language.spoken_language`) and the booking line of the permissions
+block are others, `propose_booking` is shown, and `create_booking` only once a summary
+was shown in the chat: the one change of the saved prefix within a chat. A turn that
+cannot book still sends v11.
 """
 
 import json
@@ -124,6 +134,11 @@ from typing import Any
 
 from aibos_api.modules.llm import Message, SystemBlock, ToolSpec
 from aibos_api.modules.receptionist import change_sentences, texts
+from aibos_api.modules.receptionist.booking_sentences import (
+    BOOKING_PROMPT_VERSION,
+    with_summary_earlier,
+    with_summary_rule,
+)
 from aibos_api.modules.receptionist.configuration import render_configuration
 from aibos_api.modules.receptionist.diary_sentences import (
     DIARY_PROMPT_VERSION,
@@ -134,6 +149,7 @@ from aibos_api.modules.receptionist.language import (
     HEBREW,
     reply_language,
     reply_language_block,
+    spoken_language,
 )
 from aibos_api.modules.receptionist.models import (
     MAX_CHOICE_CHARS,
@@ -151,11 +167,13 @@ from aibos_api.modules.receptionist.models import (
 )
 from aibos_api.modules.snapshots.document import OutsideHours, SnapshotDocument
 from aibos_api.modules.tools import (
+    PERMISSION_BOOK,
     CalendarPort,
     EarlierBooking,
     PeopleRules,
     PresentAppointment,
     business_zone,
+    chat_permissions,
     chat_tools,
     describe_change_tool,
     is_open_now,
@@ -335,6 +353,7 @@ def _with_change_rule(rules: str) -> str:
 
 
 RULES_WITH_CHANGE = _with_change_rule(RULES)
+RULES_WITH_SUMMARY = with_summary_rule(RULES)
 
 WISHES_HEADER = (
     "The owner's wishes (tone, topics to avoid, when to hand over to a person; "
@@ -724,6 +743,7 @@ EARLIER_HEAD = (
     "it lists (its service, day and time) and ask whether this is an additional "
     "booking."
 )
+EARLIER_HEAD_WITH_SUMMARY = with_summary_earlier(EARLIER_HEAD)
 EARLIER_HELD = "the calendar holds it at this time"
 EARLIER_UNCONFIRMED = (
     "not confirmed: the calendar could not be checked, so this is from the salon's "
@@ -739,10 +759,15 @@ def _quoted(value: str) -> str:
 
 
 def earlier_block(
-    bookings: Sequence[EarlierBooking], time_zone: str, *, more: bool = False
+    bookings: Sequence[EarlierBooking],
+    time_zone: str,
+    *,
+    more: bool = False,
+    summed: bool = False,
 ) -> str:
     """The block of decision 4: one line per booking, in the order given (nearest
-    first), at the salon's own time; an empty string when there is none."""
+    first), at the salon's own time; an empty string when there is none. `summed`:
+    code's summary names them (T386)."""
     if not bookings:
         return ""
     zone = business_zone(time_zone)
@@ -759,7 +784,7 @@ def earlier_block(
         lines.append(EARLIER_MORE)
     return (
         "<earlier_bookings>\n"
-        + EARLIER_HEAD
+        + (EARLIER_HEAD_WITH_SUMMARY if summed else EARLIER_HEAD)
         + "\n"
         + "\n".join(lines)
         + "\n</earlier_bookings>"
@@ -873,12 +898,14 @@ def tool_specs(
     calendar: CalendarPort | None,
     *,
     change: bool = False,
+    summary_shown: bool = False,
 ) -> tuple[ToolSpec, ...]:
     """The tools this chat shows the model: the same for every turn of a chat (they are
     the first thing the cache prefix holds), because the pinned version and the calendar
-    do not change under it. On our own diary `change` adds `propose_change` (T353), by
-    name among the others."""
-    tools = list(chat_tools(document, calendar))
+    do not change under it. Two things do: on our own diary `change` adds
+    `propose_change` (T353), by name among the others, and on a calendar that knows no
+    people `summary_shown` adds `create_booking` (T386)."""
+    tools = list(chat_tools(document, calendar, summary_shown=summary_shown))
     if change:
         tools = sorted([*tools, describe_change_tool()], key=lambda t: t.name)
     return tuple(
@@ -895,6 +922,7 @@ class Prompt:
     index: Mapping[str, Entry]
     # What the calls of this turn are stored under.
     version: str = PROMPT_VERSION
+    language: str = "Hebrew"  # what `<reply_language>` says
 
 
 def build_prompt(
@@ -912,6 +940,7 @@ def build_prompt(
     appointments: Sequence[PresentAppointment] = (),
     more_appointments: bool = False,
     gone: bool = False,
+    summary_shown: bool = False,
 ) -> Prompt:
     """The whole request body of one turn. `history` is the turns before this one. A
     turn that failed leaves its customer message and no reply; a running turn (which
@@ -925,14 +954,21 @@ def build_prompt(
     says of a yes there (T352). `appointments`: the customer's, as the diary has them
     now, where she may move or cancel (T353): the change tool, its sentences and the
     list, with `earlier` (bookings of another calendar) inside it. `gone`: none is ahead
-    and an appointment of this chat's no longer stands."""
+    and an appointment of this chat's no longer stands. `summary_shown`: a reply of this
+    chat ended with a booking summary (T386; `agreed` is said there too)."""
     diary = knows_people(calendar)
+    summed = not diary and PERMISSION_BOOK in chat_permissions(document, calendar)
     change = bool(appointments)
     permissions = render_configuration(
-        document, calendar=calendar is not None, diary=diary, change=change
+        document,
+        calendar=calendar is not None,
+        diary=diary,
+        change=change,
+        summed=summed,
     )
+    rules = RULES_WITH_CHANGE if change else RULES
     system = (
-        SystemBlock(text=RULES_WITH_CHANGE if change else RULES),
+        SystemBlock(text=RULES_WITH_SUMMARY if summed else rules),
         SystemBlock(text=permissions),
         SystemBlock(text=render_wishes(document)),
         SystemBlock(text=render_data(document), cache=True),
@@ -949,7 +985,9 @@ def build_prompt(
         open_now=is_open_now(document, now) if must_know_hours else None,
     )
     wishes = document.preferences
-    language = reply_language(
+    # T386: on a calendar that knows no people a lone "ok" or a name changes nothing.
+    # Every other request stays as it was.
+    language = (spoken_language if summed else reply_language)(
         [*(turn.customer_text for turn in history), text],
         wishes.languages if wishes is not None else [HEBREW],
     )
@@ -958,7 +996,7 @@ def build_prompt(
     booked = (
         appointments_block(appointments, zone, more=more_appointments, others=earlier)
         if change
-        else earlier_block(earlier, zone, more=more_earlier)
+        else earlier_block(earlier, zone, more=more_earlier, summed=summed)
     )
     if gone and not change:
         booked = "\n".join(filter(None, [booked, change_sentences.APPOINTMENT_GONE]))
@@ -979,15 +1017,20 @@ def build_prompt(
         )
     )
     index = entry_index(document)
-    version = DIARY_PROMPT_VERSION if diary else PROMPT_VERSION
+    version = BOOKING_PROMPT_VERSION if summed else PROMPT_VERSION
+    if diary:
+        version = DIARY_PROMPT_VERSION
     if change or gone:
         version = change_sentences.DIARY_CHANGE_PROMPT_VERSION
     return Prompt(
         system=system,
         messages=tuple(messages),
-        tools=tool_specs(document, calendar, change=change),
+        tools=tool_specs(
+            document, calendar, change=change, summary_shown=summary_shown
+        ),
         index=index,
         version=version,
+        language=language,
     )
 
 

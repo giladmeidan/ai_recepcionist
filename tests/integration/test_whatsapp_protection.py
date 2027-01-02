@@ -43,7 +43,9 @@ from tests.integration.test_whatsapp_turn import (  # noqa: F401 - fixtures
     chat,
     engine,
     said,
+    summing,
 )
+from tests.support.salon_languages import answers_in
 from tests.support.throwaway_db import JobPrincipal
 
 pytestmark = pytest.mark.anyio
@@ -285,7 +287,7 @@ async def test_a_fast_booking_of_twelve_turns_is_never_slowed_and_books(
     script += [
         (
             "אפשר תספורת אישה ביום שלישי בעשר?",
-            said("לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, דנה כהן?"),
+            summing(),
             {},
         ),
         ("כן, קבעי", asking(booking("050-9999999")), {}),
@@ -293,7 +295,7 @@ async def test_a_fast_booking_of_twelve_turns_is_never_slowed_and_books(
     assert len(script) == 12
     for index, (text, reply, extra) in enumerate(script):
         chat.inbound(text, **extra)
-        chat.model.queue.append(reply)
+        chat.model.queue += reply if isinstance(reply, list) else [reply]
         if index == 11:
             chat.model.queue.append(
                 said("התור נקבע: שלישי 1.6 בשעה 10:00.", outcome="booked")
@@ -620,12 +622,22 @@ async def test_a_contact_at_her_share_of_the_cap_is_told_once_and_another_is_ans
 
 
 async def test_an_english_customer_gets_the_english_contact_line(chat: Chat) -> None:
+    answers_in(chat.target, chat.business, "he", "en")
     await one_turn(chat, "Hello, how much is a haircut?")
     (conversation,) = chat.chats()
     spend(chat, conversation, "0.30")
     chat.inbound("And a colour, please?")
     await chat.run()
     assert chat.bodies()[-1] == texts.CONTACT_LIMIT["en"]
+
+
+async def test_a_hebrew_only_salon_tells_her_in_hebrew(chat: Chat) -> None:
+    await one_turn(chat, "Hello, how much is a haircut?")
+    (conversation,) = chat.chats()
+    spend(chat, conversation, "0.30")
+    chat.inbound("And a colour, please?")
+    await chat.run()
+    assert chat.bodies()[-1] == LINE
 
 
 async def test_the_contact_line_goes_once_across_her_chats_and_each_contact_has_her_own(

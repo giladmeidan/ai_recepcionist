@@ -51,6 +51,7 @@ SETS = (
     "whatsapp",
     "keepable",
     "diary",
+    "probes",
     "conversation",
     "all",
 )

@@ -27,7 +27,6 @@ from aibos_api.modules.tools.booking import (
     Enter,
     Leave,
     booked_events,
-    describe_booking_tools,
     execute_calendar_tool,
 )
 from aibos_api.modules.tools.booking_proposal import (
@@ -36,6 +35,12 @@ from aibos_api.modules.tools.booking_proposal import (
     card_declined,
     execute_simple_tool,
     numbers_off_card,
+)
+from aibos_api.modules.tools.booking_summary import (
+    SUMMED_TOOLS,
+    agreed_summary,
+    describe_summed_booking_tools,
+    execute_summed_tool,
 )
 from aibos_api.modules.tools.chat import (
     chat_permissions,
@@ -122,6 +127,7 @@ from aibos_api.modules.tools.diary_change_words import (
     unchanged_text,
 )
 from aibos_api.modules.tools.diary_summary import (
+    appointment_text,
     execute_diary_proposal,
     holds_summary,
     is_asked,
@@ -193,6 +199,7 @@ __all__ = [
     "RECONCILE_KEY_PREFIX",
     "REGISTRY",
     "SIMPLE_CALENDAR_TOOLS",
+    "SUMMED_TOOLS",
     "BookingCheck",
     "BookingRecord",
     "BookingSummary",
@@ -239,7 +246,9 @@ __all__ = [
     "ToolResult",
     "Upcoming",
     "accepts_change",
+    "agreed_summary",
     "agreed_time",
+    "appointment_text",
     "as_data",
     "asks_for_change",
     "asks_to_book",
@@ -259,8 +268,8 @@ __all__ = [
     "count_whatsapp_bookings_starting",
     "count_whatsapp_handoff_chats",
     "customer_name_sql",
-    "describe_booking_tools",
     "describe_change_tool",
+    "describe_summed_booking_tools",
     "describe_tools",
     "display_phone",
     "execute",
@@ -268,6 +277,7 @@ __all__ = [
     "execute_change_proposal",
     "execute_diary_proposal",
     "execute_simple_tool",
+    "execute_summed_tool",
     "given_matches_sql",
     "handed_off_sql",
     "hold_handoff",

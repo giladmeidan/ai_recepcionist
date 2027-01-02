@@ -1,5 +1,5 @@
 """What code reads of a turn on our own diary before a reply is sent (T352): that she
-says something was saved (`loop.says_saved`), that the customer has said yes
+says something was saved (`diary_reply.says_saved`), that the customer has said yes
 (`turn.said_yes_to`), and what a reply has wrong (`loop.DiaryLooks.wrong_with`)."""
 
 import asyncio
@@ -13,11 +13,11 @@ from zoneinfo import ZoneInfo
 import pytest
 from aibos_api.modules.receptionist.booking_words import slot_of
 from aibos_api.modules.receptionist.conversations import BegunTurn
+from aibos_api.modules.receptionist.diary_reply import says_saved
 from aibos_api.modules.receptionist.loop import (
     Answer,
     DiaryLooks,
     Surroundings,
-    says_saved,
 )
 from aibos_api.modules.receptionist.models import (
     ActionRecord,

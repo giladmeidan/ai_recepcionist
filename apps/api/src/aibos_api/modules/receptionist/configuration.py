@@ -7,7 +7,7 @@ into the `<receptionist_permissions>` block that rule 6 of `prompt.RULES` points
 Every sentence is ours, chosen by a code: the owner's own words never reach this block
 (they are in `<owner_wishes>`, as data). So the block depends on the pinned version and
 on whether a calendar is there, and on nothing else: it is the same bytes for every turn
-of a chat, and so is the list of tools (`tools.chat_tools`).
+of a chat, and so is the list of tools but for `create_booking` (`tools.chat_tools`).
 
 A version published before Phase 3 has no configuration: it gets the defaults the owner
 has before choosing (Q4): the message and the hand-over on, booking, leads and
@@ -15,7 +15,11 @@ upselling off, outside hours as usual, and the two hand-overs she always had (a 
 asked for, a complaint). A chat on such a version works as in Phase 2.
 """
 
-from aibos_api.modules.receptionist import change_sentences, diary_sentences
+from aibos_api.modules.receptionist import (
+    booking_sentences,
+    change_sentences,
+    diary_sentences,
+)
 from aibos_api.modules.snapshots.document import (
     Configuration,
     HandoffCondition,
@@ -140,11 +144,14 @@ def render_configuration(
     calendar: bool,
     diary: bool = False,
     change: bool = False,
+    summed: bool = False,
 ) -> str:
     """The block of what she may do, for this version and this calendar. `calendar` is
     whether a calendar is there (`tools.chat_permissions` decides the tools the same
     way); `diary` whether it is the salon's own diary, which knows people (T352);
-    `change` whether this customer has an appointment she may move or cancel (T353)."""
+    `change` whether this customer has an appointment she may move or cancel (T353);
+    `summed` whether code writes the booking summary on a calendar that knows no people
+    (T386)."""
     configuration = configuration_of(document)
     lines = [HEADER, "<receptionist_permissions>", TAKE_MESSAGE]
     lines.append(HANDOFF_ON if configuration.handoff else HANDOFF_OFF)
@@ -152,6 +159,8 @@ def render_configuration(
         lines.append(BOOKING_OFF)
     else:
         booking = diary_sentences.BOOKING_ON_DIARY if diary else BOOKING_ON
+        if summed:
+            booking = booking_sentences.BOOKING_ON_SUMMED
         lines.append(booking if calendar else BOOKING_NO_CALENDAR)
         if change:
             lines.append(change_sentences.CHANGE_ON)

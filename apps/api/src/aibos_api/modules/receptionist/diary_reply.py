@@ -38,29 +38,54 @@ _DONE = re.compile(
 )
 
 
+# Hers, of something written down: "רשמתי", "רשמנו את הרגישות ביומן", "I've noted". Not
+# a denial, and not what she offers to do ("לרשום?").
+_SAVED = re.compile(
+    r"(?<![א-ת])(?<!לא )(?<!טרם )(?<!כמו )(?<!כפי )[וש]?"
+    r"(?:רשמתי|רשמנו|שמרתי|שמרנו|ציינתי|ציינו|תיעדתי|תיעדנו|נרשמה?|נשמרה?|הוספתי|הוספנו)"
+    r"(?![א-ת])"
+    r"|\b(?:I|we)(?:'ve|\s+have)?\s+(?:noted|recorded|saved|written|added)\b",
+    re.IGNORECASE,
+)
+
+
+def says_saved(text: str) -> bool:
+    """Does a reply say that something was noted or saved?"""
+    return _SAVED.search(text) is not None
+
+
+def plain_sentences(
+    said: TurnOutput | None, *, claims: Callable[[str], bool]
+) -> list[str]:
+    """Her sentences that leave a summary's one question alone."""
+    return [
+        sentence.strip()
+        for sentence in _SENTENCES.split(shown_text(said.text) if said else "")
+        if sentence.strip()
+        and not has_question(sentence)
+        and not claims(sentence)
+        and not _DONE.search(sentence)
+        and not offers_a_time(sentence)
+    ]
+
+
 def summary_reply(
     said: TurnOutput | None,
     summary: BookingSummary,
     language: str,
     *,
     claims: Callable[[str], bool],
+    first: str = "",
 ) -> TurnOutput:
     """The reply that ends with the summary. `said` is the model's (None: it gave
-    none), `claims` whether a sentence says something was done that was not."""
+    none), `claims` whether a sentence says something was done that was not. `first`:
+    code's own news of what the turn did, above them (T386)."""
     asks = summary_text(summary, language)
     kept: list[str] = []
-    for sentence in _SENTENCES.split(shown_text(said.text) if said else ""):
-        if (
-            not sentence.strip()
-            or has_question(sentence)
-            or claims(sentence)
-            or _DONE.search(sentence)
-            or offers_a_time(sentence)
-        ):
-            continue
-        longer = "\n\n".join([" ".join([*kept, sentence.strip()]), asks])
+    for sentence in [*filter(None, [first]), *plain_sentences(said, claims=claims)]:
+        longer = "\n\n".join([" ".join([*kept, sentence]), asks])
         if len(longer) <= MAX_REPLY_CHARS and summary.accepts(longer):
-            kept.append(sentence.strip())
+            kept.append(sentence)
     return TurnOutput(
         outcome="clarify",
         text="\n\n".join([*([" ".join(kept)] if kept else []), asks]),
