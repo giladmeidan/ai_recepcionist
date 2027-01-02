@@ -178,12 +178,16 @@ export const decisions = (conflicts: BackAppointment[], keeps: Keeps): BackChoic
   });
 
 // What the page has to show before the next press: removals and questions that the owner was not shown. By event for a
-// removal, by version for a question.
-type Asked = Pick<BackView, "removals" | "conflicts">;
+// removal, by version for a question. A view without Google showed no list, so the first one after it is not "new".
+type Asked = Pick<BackView, "google" | "removals" | "conflicts">;
 export const removalKeys = ({ removals }: Pick<BackView, "removals">) =>
   removals.flatMap(({ event_id }) => (event_id ? [event_id] : []));
-const askedKeys = (view: Asked) => [...removalKeys(view), ...view.conflicts.map(keepKey)];
+const askedKeys = (view: Pick<BackView, "removals" | "conflicts">) => [
+  ...removalKeys(view),
+  ...view.conflicts.map(keepKey),
+];
 export const unseenIn = (shown: Asked, now: Asked) => {
+  if (shown.google !== "read") return [];
   const old = new Set(askedKeys(shown));
   return askedKeys(now).filter((key) => !old.has(key));
 };

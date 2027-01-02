@@ -290,12 +290,15 @@ describe("back to Google", () => {
     const series = row("s", { booked: false, google_series: true });
     const before = view({ removals: [row("r")], conflicts: [row("a"), row("b")] });
     const now = {
+      google: "read" as const,
       // A removal is known by its event; a question is about one version of it.
       removals: [row("r", { version: "9" }), row("new")],
       conflicts: [row("a"), row("b", { version: "2" }), series],
     };
     expect(unseenIn(before, before)).toEqual([]);
     expect(unseenIn(before, now)).toEqual(["event-new", "event-b|2", "event-s|1"]);
+    // Google could not be read before: this is the first list, and not a change of one.
+    expect(unseenIn(view({ google: "unreadable" }), now)).toEqual([]);
   });
 
   it.each([
