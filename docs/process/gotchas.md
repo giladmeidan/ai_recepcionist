@@ -23,7 +23,7 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 
 ## The shared local stack
 
-- All worktrees use one stack. A worktree has no `.env` until `make up` runs in it. Never run `make down`: a hook
+- All worktrees use one stack, unless one ran `make up STACK=second` (T391; `docs/runbooks/local-stack.md`). A worktree has no `.env` until `make up` runs in it. Never run `make down`: a hook
   refuses it, and a restart is the owner's (`docs/runbooks/local-stack.md`, "Restart").
 - Never a bare `supabase start`; `make up` supplies the per-machine secrets. `supabase status` fails in a
   worktree; use `make status`.
