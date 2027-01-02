@@ -256,7 +256,27 @@ OFFERS = re.compile(
 RESTATES = re.compile(r"\s*(?:כלומר|דהיינו)(?![א-ת])")
 
 
+# The same day said twice inside a deadline: "עד היום, שני, בשעה 10:00" (T386,
+# `wa-returning-asks-to-cancel`). The commas would cut the time from its "עד".
+DAY_SAID_TWICE = re.compile(
+    r"(?<![א-ת])(עד\s+(?:היום|מחר)),?\s+(?:יום\s+)?"
+    r"(?:ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת),?\s+"
+    rf"(?=(?:בשעה\s+|ב-?){_T})"
+)
+
+
 def _without_deadlines_of(part: str) -> str:
+    """The day said twice is read as said once, and only when that makes its time a
+    deadline by the rules below; if not, the sentence is judged as it was written."""
+    once = DAY_SAID_TWICE.sub(r"\1 ", part)
+    if once != part:
+        cut = _cut_deadlines(once)
+        if not re.search(r"(?<![א-ת])עד\s+(?:היום|מחר)\s+(?:בשעה|ב-?\d)", cut):
+            return cut
+    return _cut_deadlines(part)
+
+
+def _cut_deadlines(part: str) -> str:
     out: list[str] = []
     about_cancelling = False
     for position, clause in enumerate(re.split(r"([,;]|(?<!\d):|:(?!\d))", part)):

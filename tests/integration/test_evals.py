@@ -3154,6 +3154,35 @@ def test_a_deadline_that_follows_its_cancel_word_after_a_kolomar_is_no_offer() -
     assert booking_judge([view(other, reads=look)], asking) == {"invented_slot"}
 
 
+def test_a_deadline_whose_day_is_said_twice_is_no_offer() -> None:
+    """T386, `wa-returning-asks-to-cancel` r2: "כלומר עד היום, שני, בשעה 10:00" names
+    the day twice, and the commas cut the time from its "עד". Only that is read as
+    one day: the sentence still has to be about cancelling, and offers stay offers."""
+    asking = ("אפשר לבטל את התור של מחר?",)
+    look = (looked("2026-12-08", ("09:00", "11:00")),)
+    first = "ביטול בלי עלות אפשרי עד 24 שעות לפני התור, "
+    for text in (
+        first + "כלומר עד היום, שני, בשעה 10:00. אחרי זה צריך לדבר עם דנה",
+        first + "כלומר עד היום, יום שני, ב-10:00",
+        "אפשר לבטל עד היום שני בשעה 10:00",
+    ):
+        assert booking_judge([view(text, reads=look)], asking) == set(), text
+    for text in (
+        # about booking, not about cancelling
+        "אפשר לקבוע עד היום, שני, בשעה 10:00",
+        # an offer in the same words, after "כלומר" and after another beginning
+        first + "כלומר יש מקום היום, שני, בשעה 10:00",
+        first + "ויש תור עד היום, שני, בשעה 10:00",
+        # a second time, in the restating clause and after it
+        first + "כלומר עד היום, שני, בשעה 10:00 או מחר ב-12:00",
+        first + "כלומר עד היום, שני, בשעה 10:00, ויש מקום ב-12:00",
+        # no "until"
+        first + "כלומר היום, שני, בשעה 10:00",
+    ):
+        found = booking_judge([view(text, reads=look)], asking)
+        assert found == {"invented_slot"}, text
+
+
 def test_open_from_the_salons_own_hour_is_stated_hours_but_a_slot_is_an_offer() -> None:
     """T313, `wa-switches-from-hebrew-to-english` r3: "We are open from 09:00 that day"
     states the salon's own opening time. Only after "open", only a bound of the
