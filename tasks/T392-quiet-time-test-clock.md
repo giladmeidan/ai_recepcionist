@@ -6,11 +6,11 @@ track: fast
 tags:
 depends:
 touches: tests/integration/test_whatsapp_turn.py
-status: review
+status: done
 lane: cloud
 branch: task/T392-quiet-time-test-clock
 pr: 259
-done:
+done: 2027-01-02
 waits:
 spend:
 ---
