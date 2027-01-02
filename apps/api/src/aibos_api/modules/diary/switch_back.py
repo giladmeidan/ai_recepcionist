@@ -4,7 +4,9 @@
 go on. `start_back` pauses the diary. `copy_next` brings one small batch of what is
 ahead to Google; the page calls it until nothing is left. `switch_to_google` changes the
 mode, only when Google was just read and has every appointment as it stands here.
-`stay_here` ends the attempt. `leave_without_google` goes back with nothing copied.
+`stay_here` ends the attempt. `leave_without_google` goes back with nothing copied, and
+only where no working connection is: with one she would book in Google without knowing
+what is only here. Google that is slow is still a working connection.
 
 THE PAUSE (`diary_settings.paused_at`) is taken under the diary's write lock, and every
 path that books or changes an appointment asks it under that lock
@@ -22,8 +24,8 @@ appointment may have its old event (`copies.py`):
   - changed there since: a conflict. It is never written over nor removed until the
     owner says so, of that very version.
 An event of ours that no booked appointment ahead stands behind would block its hour in
-Google. It is removed at the very end, after every copy was found there. Only events of
-our own links are ever touched.
+Google. It is removed at the very end, after every copy was found there, and only if the
+page names it: the owner saw it. Only events of our own links are ever touched.
 
 TWO QUESTIONS, for two acts. May we MOVE it (`_untouched`)? Its version is the one we
 last saw, or its time is the appointment's or the one its booking was made at: the title
@@ -33,7 +35,11 @@ made. Anything else is a conflict. A series or an all-day event is never ours fo
 either, and its version is never stored: of a series we only know that it is there.
 
 ANOTHER GOOGLE ACCOUNT holds none of our copies, so each appointment is copied there
-anew; links of the connected account alone count (`copies.py`).
+anew; links of the connected account alone count (`copies.py`). Whose account it is, is
+read before the calendar is handed out and again after it (`_must_reach`).
+
+WHAT DOES NOT GO TO GOOGLE: time off. The view counts what the salon wrote here
+(`time_off`), so that the owner blocks it there.
 
 NO COPY TWICE. The id is written down before Google is called: a booking's own where the
 receptionist made it here (that id was never in Google), else one made from the
@@ -123,6 +129,7 @@ from aibos_api.modules.integrations.calendar_port import (
 )
 from aibos_api.modules.integrations.connections import (
     GoogleCalendars,
+    connection_status,
     google_account,
 )
 from aibos_api.modules.integrations.google_calendar import GoogleCalendar
@@ -218,8 +225,10 @@ async def back_view(
             how = GoogleRead.READ
     except SwitchRefused:
         how = GoogleRead.UNREADABLE
+    async with scope() as session:  # after Google: the look may find it has expired
+        beside = await _beside(session, business_id, now)
     if seen is not None:
-        return _view(paused_at, _plan(seen, ()), len(rows))
+        return _view(paused_at, _plan(seen, ()), len(rows), beside)
     return BackView(
         paused_at=paused_at,
         google=how,
@@ -229,12 +238,39 @@ async def back_view(
         to_move=0,
         removals=[],
         conflicts=[],
-        time_off=0,
-        can_leave=True,
+        time_off=beside.time_off,
+        can_leave=beside.can_leave,
     )
 
 
-def _view(paused_at: datetime | None, plan: _Plan, total: int) -> BackView:
+@dataclass(frozen=True)
+class _Beside:
+    """What the view says that is not about the appointments."""
+
+    time_off: int
+    can_leave: bool
+
+
+async def _beside(
+    session: AsyncSession, business_id: uuid.UUID, now: datetime
+) -> _Beside:
+    time_off = await session.scalar(
+        text(
+            "select count(*) from public.diary_time_off "
+            "where business_id = :b and event_id is null and ends_at > :now"
+        ),
+        {"b": business_id, "now": now},
+    )
+    return _Beside(time_off, await _may_leave(session, business_id))
+
+
+async def _may_leave(session: AsyncSession, business_id: uuid.UUID) -> bool:
+    return await connection_status(session, business_id) != "connected"
+
+
+def _view(
+    paused_at: datetime | None, plan: _Plan, total: int, beside: _Beside
+) -> BackView:
     return BackView(
         paused_at=paused_at,
         google=GoogleRead.READ,
@@ -244,8 +280,8 @@ def _view(paused_at: datetime | None, plan: _Plan, total: int) -> BackView:
         to_move=len(plan.move),
         removals=[_shown(one, event) for one, event in plan.remove],
         conflicts=[_shown(one, event) for one, event in plan.conflicts],
-        time_off=0,
-        can_leave=True,
+        time_off=beside.time_off,
+        can_leave=beside.can_leave,
     )
 
 
@@ -287,12 +323,39 @@ async def _paused(session: AsyncSession, business_id: uuid.UUID) -> datetime:
     return paused_at
 
 
+async def _still_going(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    paused_at: datetime,
+    account: str | None,
+) -> DiarySettings | None:
+    """Take the write lock and ask whether the attempt that began at `paused_at` goes
+    on, with the account it began with. The settings when another page finished it;
+    raises when it ended otherwise."""
+    await require_role(session, business_id, MANAGERS)
+    await take_write_lock(session, business_id)
+    if await read_mode(session, business_id) is Mode.GOOGLE:
+        return await read_settings(session, business_id)
+    if await paused_since(session, business_id) != paused_at:
+        raise SwitchRefused(SwitchReason.NOT_PAUSED)
+    if await google_account(session, business_id) != account:
+        raise SwitchRefused(SwitchReason.GOOGLE)
+    return None
+
+
 async def _must_reach(
-    scope: Scope, business_id: uuid.UUID, google: GoogleCalendars | None
+    scope: Scope,
+    business_id: uuid.UUID,
+    google: GoogleCalendars | None,
+    account: str | None,
 ) -> GoogleCalendar:
+    """The connected calendar, of `account`: its links are the ones the caller read."""
     calendar = await connected_google(scope, business_id, google)
     if calendar is None:
         raise SwitchRefused(SwitchReason.NO_GOOGLE)
+    async with scope() as session:
+        if await google_account(session, business_id) != account:
+            raise SwitchRefused(SwitchReason.GOOGLE)  # connected in this moment
     return calendar
 
 
@@ -540,9 +603,8 @@ async def copy_next(
         made = await bookings.ahead(
             session, business_id, _NEVER, event_ids=event_ids, limit=len(rows) + 1
         )
-    calendar = await _must_reach(scope, business_id, google)
-    if account is None:  # connected in this moment
-        raise SwitchRefused(SwitchReason.GOOGLE)
+    calendar = await _must_reach(scope, business_id, google, account)
+    assert account is not None  # it is the calendar's
     way = _Way(scope, business_id, calendar, bookings, paused_at, account)
     copied = sum(_copied(row, paused_at) for row in rows)
     ids = [row.id for row in rows]
@@ -747,9 +809,11 @@ async def switch_to_google(
     google: GoogleCalendars | None,
     bookings: OwnBookings,
     choices: Sequence[BackChoice] = (),
+    removals: Collection[str] = (),
 ) -> DiarySettings | BackView:
     """Book in Google from now on: the settings then, or the view when something is
-    still missing there, and then the mode is as it was. Google is read now; what was
+    still missing there, or would be removed there and is not among `removals`, the
+    events the owner was shown; then the mode is as it was. Google is read now; what was
     read back before does not count. Pressed again after it changed: the settings."""
     async with scope() as session:
         await require_role(session, business_id, MANAGERS)
@@ -758,7 +822,7 @@ async def switch_to_google(
         paused_at = await _paused(session, business_id)
         account = await google_account(session, business_id)
         rows = await ahead(session, business_id, now, account)
-    calendar = await _must_reach(scope, business_id, google)
+    calendar = await _must_reach(scope, business_id, google, account)
     seen = await _look(scope, business_id, now, rows, calendar, bookings)
     plan = _plan(seen, choices)
     missing = [*plan.add, *(one for one, _ in (*plan.move, *plan.conflicts))]
@@ -769,14 +833,29 @@ async def switch_to_google(
             if one.link is not None and _copied(one, paused_at)
         ]
         async with scope() as session:
-            await take_write_lock(session, business_id)
-            if lost and await paused_since(session, business_id) == paused_at:
-                await unsee(session, business_id, lost)  # so that it is copied again
-        return _view(paused_at, plan, len(rows))
+            done = await _still_going(session, business_id, paused_at, account)
+            if done is not None:
+                return done
+            await unsee(session, business_id, lost)  # so that it is copied again
+            beside = await _beside(session, business_id, now)
+        return _view(paused_at, plan, len(rows), beside)
+    # "Ours" on a conflict was said of an event the owner saw.
+    named = {*removals, *(c.event_id for c in choices if c.keep is Keep.OURS)}
+    if any(event.event_id not in named for _, event in plan.remove):
+        async with scope() as session:
+            done = await _still_going(session, business_id, paused_at, account)
+            if done is not None:
+                return done
+            beside = await _beside(session, business_id, now)
+        return _view(paused_at, plan, len(rows), beside)
     # Everything is there. Now, and only now, what is cancelled here leaves Google.
     try:
         async with asyncio.timeout(READ_SECONDS):
             for first in range(0, len(plan.remove), _AT_ONCE):
+                async with scope() as session:  # nothing goes for an attempt that ended
+                    done = await _still_going(session, business_id, paused_at, account)
+                if done is not None:
+                    return done
                 answers = await asyncio.gather(
                     *(
                         _remove(calendar, event.event_id, event.version)
@@ -794,14 +873,9 @@ async def switch_to_google(
     except (CalendarError, TimeoutError):
         raise SwitchRefused(SwitchReason.GOOGLE) from None
     async with scope() as session:
-        await require_role(session, business_id, MANAGERS)
-        await take_write_lock(session, business_id)
-        if await read_mode(session, business_id) is Mode.GOOGLE:
-            return await read_settings(session, business_id)
-        if await paused_since(session, business_id) != paused_at:
-            raise SwitchRefused(SwitchReason.NOT_PAUSED)
-        if await google_account(session, business_id) != account:
-            raise SwitchRefused(SwitchReason.GOOGLE)
+        done = await _still_going(session, business_id, paused_at, account)
+        if done is not None:
+            return done
         await see(
             session,
             business_id,
@@ -860,7 +934,8 @@ async def leave_without_google(
     scope: Scope, business_id: uuid.UUID, *, confirmed: bool
 ) -> DiarySettings:
     """Back to Google with nothing copied, paused or not, after the owner's own
-    confirmation. Whatever was copied already stays there: it is right."""
+    confirmation. Whatever was copied already stays there: it is right. Refused while a
+    working connection is there, whether or not Google answers now."""
     async with scope() as session:
         await require_role(session, business_id, MANAGERS)
         await take_write_lock(session, business_id)
@@ -868,6 +943,8 @@ async def leave_without_google(
             return await read_settings(session, business_id)
         if not confirmed:
             raise SwitchRefused(SwitchReason.NOT_CONFIRMED)
+        if not await _may_leave(session, business_id):
+            raise SwitchRefused(SwitchReason.GOOGLE_CONNECTED)
         return await _to_google(session, business_id, {})
 
 
@@ -909,7 +986,7 @@ async def stay_here(
     unknown: list[Linked] = []
     gone: list[str] = []
     try:
-        calendar = await connected_google(scope, business_id, google)
+        calendar = await _must_reach(scope, business_id, google, account)
     except SwitchRefused:
         calendar = None
     if calendar is not None:
@@ -953,6 +1030,8 @@ async def _take_back(calendar: GoogleCalendar, one: Linked) -> bool:
     create may still land: its link stays. Raises `_Changed` and `CalendarError`."""
     assert one.link is not None
     event_id, version = one.link.event_id, one.link.version
+    if version == KEPT:  # the owner made it a series: not ours to remove
+        raise _Changed
     if version is None:
         async with _call():
             found = await events_by_id(

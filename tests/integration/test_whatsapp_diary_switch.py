@@ -21,6 +21,7 @@ from aibos_api.modules.diary.calendar_adapter import OwnDiaries
 from aibos_api.modules.diary.models import DiarySettings
 from aibos_api.modules.diary.switch import switch_list, switch_to_own
 from aibos_api.modules.diary.switch_back import (
+    back_view,
     copy_next,
     leave_without_google,
     start_back,
@@ -165,7 +166,8 @@ class Switching(Salon):
         step = await copy_next(**self.way())
         while step.after is not None:
             step = await copy_next(after=step.after, **self.way())
-        done = await switch_to_google(**self.way())
+        shown = [str(r.event_id) for r in (await back_view(**self.way())).removals]
+        done = await switch_to_google(removals=shown, **self.way())
         assert isinstance(done, DiarySettings) and done.mode == "google"
         assert len(self.port.sent) == sent  # criterion 10
 
@@ -337,6 +339,7 @@ async def test_back_without_a_copy_an_appointment_is_not_confirmed(
     await salon.to_ours()
     await salon.books_in_ours()
     await salon.pause()
+    salon.target.sql("update public.integrations set status = 'needs_reconnect'")
     await leave_without_google(salon.owner(), salon.business, confirmed=True)
     a_day_later(salon)
     unconfirmed = line("תספורת אישה", TEN, CUSTOMER, EARLIER_UNCONFIRMED)

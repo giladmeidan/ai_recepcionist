@@ -308,6 +308,7 @@ async def press_finish(
             google=_google(request),
             bookings=_bookings(request),
             choices=body.choices,
+            removals=body.removals,
         )
     if isinstance(done, BackView):
         return BackIncomplete(view=done)
@@ -325,8 +326,9 @@ async def finish_diary_switch_back(
     _session: UserSessionDep,
 ) -> BackAnswer:
     """Book in Google from now on. Google is read first: `outcome` is `switched`, or
-    `incomplete` with what is still missing there, and then the pause goes on. Again
-    after it changed: `switched`. Owner or administrator only."""
+    `incomplete` with what is still missing there, or would be removed there and is not
+    in `removals`, and then the pause goes on. Again after it changed: `switched`. Owner
+    or administrator only."""
     return answer
 
 
@@ -358,11 +360,11 @@ async def press_leave(
         )
 
 
-@router.post("/back/leave", responses=_responses("not_confirmed"))
+@router.post("/back/leave", responses=_responses("not_confirmed, google_connected"))
 async def leave_own_diary(
     settings: Annotated[DiarySettings, Depends(press_leave, scope="function")],
     _session: UserSessionDep,
 ) -> DiarySettings:
-    """Back to Google with nothing copied, on the owner's own confirmation. Owner or
-    administrator only."""
+    """Back to Google with nothing copied, on the owner's own confirmation. Refused
+    while a working connection is there (`can_leave`). Owner or administrator only."""
     return settings

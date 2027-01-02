@@ -21,6 +21,7 @@ from aibos_api.core.db import SessionFactory
 from aibos_api.core.errors import AppError, ErrorCode
 from aibos_api.core.jobs.business import JobScope, business_scope
 from aibos_api.modules.diary import switch as switch_module
+from aibos_api.modules.diary import switch_back as switch_back_module
 from aibos_api.modules.diary.appointments import (
     add_appointment,
     cancel_appointment,
@@ -46,6 +47,7 @@ from aibos_api.modules.diary.switch_back import (
     switch_to_google,
 )
 from aibos_api.modules.diary.switch_models import (
+    BackAppointment,
     BackChoice,
     BackStay,
     BackStep,
@@ -108,6 +110,11 @@ class Back(Salon):
             self.google.scope(), self.business, google=self.google.google
         )
 
+    async def leave(self, confirmed: bool = True) -> DiarySettings:
+        return await leave_without_google(
+            self.google.scope(), self.business, confirmed=confirmed
+        )
+
     def way(self, user: uuid.UUID | None = None) -> dict[str, Any]:
         parts = self._parts(user)
         del parts["settings"]
@@ -123,7 +130,7 @@ class Back(Salon):
     async def go_back(self) -> None:
         await self.start()
         await self.copy_all()
-        done = await self.finish()
+        done = await self.finish(removals=ids((await self.view()).removals))
         assert isinstance(done, DiarySettings) and done.mode is Mode.GOOGLE
 
     # --- the desk, and a customer in a chat ---
@@ -294,6 +301,10 @@ async def connected(
 async def salon(connected: Back) -> Back:
     await connected.move()
     return connected
+
+
+def ids(shown: list[BackAppointment]) -> list[str]:
+    return [str(one.event_id) for one in shown]
 
 
 async def twelve(salon: Back) -> None:
@@ -513,16 +524,66 @@ async def test_her_earlier_bookings_keep_their_events(connected: Back) -> None:
     await salon.start()
     await salon.copy_all()
     assert salon.fake.deletes == []  # only at the end, after every copy is confirmed
+    shown = ids(seen.removals)
     salon.fake.fail("delete", "timeout_after")
-    assert (await refused(salon.finish())).reason is SwitchReason.GOOGLE
+    assert (await refused(salon.finish(removals=shown))).reason is SwitchReason.GOOGLE
     assert salon.mode() == "own" and salon.paused()
-    assert isinstance(await salon.finish(), DiarySettings)
+    assert isinstance(await salon.finish(removals=shown), DiarySettings)
     assert salon.fake.inserts == []
     assert set(salon.standing()) == {same, moved, "lunch"}
     event = salon.fake.events[moved]
     assert (event.start, event.end) == (at(TUESDAY, 15), at(TUESDAY, 16))
     assert event.summary == title
     assert {d["id"] for d in salon.fake.deletes} == {cancelled, missed}
+
+
+async def test_only_what_the_owner_was_shown_leaves_google(connected: Back) -> None:
+    """Panel m1: cancelled here after the page was opened. Nothing is removed, not even
+    the one that was shown, until the owner has seen both."""
+    salon = connected
+    shown, later = [(await salon.booked(hour))[1] for hour in (9, 10)]
+    await salon.move(salon.noa)
+    await salon.cancelled(salon.id_of(shown))
+    seen = ids((await salon.view()).removals)
+    assert seen == [shown]
+    await salon.cancelled(salon.id_of(later))
+    await salon.start()
+    await salon.copy_all()
+    for removals in ([], seen):
+        fresh = await salon.finish(removals=removals)
+        assert isinstance(fresh, BackView) and salon.mode() == "own"
+        assert ids(fresh.removals) == [shown, later] and salon.paused()
+        assert salon.fake.deletes == []
+    assert isinstance(await salon.finish(removals=[shown, later]), DiarySettings)
+    assert salon.standing() == {}
+
+
+async def test_time_off_of_our_diary_is_counted_and_the_blocks_from_google_are_not(
+    connected: Back,
+) -> None:
+    """Panel M3: nothing takes it to Google, so the page says how much there is."""
+    salon = connected
+    salon.writes("lunch", at(TUESDAY, 13))
+    await salon.move()
+    assert (await salon.view()).time_off == 0 and len(salon.blocks()) == 1
+    for start, end in ((at(TUESDAY, 9), at(TUESDAY, 10)), (salon.now, at(TUESDAY, 9))):
+        async with salon.google.scope()() as session:
+            await add_time_off(
+                session,
+                salon.business,
+                TimeOffRequest(starts_at=start, ends_at=end),
+                salon.now,
+                limit=500,
+            )
+    salon.target.sql(
+        "insert into public.diary_time_off (business_id, starts_at, ends_at) values "
+        f"('{salon.business}', '{salon.now - timedelta(days=2)}', '{salon.now}')"
+    )
+    assert (await salon.view()).time_off == 2
+    await salon.start()
+    salon.target.sql("update public.integrations set status = 'needs_reconnect'")
+    unread = await salon.view()
+    assert (unread.google, unread.time_off) == (GoogleRead.UNREADABLE, 2)
 
 
 @pytest.mark.parametrize("kind", ["timeout", "timeout_after"])
@@ -600,6 +661,24 @@ async def test_an_event_the_owner_changed_is_never_written_over(
     assert shown.events == [] and shown.already_here == 1
 
 
+async def test_an_all_day_event_is_given_its_hour_again_on_the_owner_s_word(
+    connected: Back,
+) -> None:
+    salon = connected
+    _, event_id = await salon.booked(9)
+    await salon.move(salon.noa)
+    event = salon.fake.events[event_id]
+    midnight = at(TUESDAY, 0)
+    event.edit(all_day=True, start=midnight, end=midnight + timedelta(days=1))
+    await salon.start()
+    (conflict,) = (await salon.copy()).conflicts
+    said = [BackChoice(event_id=event_id, version=event.etag, keep=Keep.OURS)]
+    await salon.copy_all(choices=said)
+    assert conflict.google_all_day and salon.fake.problems == []
+    assert isinstance(await salon.finish(), DiarySettings)
+    assert (event.all_day, event.start) == (False, at(TUESDAY, 9))
+
+
 async def test_a_change_in_the_very_moment_is_a_conflict(connected: Back) -> None:
     """Google refuses the version (412), for a move and for a removal."""
     salon = connected
@@ -629,7 +708,7 @@ async def test_a_change_in_the_very_moment_is_a_conflict(connected: Back) -> Non
     ]
     await salon.copy(choices=said)
     salon.fake.before = just_before("delete", dropped)
-    seen = await salon.finish()
+    seen = await salon.finish(removals=[dropped])
     assert isinstance(seen, BackView) and salon.mode() == "own" and salon.paused()
     assert [c.event_id for c in seen.conflicts] == [dropped]
     assert not salon.fake.events[dropped].cancelled
@@ -976,25 +1055,209 @@ async def test_an_event_moved_in_place_stays_where_the_diary_has_it(
     assert list(salon.standing()) == [event_id]
 
 
-async def test_leaving_without_google_needs_its_own_yes(salon: Back) -> None:
-    """Google is gone for good: nothing is copied, and the audit says so."""
+async def test_stay_never_asks_google_to_remove_a_series(salon: Back) -> None:
+    """Panel S12: the owner made a copy weekly before it was read back."""
     await salon.desk(9, salon.noa)
     await salon.start()
-    salon.target.sql("delete from public.integrations")
 
-    async def leave(confirmed: bool) -> DiarySettings:
-        return await leave_without_google(
-            salon.google.scope(), salon.business, confirmed=confirmed
-        )
+    async def weekly(operation: str) -> None:
+        if operation == "get" and salon.fake.events:
+            salon.fake.before = None
+            (event,) = salon.fake.events.values()
+            event.edit(recurrence=("RRULE:FREQ=WEEKLY;COUNT=4",))
 
-    assert (await refused(leave(False))).reason is SwitchReason.NOT_CONFIRMED
+    salon.fake.before = weekly
+    assert (await salon.copy()).copied == 1
+    assert salon.target.sql("select version from public.diary_copies") == ["kept"]
+    for _ in range(2):
+        done = await salon.stay()
+        assert [e.starts_at for e in done.edited] == [at(TUESDAY, 9)]
+        assert (done.left, done.unknown, salon.fake.deletes) == ([], [], [])
+    assert len(salon.standing()) == 1
+
+
+@pytest.mark.parametrize("connection", ["expired", "removed"])
+async def test_stay_after_part_of_a_copy_with_no_connection(
+    salon: Back, connection: str
+) -> None:
+    """Panel Q4: she books here at once; the five stay there and are named, until
+    Google is connected again."""
+    await twelve(salon)
+    await salon.start()
+    await salon.copy()
+    if connection == "expired":
+        salon.fake.revoke(salon.google.refresh_token())
+    else:
+        salon.target.sql("delete from public.integrations")
+    done = await salon.stay()
+    assert (len(done.left), done.edited, done.unknown) == (5, [], [])
+    assert salon.mode() == "own" and not salon.paused()
+    assert await salon.calendar() is not None and len(salon.standing()) == 5
+    await salon.google.connect()
+    done = await salon.stay()
+    assert (done.left, done.edited, done.unknown) == ([], [], [])
+    assert salon.standing() == {}
+    await salon.go_back()
+    assert salon.hours() == salon.diary() and len(salon.standing()) == 12
+
+
+async def test_google_that_is_connected_is_not_left_blind(salon: Back) -> None:
+    """Panel M1: with a working connection she would book there and not know what is
+    only here, also while Google is slow."""
+    await salon.desk(9, salon.noa)
+    await salon.start()
+    before = salon.state()
+    assert not (await salon.view()).can_leave
+    assert (await refused(salon.leave())).reason is SwitchReason.GOOGLE_CONNECTED
+    salon.fake.fail("list", "server_error", times=2)
+    seen = await salon.view()
+    assert (seen.google, seen.can_leave) == (GoogleRead.UNREADABLE, False)
+    assert (await refused(salon.leave())).reason is SwitchReason.GOOGLE_CONNECTED
+    assert salon.state() == before
+
+
+@pytest.mark.parametrize("connection", ["needs_reconnect", "none"])
+async def test_leaving_without_google_needs_its_own_yes(
+    salon: Back, connection: str
+) -> None:
+    """Google is gone for good: nothing is copied, and the audit says so. She has no
+    calendar then, so she takes messages."""
+    await salon.desk(9, salon.noa)
+    await salon.start()
+    if connection == "none":
+        salon.target.sql("delete from public.integrations")
+    else:  # found out by the very look that says whether the way is open
+        salon.fake.revoke(salon.google.refresh_token())
+    assert (await salon.view()).can_leave
+
+    assert (await refused(salon.leave(False))).reason is SwitchReason.NOT_CONFIRMED
     assert salon.mode() == "own" and salon.paused()
-    assert (await leave(True)).mode is Mode.GOOGLE
+    assert (await salon.leave()).mode is Mode.GOOGLE
     assert salon.mode() == "google" and not salon.paused()
-    assert salon.fake.events == {}
+    assert salon.fake.events == {} and await salon.calendar() is None
     assert '{"mode": "google", "copied": false}' in salon.target.sql(
         "select payload::text from public.audit_events"
     )
+
+
+async def test_left_after_part_of_a_copy_and_back_here_doubles_nothing(
+    salon: Back,
+) -> None:
+    """Panel Q4: five of twelve are in Google when the connection ends."""
+    await twelve(salon)
+    await salon.start()
+    await salon.copy()
+    salon.fake.revoke(salon.google.refresh_token())
+    assert len((await salon.copy()).failed) == 5
+    await salon.leave()
+    before = salon.diary()
+    await salon.google.connect()
+    seen = await salon.look()
+    assert (seen.appointments, seen.events, seen.removed) == ([], [], [])
+    assert (seen.cancelled_here, seen.gone, seen.not_read) == ([], [], [])
+    await salon.press(decided(seen))
+    assert salon.diary() == before and len(before) == 12 and salon.blocks() == []
+    await salon.go_back()
+    assert salon.hours() == before and len(salon.fake.events) == 12
+
+
+# --- two pages: what happens while one of them reads Google ---
+
+
+async def again(salon: Back) -> None:
+    await salon.stay()
+    await salon.start()
+
+
+async def other_google(salon: Back) -> None:
+    await salon.other_account()
+
+
+@pytest.mark.parametrize("removes", [False, True])
+@pytest.mark.parametrize(
+    ("meanwhile", "reason"),
+    [
+        (Back.stay, SwitchReason.NOT_PAUSED),
+        (again, SwitchReason.NOT_PAUSED),
+        (other_google, SwitchReason.GOOGLE),
+    ],
+)
+async def test_an_attempt_that_ended_while_google_was_read_finishes_nothing(
+    connected: Back,
+    removes: bool,
+    meanwhile: Callable[[Back], Awaitable[Any]],
+    reason: SwitchReason,
+) -> None:
+    """Panel Q1: the end is held at Google's list. All is there, and with `removes` an
+    event of a cancelled appointment waits to go: it stays too."""
+    salon = connected
+    _, event_id = await salon.booked(9)
+    _, dropped = await salon.booked(10)
+    await salon.move(salon.noa)
+    if removes:
+        await salon.cancelled(salon.id_of(dropped))
+    await salon.start()
+    await salon.copy_all()
+    first = salon.fake.events
+    salon.fake.deletes.clear()
+
+    async def hold(operation: str) -> None:
+        if operation == "list":
+            salon.fake.before = None
+            listed = dict(salon.fake.events)
+            await meanwhile(salon)
+            if meanwhile is other_google:  # what the page reads is still the first
+                salon.fake.events = listed
+
+    salon.fake.before = hold
+    finish = salon.finish(removals=[dropped] if removes else [])
+    assert (await refused(finish)).reason is reason
+    assert salon.mode() == "own" and salon.fake.deletes == []
+    assert not any(first[one].cancelled for one in (event_id, dropped))
+    assert salon.paused() is (meanwhile is not Back.stay)
+
+
+async def test_an_end_that_finds_its_copies_taken_back_says_the_pause_is_over(
+    salon: Back,
+) -> None:
+    """Panel Q1: "stay" removed them before the list was answered, so they are missing:
+    the page must not show that as an attempt that goes on."""
+    await salon.desk(9, salon.noa)
+    await salon.start()
+    await salon.copy_all()
+
+    async def hold(operation: str) -> None:
+        if operation == "list":
+            salon.fake.before = None
+            await salon.stay()
+
+    salon.fake.before = hold
+    assert (await refused(salon.finish())).reason is SwitchReason.NOT_PAUSED
+    assert salon.mode() == "own" and salon.standing() == {}
+
+
+async def test_a_batch_never_writes_to_an_account_connected_just_now(
+    salon: Back, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Panel Q1: between reading whose links count and being handed the calendar. The
+    link was written and its create never answered, so nothing else asks."""
+    await salon.desk(9, salon.noa)
+    await salon.start()
+    salon.fake.fail("insert", "timeout", times=5)
+    assert len((await salon.copy()).failed) == 1
+    links = salon.target.sql("select account, version from public.diary_copies")
+    reach = switch_back_module.connected_google
+
+    async def another(*way: Any) -> Any:
+        monkeypatch.setattr(switch_back_module, "connected_google", reach)
+        await salon.other_account()
+        return await reach(*way)
+
+    monkeypatch.setattr(switch_back_module, "connected_google", another)
+    salon.fake.inserts.clear()
+    assert (await refused(salon.copy())).reason is SwitchReason.GOOGLE
+    assert salon.fake.inserts == [] and salon.fake.events == {}
+    assert salon.target.sql("select account, version from public.diary_copies") == links
 
 
 # --- criterion 7: nothing changes during the pause ---

@@ -302,6 +302,11 @@ async def test_staying_and_leaving_without_google(page: Page) -> None:
     for body in ({}, {"confirmed": False}):
         answer = await page.call("POST", "/switch/back/leave", body)
         assert code(answer) == (409, "diary_switch_refused", ["not_confirmed"])
+    answer = await page.call("POST", "/switch/back/leave", {"confirmed": True})
+    assert code(answer) == (409, "diary_switch_refused", ["google_connected"])
+    assert not (await page.ok("GET", "/switch/back"))["can_leave"]
+    salon.target.sql("update public.integrations set status = 'needs_reconnect'")
+    assert (await page.ok("GET", "/switch/back"))["can_leave"]
     left = await page.ok("POST", "/switch/back/leave", {"confirmed": True})
     assert left["mode"] == "google"
     answer = await page.call("GET", "/switch/back")
@@ -352,6 +357,20 @@ async def test_the_owner_s_word_on_a_conflict_reaches_the_copy_and_the_end(
     done = await page.ok("POST", "/switch/back/finish", body)
     assert done["outcome"] == "switched"
     assert [h[6:11] for h in salon.hours()] == ["09:00", "14:00"]
+
+
+async def test_a_removal_goes_only_when_the_page_names_it(page: Page) -> None:
+    salon = page.salon
+    _, event_id = await salon.booked(9)
+    await salon.move(salon.noa)
+    await salon.cancelled(salon.id_of(event_id))
+    await page.ok("POST", "/switch/back/start")
+    left = await page.ok("POST", "/switch/back/finish", {})
+    assert left["outcome"] == "incomplete"
+    shown = [one["event_id"] for one in left["view"]["removals"]]
+    assert shown == [event_id] and salon.mode() == "own"
+    done = await page.ok("POST", "/switch/back/finish", {"removals": shown})
+    assert done["outcome"] == "switched" and salon.standing() == {}
 
 
 async def test_every_refusal_has_its_code(
@@ -434,6 +453,8 @@ async def test_what_is_sent_is_bounded_and_never_echoed(page: Page) -> None:
         ("/back/finish", {"choices": [said() for _ in range(501)]}),
         ("/back/finish", {"choices": [said(twice), said(twice)]}),
         ("/back/finish", {"choices": [{**said(), "version": "v" * 201}]}),
+        ("/back/finish", {"removals": ["e"] * 501}),
+        ("/back/finish", {"removals": [TITLE * 60]}),
         ("/back/leave", {"confirmed": "yes"}),
     ):
         answer = await page.call("POST", f"/switch{path}", body)

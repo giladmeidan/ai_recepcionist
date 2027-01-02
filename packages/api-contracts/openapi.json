@@ -22061,7 +22061,7 @@
     },
     "/v1/businesses/{business_id}/diary/switch/back/finish": {
       "post": {
-        "description": "Book in Google from now on. Google is read first: `outcome` is `switched`, or\n`incomplete` with what is still missing there, and then the pause goes on. Again\nafter it changed: `switched`. Owner or administrator only.",
+        "description": "Book in Google from now on. Google is read first: `outcome` is `switched`, or\n`incomplete` with what is still missing there, or would be removed there and is not\nin `removals`, and then the pause goes on. Again after it changed: `switched`. Owner\nor administrator only.",
         "operationId": "finish_diary_switch_back",
         "parameters": [
           {
@@ -22190,7 +22190,7 @@
     },
     "/v1/businesses/{business_id}/diary/switch/back/leave": {
       "post": {
-        "description": "Back to Google with nothing copied, on the owner's own confirmation. Owner or\nadministrator only.",
+        "description": "Back to Google with nothing copied, on the owner's own confirmation. Refused\nwhile a working connection is there (`can_leave`). Owner or administrator only.",
         "operationId": "leave_own_diary",
         "parameters": [
           {
@@ -22263,7 +22263,7 @@
                 }
               }
             },
-            "description": "diary_switch_refused, `type` is the reason: not_confirmed. Nothing was written."
+            "description": "diary_switch_refused, `type` is the reason: not_confirmed, google_connected. Nothing was written."
           },
           "422": {
             "content": {

@@ -1466,8 +1466,9 @@ export interface paths {
         /**
          * Finish Diary Switch Back
          * @description Book in Google from now on. Google is read first: `outcome` is `switched`, or
-         *     `incomplete` with what is still missing there, and then the pause goes on. Again
-         *     after it changed: `switched`. Owner or administrator only.
+         *     `incomplete` with what is still missing there, or would be removed there and is not
+         *     in `removals`, and then the pause goes on. Again after it changed: `switched`. Owner
+         *     or administrator only.
          */
         post: operations["finish_diary_switch_back"];
         delete?: never;
@@ -1487,8 +1488,8 @@ export interface paths {
         put?: never;
         /**
          * Leave Own Diary
-         * @description Back to Google with nothing copied, on the owner's own confirmation. Owner or
-         *     administrator only.
+         * @description Back to Google with nothing copied, on the owner's own confirmation. Refused
+         *     while a working connection is there (`can_leave`). Owner or administrator only.
          */
         post: operations["leave_own_diary"];
         delete?: never;
@@ -14427,7 +14428,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description diary_switch_refused, `type` is the reason: not_confirmed. Nothing was written. */
+            /** @description diary_switch_refused, `type` is the reason: not_confirmed, google_connected. Nothing was written. */
             409: {
                 headers: {
                     [name: string]: unknown;
