@@ -107,6 +107,11 @@ describe.each(["he", "en"] as const)("the choice of a calendar in %s", (locale) 
     expect(switches(google)).toEqual(["google"]);
     expect(google).toContain(esc(m.goOn));
     expect(own).not.toContain(esc(m.use.here));
+    // She books nowhere meanwhile, so nothing is ticked as what she does now.
+    expect(own).toContain('data-capabilities="later"');
+    expect(own).toContain(esc(m.canUnknown));
+    expect(own).not.toContain(esc(m.canNow));
+    expect(draw("own").own).toContain('data-capabilities="now"');
   });
 
   it("our diary in use: Google's card does not say that she books there or that she stopped", () => {

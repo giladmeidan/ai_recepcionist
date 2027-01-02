@@ -162,7 +162,11 @@ export function SwitchBack({
       {notice !== null && <SwitchNotice businessId={businessId} notice={notice} />}
     </div>
   );
-  const points = (["one", "alone", "kept", "safe"] as const).map((one) => t(`after.${one}`));
+  // With no Google there is nowhere to book after going back.
+  const points = [
+    t(view.google === "none" ? "none.after" : "after.one"),
+    ...(["alone", "kept", "safe"] as const).map((one) => t(`after.${one}`)),
+  ];
 
   if (!read) {
     const words = view.google === "none" ? "none" : "unreadable";

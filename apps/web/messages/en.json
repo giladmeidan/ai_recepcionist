@@ -4105,6 +4105,7 @@
           "stayNote": "If you stay, the receptionist books here again, and we remove from Google the copies we just made. An event that was already there and that we moved stays at its new time, as in our diary."
         },
         "none": {
+          "after": "The receptionist takes messages and does not book until Google Calendar is connected",
           "title": "Google Calendar is not connected.",
           "text": "{count, plural, =0 {There are no appointments ahead left to copy. Without a connection the receptionist cannot book in Google.} one {Without a connection there is nowhere to copy one appointment ahead.} other {Without a connection there is nowhere to copy # appointments ahead.}}"
         },
@@ -4184,7 +4185,7 @@
           "already_google": "You are already back in Google Calendar.",
           "no_team": "You cannot switch yet: the team needs at least one active person with working hours and a treatment that has a length. Without that the receptionist could offer no appointment.",
           "google_unreadable": "Google Calendar is connected, but we could not read it, and without reading it appointments could be lost. Try again, and if it repeats check the connection on the connections screen.",
-          "too_many_events": "There are more than 500 things ahead in Google, more than can be moved. Delete repeating events you don't need there, and try again.",
+          "too_many_events": "There are more things ahead in Google than can be moved. Delete repeating events you don't need there, and try again.",
           "booking_in_progress": "The receptionist is booking an appointment right now. Wait a moment and try again.",
           "unknown_choice": "The list is out of date, so nothing was saved. Press \"Check again\".",
           "person_missing": "An appointment has no team member. It is marked on the list.",

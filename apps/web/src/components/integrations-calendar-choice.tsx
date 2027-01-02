@@ -50,6 +50,7 @@ export function CalendarChoice({
           : t("draftReady")
         : t("draft");
   const own = mode === "own";
+  const books = own && !paused;
 
   const switchLink = (to: DiaryMode) => (
     <Button asChild variant="secondary" className={WRAPS}>
@@ -109,21 +110,21 @@ export function CalendarChoice({
             </div>
             <Badge tone="neutral">{t("local")}</Badge>
           </div>
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-2" data-capabilities={books ? "now" : "later"}>
             <h4 className="text-sm font-medium text-foreground">
-              {t(mode === null ? "canUnknown" : own ? "canNow" : "canLater")}
+              {t(books ? "canNow" : mode === "google" ? "canLater" : "canUnknown")}
             </h4>
             <ul className="flex flex-col gap-1.5 text-sm">
               {OWN_CAN.map((can) => (
                 <li
                   key={can}
                   className={
-                    own
+                    books
                       ? "flex items-center gap-2"
                       : "flex items-center gap-2 text-muted-foreground"
                   }
                 >
-                  {own ? (
+                  {books ? (
                     <CheckIcon className="size-3.5 shrink-0 text-brand" />
                   ) : (
                     <LaterIcon className="size-3.5 shrink-0" />

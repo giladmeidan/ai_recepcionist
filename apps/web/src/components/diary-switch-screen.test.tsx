@@ -547,6 +547,9 @@ describe.each(["he", "en"] as const)("the switch of diaries in %s", (locale) => 
     it("without Google: connect it, stop without it after a yes of its own, or stay", () => {
       const out = draw(back({ google: "none", to_add: 0, can_leave: true }));
       expect(out).toContain(esc(m.back.none.title));
+      // Afterwards she takes messages; "one appointment at a time" is for a Google that is there.
+      expect(out).toContain(esc(m.back.none.after));
+      expect(out).not.toContain(esc(m.back.after.one));
       expect(out).toContain(href("integrations"));
       expect(button(out, m.back.leave)).toBeDefined();
       expect(button(out, m.back.press)).toBeUndefined();
