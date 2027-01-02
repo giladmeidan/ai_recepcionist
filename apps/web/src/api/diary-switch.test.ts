@@ -37,7 +37,15 @@ const LIST = {
     ]),
   ),
 };
-const VIEW = { total: 2, copied: 1, conflicts: [], removals: [] };
+const VIEW = {
+  total: 2,
+  copied: 1,
+  conflicts: [],
+  removals: [],
+  time_off: 0,
+  can_leave: false,
+};
+const FINISH = { choices: [], removals: ["event"] };
 const STEP = { after: null, total: 2, copied: 2, failed: [], conflicts: [] };
 const STAY = { left: [], edited: [], unknown: [] };
 const PRESS = { fingerprint: LIST.fingerprint } as unknown as SwitchPress;
@@ -76,14 +84,14 @@ const CALLS = [
     "POST",
     "/back/finish",
     { outcome: "switched" },
-    (o: object) => finishBack(TOKEN, ID, [], o),
+    (o: object) => finishBack(TOKEN, ID, FINISH, o),
     { incomplete: null },
   ],
   [
     "POST",
     "/back/finish",
     { outcome: "incomplete", view: VIEW },
-    (o: object) => finishBack(TOKEN, ID, [], o),
+    (o: object) => finishBack(TOKEN, ID, FINISH, o),
     { incomplete: VIEW },
   ],
   ["POST", "/back/stay", STAY, (o: object) => stayOnOwn(TOKEN, ID, o), { value: STAY }],
@@ -106,6 +114,12 @@ it("leaving without Google sends the owner's own yes", async () => {
   const fetcher = answering(200, { mode: "google" });
   await leaveOwn(TOKEN, ID, options(fetcher));
   expect(JSON.parse(String(fetcher.mock.calls[0]![1].body))).toEqual({ confirmed: true });
+});
+
+it("the change names the removals the owner was shown", async () => {
+  const fetcher = answering(200, { outcome: "switched" });
+  await finishBack(TOKEN, ID, FINISH, options(fetcher));
+  expect(JSON.parse(String(fetcher.mock.calls[0]![1].body))).toEqual(FINISH);
 });
 
 it.each(CALLS)(

@@ -14,6 +14,7 @@ import {
   inGoogle,
   nothingLeft,
   pressOf,
+  removalKeys,
   type Choices,
   type Difference,
   type Keeps,
@@ -23,6 +24,7 @@ import {
   type Seen,
   type Stayed,
   type SwitchProblem,
+  unseenIn,
 } from "../business/diary-switch";
 import {
   copyBackAction,
@@ -64,6 +66,8 @@ export type View =
       view: BackView;
       keeps: Keeps;
       failed: BackAppointment[];
+      // What the owner was not shown before the last press (`unseenIn`): marked, and it has to be pressed again.
+      fresh: string[];
       notice: Notice | null;
     }
   | { at: "copying"; progress: Progress | null }
@@ -81,6 +85,7 @@ const STALE = [
   "no_google",
   "not_paused",
   "google_unreadable",
+  "google_connected",
 ];
 const isStale = (problem: SwitchProblem) =>
   problem.status === "unavailable" ||
@@ -164,6 +169,7 @@ export function DiarySwitchScreen({
         view: now.view,
         keeps: before.at === "back" ? before.keeps : {},
         failed,
+        fresh: before.at === "back" ? unseenIn(before.view, now.view) : [],
         notice,
       };
     }
@@ -250,14 +256,16 @@ export function DiarySwitchScreen({
       return answer ?? lost;
     };
     const choices = JSON.stringify(decisions(before.view.conflicts, keeps));
+    const removals = JSON.stringify(removalKeys(before.view));
     setView({ at: "copying", progress: null });
     setTold((now) => now + 1);
     const end = await copyToGoogle(
       {
         start: () => call(startBackAction(form())),
         copy: (after) => call(copyBackAction(form({ after: after ?? "", choices }))),
-        finish: () => call(finishBackAction(form({ choices }))),
+        finish: () => call(finishBackAction(form({ choices, removals }))),
       },
+      before.view,
       keeps,
       here,
       (progress) => {
@@ -275,7 +283,14 @@ export function DiarySwitchScreen({
       const next: View | null =
         end.view === null
           ? await load(before, null, end.failed)
-          : { at: "back", view: end.view, keeps, failed: end.failed, notice: null };
+          : {
+              at: "back",
+              view: end.view,
+              keeps,
+              failed: end.failed,
+              fresh: unseenIn(before.view, end.view),
+              notice: null,
+            };
       if (next !== null) show(next);
       return;
     }
@@ -436,6 +451,7 @@ export function SwitchView({
             timeZone={timeZone}
             view={view.view}
             failed={view.failed}
+            fresh={view.fresh}
             keeps={view.keeps}
             notice={view.notice}
             busy={busy === "press" ? null : busy}

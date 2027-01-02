@@ -156,14 +156,18 @@ describe("the way back", () => {
 
   it("changes only when the API says so", async () => {
     api.finishBack.mockResolvedValueOnce({ status: "ok", incomplete: VIEW });
-    expect(await finishBackAction(form({ choices: JSON.stringify(CHOICES) }))).toEqual({
+    const said = { choices: JSON.stringify(CHOICES), removals: '["event"]' };
+    expect(await finishBackAction(form(said))).toEqual({
       status: "incomplete",
       view: VIEW,
     });
     expect(next.refresh).not.toHaveBeenCalled();
     api.finishBack.mockResolvedValueOnce({ status: "ok", incomplete: null });
     expect(await finishBackAction(form())).toEqual({ status: "switched" });
-    expect(api.finishBack.mock.calls.map((call) => call[2])).toEqual([CHOICES, []]);
+    expect(api.finishBack.mock.calls.map((call) => call[2])).toEqual([
+      { choices: CHOICES, removals: ["event"] },
+      { choices: [], removals: [] },
+    ]);
     expect(next.refresh).toHaveBeenCalledTimes(1);
   });
 

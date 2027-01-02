@@ -174,6 +174,17 @@ export const decisions = (conflicts: BackAppointment[], keeps: Keeps): BackChoic
       : [];
   });
 
+// What the page has to show before the next press: removals and questions that the owner was not shown. By event for a
+// removal, by version for a question.
+type Asked = Pick<BackView, "removals" | "conflicts">;
+export const removalKeys = ({ removals }: Pick<BackView, "removals">) =>
+  removals.flatMap(({ event_id }) => (event_id ? [event_id] : []));
+const askedKeys = (view: Asked) => [...removalKeys(view), ...view.conflicts.map(keepKey)];
+export const unseenIn = (shown: Asked, now: Asked) => {
+  const old = new Set(askedKeys(shown));
+  return askedKeys(now).filter((key) => !old.has(key));
+};
+
 export type Progress = { copied: number; total: number };
 export type CopyEnd =
   | { status: "switched" }
@@ -192,15 +203,20 @@ export type CopyCalls = {
 };
 
 // The whole way back: the pause, batch after batch, and the change itself only when nothing was left behind. Each part
-// is safe to ask for again, so "try again" and a page opened anew run the same.
+// is safe to ask for again, so "try again" and a page opened anew run the same. `shown`: what the owner pressed on. When
+// something else would be removed or has to be asked by now, it stops and says so before anything is copied.
 export async function copyToGoogle(
   calls: CopyCalls,
+  shown: Asked,
   keeps: Keeps,
   here: () => boolean,
   onProgress: (progress: Progress) => void,
 ): Promise<CopyEnd> {
   const started = await calls.start();
   if (started.status !== "started") return { status: "problem", problem: started };
+  if (unseenIn(shown, started.view).length > 0) {
+    return { status: "stopped", failed: [], view: started.view };
+  }
   const failed: BackAppointment[] = [];
   let open = undecided(started.view.conflicts, keeps).length;
   let kept = 0;

@@ -4098,11 +4098,12 @@
         },
         "none": {
           "title": "Google Calendar is not connected.",
-          "text": "{count, plural, =0 {There are no appointments ahead to copy. Without a connection the receptionist cannot book in Google.} one {Without a connection there is nowhere to copy the appointment ahead.} other {Without a connection there is nowhere to copy the # appointments ahead.}}"
+          "text": "{count, plural, =0 {There are no appointments ahead left to copy. Without a connection the receptionist cannot book in Google.} one {Without a connection there is nowhere to copy one appointment ahead.} other {Without a connection there is nowhere to copy # appointments ahead.}}"
         },
         "unreadable": {
           "title": "We could not read your Google Calendar.",
-          "text": "Google may not have answered just now, or it has to be reconnected. Until then no appointment can be copied."
+          "text": "Google may not have answered just now, or it has to be reconnected. Until then no appointment can be copied.",
+          "connected": "You cannot stop without Google while it is connected: the receptionist would book there without knowing of the appointments that are only here. Check again in a moment, or stay in our diary."
         },
         "connect": "Connect Google Calendar",
         "reconnect": "Check the connection",
@@ -4110,12 +4111,14 @@
         "leaveNote": "If you stop without Google, the receptionist takes messages and does not book. The diary and its appointments stay here to read.",
         "leaveDialog": {
           "title": "Stop without Google?",
-          "copied": "{count, plural, =0 {There are no appointments ahead in our diary.} one {The appointment ahead in our diary will not be copied to Google.} other {The # appointments ahead in our diary will not be copied to Google.}}",
+          "copied": "{count, plural, one {One appointment ahead in our diary will not be copied to Google.} other {# appointments ahead in our diary will not be copied to Google.}}",
           "messages": "The receptionist will take messages and not book.",
           "old": "Appointments you moved or cancelled in our diary stay in Google at their old time.",
-          "later": "When Google is connected again, she will book in it without knowing of appointments that are only here.",
+          "later": "When Google is connected again, she will book in it without knowing of appointments and blocked times that are only here.",
           "confirm": "Stop without Google",
-          "cancel": "Cancel"
+          "cancel": "Cancel",
+          "none": "There are no appointments ahead in our diary.",
+          "already": "{count, plural, one {One appointment was already copied, and stays in Google.} other {# appointments were already copied, and stay in Google.}}"
         },
         "done": {
           "title": "You are back in Google Calendar",
@@ -4142,7 +4145,9 @@
             "text": "Google did not answer the request to copy. Check again in a few minutes."
           },
           "again": "Remove and check again"
-        }
+        },
+        "unseenTitle": "There are things here you have not seen yet, so you have not switched.",
+        "unseenText": "{count, plural, one {One new thing is marked on the list.} other {# new things are marked on the list.}} Check what will happen in Google and press again."
       },
       "problems": {
         "lost": {
@@ -4176,7 +4181,8 @@
           "same_hour_here": "Our diary already has an appointment with the same person at this time. The one that clashes is marked on the list.",
           "no_google": "Google Calendar is no longer connected.",
           "not_paused": "The copy was stopped meanwhile, maybe from another window.",
-          "not_confirmed": "Stopping without Google needs your confirmation."
+          "not_confirmed": "Stopping without Google needs your confirmation.",
+          "google_connected": "Google Calendar is connected, so you cannot stop without it: the receptionist would book there without knowing of the appointments that are only here. Nothing was changed."
         },
         "toIntegrations": "To the connections screen"
       }

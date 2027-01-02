@@ -12,6 +12,7 @@ import {
   readSwitchList,
   startBack,
   stayOnOwn,
+  type BackChoice,
   type BackStay,
   type BackStep,
   type BackView,
@@ -119,7 +120,7 @@ export async function startBackAction(
     : problem(context, result);
 }
 
-type Choices = Parameters<typeof finishBack>[2];
+type Choices = BackChoice[];
 const choices = (form: FormData) => (json(form, "choices") ?? []) as Choices;
 
 // One batch, from the appointment after `after`; from the first when there is none.
@@ -142,7 +143,10 @@ export async function finishBackAction(
 ): Promise<{ status: "switched" } | { status: "incomplete"; view: BackView } | SwitchProblem> {
   const context = await openAction(form, diarySwitchPath);
   if (context.status !== "ok") return context;
-  const result = await finishBack(context.accessToken, context.businessId, choices(form));
+  const result = await finishBack(context.accessToken, context.businessId, {
+    choices: choices(form),
+    removals: (json(form, "removals") ?? []) as string[],
+  });
   if (result.status !== "ok") return problem(context, result);
   if (result.incomplete !== null) return { status: "incomplete", view: result.incomplete };
   refresh();

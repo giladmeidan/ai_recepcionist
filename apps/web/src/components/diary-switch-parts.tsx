@@ -40,7 +40,10 @@ type Named = {
   service_name: string;
   starts_at: string;
   person?: string;
+  // What the last press changed about it.
+  mark?: Mark;
 };
+export type Mark = "fresh" | "moved" | null;
 
 // Appointments that only have to be read: when, who, what and, where it is known, with whom.
 export function NameList({
@@ -60,6 +63,7 @@ export function NameList({
             <bdi>{one.service_name}</bdi>
             {one.person ? <> {t("with", { person: one.person })}</> : null}
           </span>
+          <NewBadge kind={one.mark ?? null} />
         </li>
       ))}
     </ul>
@@ -129,7 +133,7 @@ export function LinkButton({
   );
 }
 
-export function NewBadge({ kind }: { kind: "fresh" | "moved" | null }) {
+export function NewBadge({ kind }: { kind: Mark }) {
   const t = useTranslations("Diary.switch");
   return kind === null ? null : <Badge tone="brand">{t(kind)}</Badge>;
 }

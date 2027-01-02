@@ -95,10 +95,13 @@ const back = (view: Partial<BackView> = {}, over: Partial<Back> = {}): Back => (
     to_move: 0,
     removals: [],
     conflicts: [],
+    time_off: 0,
+    can_leave: false,
     ...view,
   },
   keeps: {},
   failed: [],
+  fresh: [],
   notice: null,
   ...over,
 });
@@ -378,6 +381,21 @@ describe.each(["he", "en"] as const)("the switch of diaries in %s", (locale) => 
       expect(off(draw(back({ conflicts }, { keeps })), m.back.press)).toBe(false);
     });
 
+    it("shows first what the owner had not seen before the press, and marks it", () => {
+      const removals = [copied("old", { customer_name: "רינה" }), copied("new")];
+      const out = draw(back({ paused_at: PAUSED, removals }, { fresh: ["event-new"] }));
+      expect(out.indexOf("data-unseen")).toBeLessThan(out.indexOf('data-group="removals"'));
+      expect(out).toContain(esc(m.back.unseenTitle));
+      const [known, unseen] = out.split('data-group="removals"')[1]!.split("<li").slice(1);
+      expect(known).not.toContain(`>${esc(m.fresh)}<`);
+      expect(unseen).toContain(`>${esc(m.fresh)}<`);
+      // It may be pressed again: nothing is left to choose.
+      expect(off(out, m.back.stopped.goOn)).toBe(false);
+      const asked = draw(back({ conflicts: [copied("a")] }, { fresh: ["event-a|1"] }));
+      expect(asked.split("data-conflict")[1]).toContain(`>${esc(m.fresh)}<`);
+      expect(draw(back({ removals }))).not.toContain("data-unseen");
+    });
+
     it("shows how far the copy is, and that the page may be closed", () => {
       const out = draw({ at: "copying", progress: { copied: 9, total: 12 } });
       expect(out).toMatch(/role="progressbar"[^>]*aria-valuemax="12"[^>]*aria-valuenow="9"/);
@@ -407,7 +425,7 @@ describe.each(["he", "en"] as const)("the switch of diaries in %s", (locale) => 
     });
 
     it("without Google: connect it, stop without it after a yes of its own, or stay", () => {
-      const out = draw(back({ google: "none", to_add: 0 }));
+      const out = draw(back({ google: "none", to_add: 0, can_leave: true }));
       expect(out).toContain(esc(m.back.none.title));
       expect(out).toContain(href("integrations"));
       expect(button(out, m.back.leave)).toBeDefined();
@@ -420,6 +438,35 @@ describe.each(["he", "en"] as const)("the switch of diaries in %s", (locale) => 
       expect(unreadable).toContain(esc(m.back.unreadable.title));
       expect(button(unreadable, m.again)).toBeDefined();
       expect(button(unreadable, m.back.stay)).toBeDefined();
+    });
+
+    it("does not offer to stop without a Google that is connected and only did not answer", () => {
+      const slow = { google: "unreadable", paused_at: PAUSED, copied: 2, to_add: 0 } as const;
+      const out = draw(back({ ...slow, can_leave: false }));
+      expect(button(out, m.back.leave)).toBeUndefined();
+      expect(out).not.toContain(esc(m.back.leaveNote));
+      expect(out).toContain(esc(m.back.unreadable.connected));
+      expect(button(out, m.again)).toBeDefined();
+      expect(out).toContain(href("integrations"));
+      expect(button(out, m.back.stay)).toBeDefined();
+      // The connection itself is gone: to stop without it is open.
+      const gone = draw(back({ ...slow, can_leave: true }));
+      expect(button(gone, m.back.leave)).toBeDefined();
+      expect(gone).not.toContain(esc(m.back.unreadable.connected));
+    });
+
+    it("the question before stopping counts those that are not in Google, and says that the others stay", () => {
+      const asked = (view: Partial<BackView>) => {
+        dialog.props = null;
+        draw(back({ google: "none", to_add: 0, can_leave: true, ...view }));
+        return html(locale, <p>{dialog.props!.description as React.ReactNode}</p>);
+      };
+      const some = asked({ total: 12, copied: 5, paused_at: PAUSED });
+      expect(some).toMatch(/7[^0-9]*5/);
+      expect(some).not.toContain("12");
+      const all = asked({ total: 5, copied: 5, paused_at: PAUSED });
+      expect(all).not.toContain(esc(m.back.leaveDialog.none));
+      expect(asked({ total: 0 })).toContain(esc(m.back.leaveDialog.none));
     });
   });
 
