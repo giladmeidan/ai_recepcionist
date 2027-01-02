@@ -217,6 +217,10 @@ own services write); no transaction is held during the call; it has its own spen
   the days, weekdays and hours asked for, with anybody. So do hers on WhatsApp (the owner's yes, T394-2). One that the desk
   saved from the row always ends; if it has ended already, nothing is booked (`waitlist_gone`). Python decides what is
   inside, with the function that matches the list.
+- **Who waits for any time and has an appointment waits for something sooner:** a booking or a move that is not earlier than
+  what they had ends nothing, unless the desk saved it from the row.
+- **A typed number ends nothing.** The receptionist's booking or move ends a request only when the channel itself gave the
+  appointment's number. Else (a hidden number, another one, the playground) the request stays and its row shows the appointment.
 - **The worker gets no right on the table** but EXECUTE on three functions, for its own salon. `waitlist_asks` and
   `waitlist_end` work only through an appointment the receptionist made that is booked, and give no name and no number;
   `waitlist_clean` is in ADR-053's note of this date. An unexpected error there fails the booking, by choice: a booking

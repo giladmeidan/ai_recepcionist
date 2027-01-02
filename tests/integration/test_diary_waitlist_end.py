@@ -6,6 +6,7 @@ UPDATE policy asks the database's own clock."""
 import asyncio
 import logging
 import uuid
+from datetime import datetime
 from typing import Any
 
 import pytest
@@ -27,6 +28,7 @@ from tests.integration.test_diary import (  # noqa: F401
     door,
     later,
     pinned,
+    when,
 )
 
 pytestmark = pytest.mark.anyio
@@ -126,6 +128,72 @@ async def test_what_is_inside_the_request_ends_it_and_nothing_else(
         await salon.move(key, made, salon.noa, start)
     assert sorted(salon.waiting()) == sorted([other] if ends else [mine, other])
     assert salon.events()[-1].get("waitlist_ended") == (1 if ends else None)
+
+
+@pytest.mark.parametrize("path", ["desk", "desk_move", "book", "move"])
+@pytest.mark.parametrize(
+    ("day", "ends"),
+    [(13, True), (19, False)],  # sooner than what she has, and later
+)
+async def test_who_waits_for_any_time_and_has_one_waits_for_something_sooner(
+    path: str, day: int, ends: bool, salon: Waited
+) -> None:
+    key, made = await salon.book(salon.noa, ahead("16:00", 15))
+    # A later one of hers, and one that was cancelled: neither is what she has.
+    far_key, far = await salon.book(salon.noa, ahead("16:00", 20))
+    off = (await salon.desk(ahead("10:00"))).json()["id"]
+    await salon.diary.ok("POST", f"/appointments/{off}/cancel")
+    mine = await salon.waits(any_time=True, **dict.fromkeys((*DAYS, *HOURS)))
+    start = ahead("11:00", day)
+    if path == "desk":
+        assert (await salon.desk(start)).status_code == 201
+    elif path == "desk_move":
+        # Moving the later one nearer is still after the one she has.
+        nearer = await salon.desk_move(far.id, ahead("16:00", 16))
+        assert nearer.status_code == 200 and salon.waiting() == [mine]
+        assert (await salon.desk_move(made.id, start)).status_code == 200
+    elif path == "book":
+        await salon.book(salon.noa, start)
+    else:
+        await salon.move(far_key, far, salon.noa, ahead("16:00", 16))
+        assert salon.waiting() == [mine]
+        await salon.move(key, made, salon.noa, start)
+    assert salon.waiting() == ([] if ends else [mine])
+
+
+async def test_saved_from_the_row_a_later_time_ends_it_too(salon: Waited) -> None:
+    made = (await salon.desk(ahead("10:00", 15))).json()["id"]
+    any_time = {"any_time": True, **dict.fromkeys((*DAYS, *HOURS))}
+    mine = await salon.waits(**any_time)
+    booked = await salon.desk(ahead("10:00", 19), waitlist_id=mine)
+    assert booked.status_code == 201 and salon.waiting() == []
+    mine = await salon.waits(**any_time)
+    moved = await salon.desk_move(made, ahead("10:00", 20), waitlist_id=mine)
+    assert moved.status_code == 200 and salon.waiting() == []
+
+
+@pytest.mark.parametrize("verified", [None, "+972541112224"])
+async def test_a_number_the_channel_did_not_give_ends_nothing(
+    verified: str | None, salon: Waited
+) -> None:
+    """Anybody can type a waiting customer's number: the row stays, and shows it."""
+    mine = await salon.waits()
+
+    async def shown(at: str) -> None:
+        (row,) = (await salon.diary.ok("GET", "/waitlist"))["rows"]
+        assert row["id"] == mine
+        assert datetime.fromisoformat(row["appointment"]["starts_at"]) == when(at)
+        assert "waitlist_ended" not in salon.events()[-1]
+
+    start = ahead("10:00")
+    key, made = await salon.book(salon.noa, start, verified=verified)
+    await shown(start)
+    later_on = ahead("12:00")
+    moved, _ = await salon.move(key, made, salon.noa, later_on, verified=verified)
+    await shown(later_on)
+    # From the number itself, the same move ends it.
+    await salon.move(key, moved, salon.noa, start)
+    assert salon.waiting() == []
 
 
 async def test_another_treatment_s_booking_ends_nothing(salon: Waited) -> None:
@@ -330,7 +398,7 @@ async def test_the_worker_s_functions_give_days_and_end_only_what_they_may(
 
     asks = "select * from private.waitlist_asks(:a)"
     ends = "select private.waitlist_end(:a, cast(:ids as uuid[]))"
-    ((found, first, last, *_),) = await call(asks, a=hers.id)
+    ((found, _, first, last, *_),) = await call(asks, a=hers.id)
     assert (str(found), str(first), str(last)) == (mine, *DAYS.values())
     both = [mine, other]
     assert await call(asks, a=made) == []
@@ -340,6 +408,7 @@ async def test_the_worker_s_functions_give_days_and_end_only_what_they_may(
     salon.diary.target.sql(f"update {table} set status = 'booked'")
     (theirs,) = seed(salon.diary.target, Seed(salon.diary.users[0].id, "B"))
     async with salon.job(theirs) as session:
+        assert (await session.execute(text(asks), {"a": hers.id})).all() == []
         ended = await session.scalar(text(ends), {"a": hers.id, "ids": both})
     assert ended == 0 and sorted(salon.waiting()) == sorted(both)
     assert await call(ends, a=hers.id, ids=both) == [(1,)]

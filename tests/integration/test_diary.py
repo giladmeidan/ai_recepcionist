@@ -1769,7 +1769,13 @@ class Salon:
         await self.diary.ok("PUT", "/settings", {"step_minutes": 60, **rules})
 
     async def book(
-        self, staff: str, at: str, *, now: datetime = LATER, **over: Any
+        self,
+        staff: str,
+        at: str,
+        *,
+        now: datetime = LATER,
+        verified: str | None = VERIFIED,
+        **over: Any,
     ) -> tuple[uuid.UUID, AppointmentView]:
         booking = asked(staff, at, **over)
         async with self.job(self.business) as session:
@@ -1779,7 +1785,7 @@ class Salon:
                 pinned(self.diary),
                 booking,
                 now,
-                verified_phone=VERIFIED,
+                verified_phone=verified,
                 as_job=True,
             )
         assert new
@@ -1793,6 +1799,7 @@ class Salon:
         at: str,
         *,
         now: datetime = LATER,
+        verified: str | None = VERIFIED,
         **treatment: Any,
     ) -> tuple[AppointmentView, bool]:
         async with self.job(self.business) as session:
@@ -1805,7 +1812,7 @@ class Salon:
                 uuid.UUID(staff),
                 when(at),
                 now,
-                verified_phone=VERIFIED,
+                verified_phone=verified,
                 as_job=True,
             )
 

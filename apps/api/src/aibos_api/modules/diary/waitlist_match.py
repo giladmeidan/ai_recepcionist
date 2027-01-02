@@ -27,7 +27,7 @@ _INSTANT = timedelta(microseconds=1)
 
 @dataclass(frozen=True, kw_only=True)
 class Asked:
-    """The days and hours of one open request."""
+    """What one open request asks of a start."""
 
     id: uuid.UUID
     first_day: date
@@ -35,6 +35,7 @@ class Asked:
     from_time: time | None  # a start is at or after it
     until_time: time | None  # and before this
     weekdays: frozenset[int] | None  # 0 = Sunday; None: every day
+    any_time: bool
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -43,7 +44,6 @@ class Waiting(Asked):
 
     service_id: uuid.UUID
     staff_id: uuid.UUID | None  # None: anybody
-    any_time: bool
     called: Sequence[Interval]  # the stretches the customer was phoned about
     created_at: datetime
 
@@ -84,14 +84,23 @@ def _on_day(one: Asked, day: date) -> bool:
 
 
 def inside(one: Asked, start: datetime, zone: tzinfo) -> bool:
-    """Whether a start is in the days, weekdays and hours asked for. It also decides
-    which booking ends a request (`waitlist_end.py`)."""
+    """Whether a start is in the days, weekdays and hours asked for."""
     local = start.astimezone(zone)
     at = local.time()
     return (
         _on_day(one, local.date())
         and (one.from_time is None or at >= one.from_time)
         and (one.until_time is None or at < one.until_time)
+    )
+
+
+def answers(one: Asked, start: datetime, zone: tzinfo, *, had: datetime | None) -> bool:
+    """Whether a booking or a move to this start gives what was asked for, so that the
+    request ends (`waitlist_end.py`). `had`: the start of the earliest coming
+    appointment of the same number and treatment until then, the one that moved
+    included. Who waits for any time and had one waits for something sooner."""
+    return inside(one, start, zone) and not (
+        one.any_time and had is not None and start >= had
     )
 
 
@@ -285,6 +294,10 @@ class Openings:
             best: tuple[int, int] | None = None
             for place in places:
                 for first, after in self._runs_of(place, day, length):
+                    if first >= high:
+                        break
+                    if after <= low:
+                        continue
                     step = _past(grid.utc, max(first, low), shut)
                     if step < min(after, high):  # the person's earliest
                         if best is None or step < best[0]:
@@ -306,10 +319,10 @@ class Openings:
         there: Coming | None,
         start: datetime,
     ) -> Interval:
-        """The whole free stretch `start` is in: the starts of its day that fit, each no
-        later than the end of the one before it (or the next step, if that is later),
-        whoever is free. `start` counts as one of them also when it has passed or was
-        taken meanwhile; then it may be alone."""
+        """The whole free stretch `start` is in: what the starts of its day that fit
+        take, as long as each free time touches the one before it, whoever is free.
+        `start` counts as one of them also when it has passed or was taken meanwhile;
+        then it may be alone."""
         length = (
             self._step
             if duration_minutes is None
@@ -317,25 +330,26 @@ class Openings:
         )
         at = start.astimezone(UTC)
         day = start.astimezone(self._zone).date()
-        fitting = {at}
+        free = [(at, at + length)]
         if day in self._grids and duration_minutes is not None:
-            grid = self._grids[day]
-            low, high = self._window(one, length, there, grid)
+            utc = self._grids[day].utc
+            low, high = self._window(one, length, there, self._grids[day])
             for place, person in enumerate(self._people):
                 if _does(person, one):
                     for first, after in self._runs_of(place, day, length):
-                        fitting.update(grid.utc[max(first, low) : min(after, high)])
-        starts = sorted(fitting)
-        reach = max(length, self._step)
-        begin = end = starts.index(at)
-        while begin > 0 and starts[begin] - starts[begin - 1] <= reach:
-            begin -= 1
-        while end + 1 < len(starts) and starts[end + 1] - starts[end] <= reach:
-            end += 1
-        return Interval(
-            starts[begin].astimezone(self._zone),
-            (starts[end] + length).astimezone(self._zone),
-        )
+                        first, after = max(first, low), min(after, high)
+                        if first < after:  # one person, free all the while
+                            free.append((utc[first], utc[after - 1] + length))
+        free.sort()
+        begin, end = free[0]
+        for starts, ends in free[1:]:
+            if starts <= end:
+                end = max(end, ends)
+            elif end > at:  # this is the one `start` is in
+                break
+            else:
+                begin, end = starts, ends
+        return Interval(begin.astimezone(self._zone), end.astimezone(self._zone))
 
 
 def _past(

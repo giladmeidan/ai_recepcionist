@@ -504,7 +504,9 @@ async def add_appointment(
         phone=data.phone,
         request_key=data.request_key,
     )
-    ended = await end_requests(session, business_id, made, saved_from=data.waitlist_id)
+    ended = await end_requests(
+        session, business_id, made, now, saved_from=data.waitlist_id
+    )
     await audit_appointment(
         session,
         business_id,
@@ -563,7 +565,12 @@ async def move_appointment(
             session, business_id, data.waitlist_id
         ):
             await end_requests(
-                session, business_id, before, saved_from=data.waitlist_id
+                session,
+                business_id,
+                before,
+                now,
+                moved_from=before.starts_at,
+                saved_from=data.waitlist_id,
             )
             await record(
                 session,
@@ -602,7 +609,14 @@ async def move_appointment(
             "end": end,
         },
     )
-    ended = await end_requests(session, business_id, moved, saved_from=data.waitlist_id)
+    ended = await end_requests(
+        session,
+        business_id,
+        moved,
+        now,
+        moved_from=before.starts_at,
+        saved_from=data.waitlist_id,
+    )
     await audit_appointment(
         session,
         business_id,

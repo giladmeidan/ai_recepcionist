@@ -396,13 +396,14 @@ class World:
         name: str = "Rina",
         made: float = 0,
         last: int = 5,
+        zone: str = "Asia/Jerusalem",
         any_time: bool = False,
         service: uuid.UUID | None = None,
     ) -> uuid.UUID:
         """A waiting request written `made` days ago, whose last day is `last` days
         from the salon's today (T394)."""
         request = uuid.uuid4()
-        day = f"((now() at time zone 'Asia/Jerusalem')::date + {last})"
+        day = f"((now() at time zone '{zone}')::date + {last})"
         self.sql(
             "insert into public.diary_waitlist (id, business_id, customer_name, phone, "
             "service_id, any_time, first_day, last_day, created_at) values "

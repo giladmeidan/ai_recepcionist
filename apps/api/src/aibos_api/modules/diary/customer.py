@@ -18,7 +18,9 @@ appointments and the booking rules are read as they are now.
 Every write is made under the business's write lock and checks everything again there.
 It returns inside the caller's transaction: nobody is told "booked", "moved" or
 "cancelled" before that transaction commits. A booking or a move also ends the waiting
-request it answers (T394, `waitlist_end.py`), in that transaction. A refusal is
+request it answers (T394, `waitlist_end.py`), in that transaction, and only where the
+channel itself gave the appointment's number: a typed one may be somebody else's, whose
+request it must not end. A refusal is
 `DiaryRefused`, a code and nothing of the customer's."""
 
 import uuid
@@ -331,7 +333,9 @@ async def customer_book(
         if error.code is not ErrorCode.TIME_TAKEN:
             raise
         raise DiaryRefused(Refusal.TAKEN) from None
-    ended = await end_requests(session, business_id, made, as_job=as_job)
+    ended = 0
+    if verified_phone == made.phone:
+        ended = await end_requests(session, business_id, made, now, as_job=as_job)
     await audit_appointment(
         session,
         business_id,
@@ -488,7 +492,16 @@ async def customer_move(
         "customer_change = 'moved'",
         {"staff": person.id, "start": start, "end": end},
     )
-    ended = await end_requests(session, business_id, moved, as_job=as_job)
+    ended = 0
+    if verified_phone == moved.phone:
+        ended = await end_requests(
+            session,
+            business_id,
+            moved,
+            now,
+            moved_from=before.starts_at,
+            as_job=as_job,
+        )
     await audit_appointment(
         session,
         business_id,

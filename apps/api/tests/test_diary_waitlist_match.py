@@ -8,6 +8,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 
 import pytest
+from aibos_api.modules.brain.models import HoursEntry
 from aibos_api.modules.diary.free import PersonDay, free_starts, opening_hours
 from aibos_api.modules.diary.models import Shift
 from aibos_api.modules.diary.waitlist_match import (
@@ -15,6 +16,7 @@ from aibos_api.modules.diary.waitlist_match import (
     Openings,
     Person,
     Waiting,
+    answers,
     anybody_works,
     inside,
     is_open,
@@ -222,6 +224,21 @@ def test_a_call_marks_the_whole_stretch_and_another_time_still_counts() -> None:
     assert first(wider, waiting(called=(again,))) == ("10 14:00", NOA)
 
 
+def test_an_appointment_between_two_free_times_parts_the_stretch() -> None:
+    """Treatments shorter than the step: two starts one step apart may not touch."""
+    split = between("09:00", "10:15"), between("10:30", "12:00")
+    noa = openings(person(NOA, *split), step=30)
+    marked = noa.stretch(waiting(), 15, None, at("10:00"))
+    assert marked == between("09:00", "10:15")
+    assert noa.stretch(waiting(), 15, None, at("10:30")) == between("10:30", "11:45")
+    assert first(noa, waiting(called=(marked,)), 15) == ("10 10:30", NOA)
+    # Somebody else is free across it: one stretch again.
+    both = openings(
+        person(NOA, *split), person(MAYA, between("10:00", "11:00")), step=30
+    )
+    assert both.stretch(waiting(), 15, None, at("10:00")) == between("09:00", "11:45")
+
+
 def test_a_stretch_is_marked_also_when_the_time_has_gone() -> None:
     nothing = openings(person(NOA, between("15:00", "16:00", in_days(3))))
     assert nothing.stretch(waiting(), 60, None, at("10:00")) == between(
@@ -243,8 +260,8 @@ def test_a_stretch_is_marked_also_when_the_time_has_gone() -> None:
         # Clocks go forward on Friday 26 March 2027: 02:00 is 03:00.
         (date(2027, 3, 26), ["00:00", "01:00", "03:00"], "04:00"),
         # Clocks go back on Sunday 31 October 2027: 01:00 is there twice, shown once,
-        # and the hour that nobody can start in parts the night in two.
-        (date(2027, 10, 31), ["00:00", "01:00", "02:00", "03:00"], "01:00"),
+        # and the person is free all the night.
+        (date(2027, 10, 31), ["00:00", "01:00", "02:00", "03:00"], "04:00"),
     ],
 )
 def test_on_the_two_clock_changes(change: date, shown: list[str], marked: str) -> None:
@@ -389,6 +406,24 @@ def test_inside_is_the_days_the_weekdays_and_the_hours() -> None:
     assert [weekday_of(in_days(n)) for n in range(7)] == list(range(7))
 
 
+def test_who_waits_for_any_time_waits_for_something_sooner_than_what_they_have() -> (
+    None
+):
+    any_time, chosen = waiting(any_time=True), waiting()
+    friday = at("12:00", in_days(5))
+    for start, had, ends in (
+        (friday, None, True),
+        (at("11:00", in_days(5)), friday, True),
+        (friday, friday, False),  # the same hour with another person
+        (at("12:00", in_days(7)), friday, False),
+        (at("12:00", in_days(31)), None, False),  # not in the days at all
+    ):
+        assert answers(any_time, start, ZONE, had=had) is ends
+        assert answers(chosen, start, ZONE, had=had) is (
+            start < at("12:00", in_days(31))
+        )
+
+
 def test_when_a_request_is_over() -> None:
     later = NOW + timedelta(days=1)
     one = waiting(last_day=SUNDAY)
@@ -424,3 +459,32 @@ def test_whether_anybody_works_on_the_days_asked_for() -> None:
     assert not works(weekdays=frozenset({1, 2}))
     assert not works(staff_id=MAYA)
     assert works(service_id=COLOR, first_day=in_days(1))
+
+
+def test_the_dates_the_business_described_hold() -> None:
+    """A dated day replaces the week's: closed, or with shorter hours."""
+
+    def dated(day: date, **fields: object) -> HoursEntry:
+        return HoursEntry.model_validate(
+            {
+                "id": uuid.uuid4(),
+                "updated_at": NOW,
+                "source": "owner",
+                "on_date": day,
+                **fields,
+            }
+        )
+
+    described = [
+        dated(SUNDAY, is_closed=True),
+        dated(in_days(1), opens_at="13:00", closes_at="14:00"),
+    ]
+    noa = replace(
+        person(), known=PersonDay(opening_hours(EVERY_DAY, described), [], [])
+    )
+    assert first(openings(noa), waiting()) == ("11 13:00", NOA)
+    assert first(openings(noa), waiting(from_time=time(14))) == ("12 14:00", NOA)
+    assert not anybody_works([noa], waiting(last_day=SUNDAY), ZONE, NOW)
+    monday = waiting(first_day=in_days(1), last_day=in_days(1))
+    assert anybody_works([noa], monday, ZONE, at("13:59", in_days(1)))
+    assert not anybody_works([noa], monday, ZONE, at("14:00", in_days(1)))

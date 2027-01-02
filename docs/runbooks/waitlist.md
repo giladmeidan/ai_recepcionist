@@ -30,5 +30,6 @@ yet: you add people yourself. Local only for now.
 
 - A request ends when it is booked, moved, removed, or after its last day; then it is deleted, name and number too.
 - A booking or a move made elsewhere for the same number and treatment, also by the receptionist, ends the request when
-  the time is one that the customer waited for.
+  the time is one that the customer waited for. Somebody who waits for any time and has an appointment waits for a sooner
+  one: moving it later keeps the request. What the receptionist books ends it only when she writes from that number.
 - Turning the list off hides it and keeps the requests until their last day. Turn it on again and they are back.

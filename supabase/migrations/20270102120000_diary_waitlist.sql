@@ -30,7 +30,7 @@
 --      - `waitlist_asks(appointment)`: when the same number waits for the same treatment as that
 --        appointment of the receptionist's, for which days and hours. No name, no number.
 --      - `waitlist_end(appointment, ids)`: deletes those of them that are named. CODE decides which
---        (`waitlist_match.inside`), so the rule is in one place; the database holds whose they are.
+--        (`waitlist_match.answers`), so the rule is in one place; the database holds whose they are.
 --      - `waitlist_clean()`: deletes what is over and nobody lists any more. It names no period and
 --        takes no argument, so it needs neither T384's switch nor its floor of 30 days (the owner's
 --        yes to T394-1). It skips a row that is in use; that one goes the next day.
@@ -158,7 +158,8 @@ comment on column public.diary_waitlist.called_times is
 -- and which is booked. One at most, by the unique constraint.
 create function private.waitlist_asks(p_appointment pg_catalog.uuid)
 returns table (
-  id pg_catalog.uuid, first_day pg_catalog.date, last_day pg_catalog.date,
+  id pg_catalog.uuid, any_time pg_catalog.bool,
+  first_day pg_catalog.date, last_day pg_catalog.date,
   from_time pg_catalog.time, until_time pg_catalog.time, weekdays pg_catalog.int2[]
 )
 language plpgsql
@@ -173,7 +174,7 @@ begin
     raise exception 'there is no job here' using errcode = '42501';
   end if;
   return query
-    select w.id, w.first_day, w.last_day, w.from_time, w.until_time, w.weekdays
+    select w.id, w.any_time, w.first_day, w.last_day, w.from_time, w.until_time, w.weekdays
     from public.diary_appointments a
     join public.diary_waitlist w
       on w.business_id = a.business_id and w.phone = a.phone and w.service_id = a.service_id

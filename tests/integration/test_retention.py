@@ -940,10 +940,13 @@ async def test_waiting_requests_that_are_over_go_with_the_switch_off(rig: Rig) -
     salon, other = world.salon(), world.salon()
     cut = uuid.uuid4()
 
-    def visited(of: Salon, number: int, **fields: Any) -> uuid.UUID:
+    def visited(
+        of: Salon, number: int, status: str = "booked", **fields: Any
+    ) -> uuid.UUID:
         """Written three days ago, by a number that was here yesterday for the cut."""
         phone = f"+97250111111{number}"
-        world.diary(of, ended=1 + number / 20, phone=phone, service=cut)
+        ended = 1 + number / 20
+        world.diary(of, ended=ended, phone=phone, service=cut, status=status)
         wait: dict[str, Any] = {"made": 3, "any_time": True, "service": cut}
         return world.waits(of, phone=phone, **{**wait, **fields})
 
@@ -955,6 +958,7 @@ async def test_waiting_requests_that_are_over_go_with_the_switch_off(rig: Rig) -
         visited(salon, 2, any_time=False),  # chose days
         visited(salon, 3, service=uuid.uuid4()),  # waits for another treatment
         visited(salon, 4, made=0.5),  # written after the visit
+        visited(salon, 5, status="cancelled"),
     }
     coming = {"phone": "+972502222222", "service": cut}
     world.diary(salon, ended=-3, **coming)  # type: ignore[arg-type]
@@ -984,6 +988,17 @@ async def test_waiting_requests_that_are_over_go_with_the_switch_off(rig: Rig) -
     world.switch()
     await rig.clean(other)
     assert left(other) == set()
+
+
+# At any hour one of the two has another day than UTC.
+@pytest.mark.parametrize("zone", ["Pacific/Kiritimati", "Etc/GMT+12"])
+async def test_a_request_is_over_at_the_salon_s_midnight(zone: str, rig: Rig) -> None:
+    salon = rig.world.salon()
+    rig.world.sql(f"update public.businesses set time_zone = '{zone}'")
+    rig.world.waits(salon, last=-1, zone=zone)
+    stays = rig.world.waits(salon, last=0, zone=zone)
+    await rig.clean(salon)
+    assert rig.world.sql("select id from public.diary_waitlist") == [str(stays)]
 
 
 async def test_a_time_zone_the_database_does_not_know_deletes_nothing_early(
