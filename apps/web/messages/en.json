@@ -3975,7 +3975,7 @@
           "title": "Appointments the receptionist booked ({count})",
           "text": "They move to the diary with the customer, the treatment and the time.",
           "label": "Who has the appointment of {customer}, {when}",
-          "choose": "Choose a team member"
+          "choose": "Choose a person"
         },
         "events": {
           "title": "Events you wrote in Google ({count})",
@@ -4089,7 +4089,7 @@
         "stopped": {
           "title": "The copy to Google has not finished",
           "failed": "{count, plural, one {One appointment was not copied, so you have not switched yet.} other {# appointments were not copied, so you have not switched yet.}}",
-          "failedText": "Google did not confirm them. You can try again, and no appointment is written twice.",
+          "failedText": "{count, plural, one {Google did not confirm it. You can try again, and the appointment is not written twice.} other {Google did not confirm them. You can try again, and no appointment is written twice.}}",
           "missing": "{count, plural, one {One appointment is still missing in Google, so you have not switched yet.} other {# appointments are still missing in Google, so you have not switched yet.}}",
           "messages": "The receptionist takes messages until you choose. No appointment was lost.",
           "again": "Try again",
@@ -4139,7 +4139,7 @@
           },
           "unknown": {
             "title": "May still show up in Google ({count})",
-            "text": "We asked to copy these and Google did not answer. Check again in a few minutes."
+            "text": "Google did not answer the request to copy. Check again in a few minutes."
           },
           "again": "Remove and check again"
         }

@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Alert, Button, Card, ConfirmDialog, Radio } from "@aibos/ui";
+import { Alert, Button, Card, cn, ConfirmDialog, Radio } from "@aibos/ui";
 import type { BackAppointment, BackView } from "../api/diary-switch";
 import {
   inGoogle,
@@ -37,7 +37,11 @@ function Bar({ copied, total }: Progress) {
   const text = t("progress", { copied, total });
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-h3 text-foreground" role="status" data-progress={`${copied}/${total}`}>
+      <p
+        className="text-sm font-medium text-foreground"
+        role="status"
+        data-progress={`${copied}/${total}`}
+      >
         {text}
       </p>
       <div
@@ -63,7 +67,9 @@ export function CopyRunning({ progress }: { progress: Progress | null }) {
   const finishing = progress !== null && progress.copied >= progress.total;
   return (
     <Card className="flex max-w-2xl flex-col gap-4" aria-busy="true" data-copying>
-      <h2 className="sr-only">{t("running.title")}</h2>
+      <h2 tabIndex={-1} className="self-start text-h3 text-foreground" data-said>
+        {t("running.title")}
+      </h2>
       {progress === null || progress.total === 0 ? (
         <p role="status" className="text-sm">
           {t(progress === null ? "running.starting" : "running.finishing")}
@@ -146,7 +152,7 @@ export function SwitchBack({
     <LinkButton path={integrationsPath(businessId)}>{t("stay")}</LinkButton>
   );
   const said = (
-    <div role="alert">
+    <div role="alert" className="empty:-mt-4">
       {notice !== null && <SwitchNotice businessId={businessId} notice={notice} />}
     </div>
   );
@@ -243,7 +249,7 @@ export function SwitchBack({
           <p>
             {t(one.google_series ? "conflicts.thereSeries" : "conflicts.there", { when: there })}
           </p>
-          <div className="mt-1 flex flex-wrap gap-2">
+          <div className="mt-1 flex flex-wrap gap-x-6 gap-y-2">
             {(["google", "ours"] as const).map((keep) => (
               <Radio
                 key={keep}
@@ -296,11 +302,11 @@ export function SwitchBack({
       )}
     </>
   );
-  const undecidedLine = (
+  const undecidedLine = (space: string) => (
     <p
       id={`${id}-left`}
       role="status"
-      className="text-sm text-muted-foreground"
+      className={cn("text-sm text-muted-foreground", space)}
       data-left={open > 0 ? "some" : "none"}
     >
       {open > 0 ? t("undecided", { count: open }) : null}
@@ -324,13 +330,15 @@ export function SwitchBack({
         {lists}
         {said}
         <Card className="flex flex-col gap-4" data-stopped>
-          <h2 className="text-h3 text-foreground">{t("stopped.title")}</h2>
+          <h2 tabIndex={-1} className="self-start text-h3 text-foreground" data-said>
+            {t("stopped.title")}
+          </h2>
           {view.total > 0 && <Bar {...standing} />}
           {failed.length > 0 ? (
             <Alert tone="warning" title={t("stopped.failed", { count: failed.length })} data-failed>
               <div className="flex flex-col gap-2">
                 <NameList rows={keyed(failed)} timeZone={timeZone} />
-                <p>{t("stopped.failedText")}</p>
+                <p>{t("stopped.failedText", { count: failed.length })}</p>
               </div>
             </Alert>
           ) : (
@@ -341,7 +349,7 @@ export function SwitchBack({
             {copy(t(failed.length > 0 ? "stopped.again" : "stopped.goOn"))}
             {stay}
           </div>
-          {undecidedLine}
+          {undecidedLine("empty:-mt-4")}
           <p className="text-sm text-muted-foreground">{t("stopped.stayNote")}</p>
         </Card>
       </WithAside>
@@ -368,7 +376,7 @@ export function SwitchBack({
           {copy(t(view.total > 0 ? "press" : "pressEmpty"))}
           {stay}
         </div>
-        {undecidedLine}
+        {undecidedLine("empty:-mt-3")}
       </Card>
     </WithAside>
   );

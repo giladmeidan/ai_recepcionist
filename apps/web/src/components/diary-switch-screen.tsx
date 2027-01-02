@@ -117,11 +117,13 @@ export function DiarySwitchScreen({
   const here = useStillHere();
   const [view, setView] = useState<View>({ at: "loading" });
   const [busy, setBusy] = useState<Busy>(null);
-  // What took the place of what the owner pressed gets the focus.
+  // When what the owner pressed is gone or off, the focus goes to what took its place (`data-said`), or to the title.
   const [told, setTold] = useState(0);
-  const said = useRef<HTMLDivElement>(null);
+  const main = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (told > 0) said.current?.focus();
+    if (told === 0 || (document.activeElement ?? document.body) !== document.body) return;
+    const said = main.current?.querySelector<HTMLElement>("[data-said]");
+    (said ?? main.current?.querySelector("h1"))?.focus();
   }, [told]);
   const show = (next: View) => {
     setView(next);
@@ -304,7 +306,7 @@ export function DiarySwitchScreen({
       local={local}
       view={view}
       busy={busy}
-      said={said}
+      main={main}
       onChoose={(choices) =>
         setView((now) => (now.at === "own" ? { ...now, choices, notice: null } : now))
       }
@@ -326,7 +328,7 @@ export function SwitchView({
   local,
   view,
   busy,
-  said,
+  main,
   onChoose,
   onKeep,
   onPress,
@@ -341,7 +343,7 @@ export function SwitchView({
   local: boolean;
   view: View;
   busy: Busy;
-  said?: React.Ref<HTMLDivElement>;
+  main?: React.Ref<HTMLElement>;
   onChoose: (choices: Choices) => void;
   onKeep: (keeps: Keeps) => void;
   onPress: () => void;
@@ -371,10 +373,9 @@ export function SwitchView({
         : undefined;
 
   return (
-    <main className="flex min-w-0 flex-col gap-6" data-switch={view.at}>
-      <PageHeader title={t(`title.${to}`)} description={lead} />
-      {/* What was pressed is gone by the time the answer is drawn: the focus comes here. */}
-      <div ref={said} tabIndex={-1} className="flex flex-col gap-4">
+    <main ref={main} className="flex min-w-0 flex-col gap-6" data-switch={view.at}>
+      <PageHeader title={t(`title.${to}`)} description={lead} titleProps={{ tabIndex: -1 }} />
+      <div className="flex flex-col gap-4">
         {view.at === "loading" && (
           <Card className="flex flex-col gap-3" aria-busy="true">
             <p role="status" className="text-sm text-muted-foreground">
@@ -466,7 +467,9 @@ function Changed({ difference }: { difference: Difference | null }) {
   const t = useTranslations("Diary.switch.own");
   return (
     <Card className="flex flex-col gap-1 border-warning/50 bg-warning-soft text-sm" data-changed>
-      <h2 className="font-semibold text-warning">{t("changedTitle")}</h2>
+      <h2 tabIndex={-1} className="self-start font-semibold text-warning" data-said>
+        {t("changedTitle")}
+      </h2>
       <p>{t("changedText")}</p>
       {difference !== null && difference.left > 0 && (
         <p>{t("changedLeft", { count: difference.left })}</p>
@@ -480,7 +483,7 @@ function Done({ businessId, to, left }: { businessId: string; to: Target; left: 
   const words = useTranslations("Diary.switch");
   return (
     <Card className="flex max-w-2xl flex-col gap-3" data-done={left ? "left" : to}>
-      <h2 className="text-h3 text-foreground">
+      <h2 tabIndex={-1} className="self-start text-h3 text-foreground" data-said>
         {left ? words("back.done.leftTitle") : t("title")}
       </h2>
       <p className="text-sm">{left ? words("back.done.leftText") : t("text")}</p>
@@ -517,7 +520,9 @@ function StayedHere({
   const open = stay === null || stay.left.length + stay.unknown.length > 0;
   return (
     <Card className="flex max-w-2xl flex-col gap-4" data-stayed={clean ? "clean" : "left"}>
-      <h2 className="text-h3 text-foreground">{t("title")}</h2>
+      <h2 tabIndex={-1} className="self-start text-h3 text-foreground" data-said>
+        {t("title")}
+      </h2>
       <p className="text-sm">{t("text")}</p>
       {(stay === null || clean) && <p className="text-sm">{t(clean ? "clean" : "unsure")}</p>}
       {stay !== null &&
@@ -532,7 +537,7 @@ function StayedHere({
             </div>
           ),
         )}
-      <div role="alert">
+      <div role="alert" className="empty:-mt-4">
         {notice !== null && <SwitchNotice businessId={businessId} notice={notice} />}
       </div>
       <div className="flex flex-wrap gap-2">

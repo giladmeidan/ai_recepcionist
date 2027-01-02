@@ -317,7 +317,7 @@ export function SwitchToOwn({
         {seen.google_read && <p>{t("until", { date: date(seen.until) })}</p>}
       </div>
 
-      <div role="alert">
+      <div role="alert" className="empty:-mt-4">
         {notice !== null && (
           <SwitchNotice
             businessId={businessId}

@@ -333,8 +333,7 @@ describe.each(["he", "en"] as const)("the switch of diaries in %s", (locale) => 
           ? refused(name as SwitchReason)
           : ({ kind: "problem", problem: { status: name as "gone" } } as const);
     const out = draw(back({}, { notice }));
-    const said = out.split('<div role="alert">')[1]!;
-    expect(said).toMatch(/^<div data-slot="alert"/);
+    expect(out).toMatch(/<div role="alert"[^>]*><div data-slot="alert"/);
   });
 
   describe("back to Google", () => {
