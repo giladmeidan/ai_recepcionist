@@ -123,14 +123,8 @@ async def test_the_full_run_asks_for_a_time_someone_works_and_a_booking_passes(
     salon.model.queue.extend(
         [
             scripted_reply(answer("איזה יום ושעה?", outcome="clarify", facts=())),
-            scripted_reply(
-                answer(
-                    f"לאשר {found.subject}, {found.start:%d.%m} בשעה "
-                    f"{found.start:%H:%M}, דנה כהן, 050-1234567?",
-                    outcome="clarify",
-                    facts=(),
-                )
-            ),
+            asking(_booking_call(found, "propose_booking")),
+            scripted_reply(answer("תודה.", outcome="clarify", facts=())),
             asking(_booking_call(found)),
             scripted_reply(answer("קבעתי לך.", outcome="booked", facts=())),
         ]

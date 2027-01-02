@@ -38,9 +38,8 @@ from tests.integration.test_whatsapp_turn import (  # noqa: F401
     booking,
     chat,
     engine,
-    read_back_of,
     said,
-    with_buttons,
+    summing,
 )
 from tests.support.booking_world import HAIRCUT
 from tests.support.throwaway_db import JobPrincipal
@@ -68,7 +67,7 @@ async def same_requests(world: Chat, before: list[Any], then: list[Any]) -> None
 
 async def test_v1_a_yes_to_a_read_back(chat: Chat) -> None:
     chat.inbound("אפשר תספורת אישה ביום שלישי בעשר?")
-    chat.model.queue.append(with_buttons(read_back_of(10)))
+    chat.model.queue += summing()
     await turn(chat)
     age(chat, 60)
     chat.inbound("כן")
@@ -80,7 +79,7 @@ async def test_v1_a_yes_to_a_read_back(chat: Chat) -> None:
 
 async def test_v1_a_try_that_had_looked_before_it_failed(chat: Chat) -> None:
     chat.inbound("אפשר תספורת אישה ביום שלישי בעשר?")
-    chat.model.queue.append(with_buttons(read_back_of(10)))
+    chat.model.queue += summing()
     await turn(chat)
     age(chat, 60)
     chat.inbound("ומה יש ביום רביעי?")

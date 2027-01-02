@@ -98,6 +98,7 @@ from tests.support.booking_world import (
     at,
     document,
 )
+from tests.support.salon_languages import answers_in
 from tests.support.throwaway_db import JobPrincipal
 
 pytestmark = pytest.mark.anyio
@@ -247,7 +248,21 @@ class Chat:
     def age_everything(self, seconds: float) -> None:
         self.target.sql(
             "update public.channel_messages set received_at = received_at - "
+            f"interval '{seconds} seconds', delivery_status_at = delivery_status_at - "
             f"interval '{seconds} seconds'"
+        )
+
+    def sent_before_the_next(self) -> None:
+        """What went out was sent before what she writes next, as in a real chat: a yes
+        counts only then (T386 M2). Our send time is the database's clock, and her
+        messages are stored as some seconds old, by it and by the test's clock."""
+        earlier = (
+            f"least(now(), '{self.now.isoformat()}'::timestamptz) - "
+            "interval '5 minutes'"
+        )
+        self.target.sql(
+            f"update public.channel_messages set delivery_status_at = {earlier} "
+            f"where direction = 'outbound' and delivery_status_at > {earlier}"
         )
 
     # --- the turn ---
@@ -282,9 +297,11 @@ class Chat:
     async def run(
         self, *, contact: uuid.UUID | None = None, **changes: Any
     ) -> TurnReport:
-        return await run_whatsapp_turn(
+        report = await run_whatsapp_turn(
             self.deps(**changes), self.business, self.payload(contact)
         )
+        self.sent_before_the_next()
+        return report
 
     async def run_through(self, **changes: Any) -> TurnReport:
         """Run, and run again after each wait the turn asked for, as the queue would:
@@ -810,9 +827,57 @@ async def test_a_failed_turn_is_one_apology_and_never_repeated(chat: Chat) -> No
 
 
 async def test_with_no_model_in_the_process_the_turn_ends_honestly(chat: Chat) -> None:
+    answers_in(chat.target, chat.business, "he", "en")
     chat.inbound("hello there")
     await chat.run(llm=None)
-    assert chat.bodies() == [texts.FAILURE["en"]]  # in the customer's language
+    (told,) = chat.bodies()  # behind the salon's greeting
+    assert told.endswith(f"\n\n{texts.FAILURE['en']}")  # in the customer's language
+
+
+@pytest.mark.parametrize("languages", [("he",), ("he", "en")], ids=",".join)
+async def test_code_s_own_lines_are_in_a_language_the_salon_speaks(
+    chat: Chat, languages: tuple[str, ...]
+) -> None:
+    """T386 criterion 1: an English customer. The list's button, the line for a voice
+    note alone and beside a text, and the apology."""
+    answers_in(chat.target, chat.business, *languages)
+    line = languages[-1]
+    chat.inbound("Hello, which time is free?")
+    choices = ["09:00", "10:00", "11:00", "12:00"]
+    offered = {"outcome": "clarify", "text": "📅", "choices": choices, "facts": []}
+    chat.model.queue.append(scripted_reply(json.dumps(offered, ensure_ascii=False)))
+    await chat.run()
+    (sent,) = chat.port.sent
+    message = sent.message
+    assert isinstance(message, ListMessage)
+    assert message.button_text == texts.LIST_BUTTON[line]
+    chat.inbound(None, kind="audio")
+    await chat.run()
+    assert chat.bodies()[-1] == texts.NON_TEXT[line]
+    chat.inbound("I can wait")
+    chat.inbound(None, kind="audio")
+    chat.model.queue.append(said("👍"))
+    await chat.run()
+    assert chat.bodies()[-1] == texts.NON_TEXT[line]
+    chat.inbound("And now?")
+    await chat.run(llm=None)
+    assert chat.bodies()[-1] == texts.FAILURE[line]
+
+
+async def test_a_version_nobody_can_read_leaves_the_line_to_the_customer_s_letters(
+    chat: Chat,
+) -> None:
+    chat.inbound("hello there")
+    chat.model.queue.append(said("👍"))
+    await chat.run()
+    chat.table(
+        "alter table public.snapshots disable trigger user; "
+        "update public.snapshots set content_hash = repeat('0', 64); "
+        "alter table public.snapshots enable trigger user"
+    )
+    chat.inbound(None, kind="audio")
+    await chat.run()
+    assert chat.bodies()[-1] == texts.NON_TEXT["en"]
 
 
 @pytest.mark.parametrize(
@@ -891,11 +956,113 @@ def booking(phone: str = "050-9999999", start: str = TEN) -> ToolCall:
     )
 
 
-async def read_back_and_yes(chat: Chat, when: str = "10:00") -> None:
+def summing(
+    start: str = TEN, *, name: str = NAME, phone: str | None = None
+) -> list[Any]:
+    """Her two steps of a turn that ends with the summary code writes (T386): its two
+    buttons are the yes and the no."""
+    given = {"service_id": str(HAIRCUT), "start": start, "name": name, "phone": phone}
+    call = ToolCall(
+        id=f"toolu_{uuid.uuid4().hex[:8]}", name="propose_booking", input=given
+    )
+    return [asking(call), said("תודה.")]
+
+
+async def read_back_and_yes(chat: Chat) -> None:
     chat.inbound("אפשר תספורת אישה ביום שלישי בעשר?")
-    chat.model.queue.append(said(f"לאשר תספורת אישה, שלישי 1.6 בשעה {when}, {NAME}?"))
+    chat.model.queue += summing()
     await chat.run()
     chat.inbound("כן, קבעי")
+
+
+async def summary_shown(chat: Chat) -> None:
+    chat.inbound("אפשר תספורת אישה ביום שלישי בעשר?")
+    chat.model.queue += summing()
+    await chat.run()
+
+
+@pytest.mark.parametrize("books", [True, False])
+@pytest.mark.parametrize("status", ["sent", "delivered", "read"])
+async def test_a_yes_written_before_the_summary_was_sent_gets_it_again(
+    chat: Chat, status: str, books: bool
+) -> None:
+    """M2: "great, thanks a lot", typed while she was answering, booked."""
+    await summary_shown(chat)
+    chat.target.sql(
+        f"update public.channel_messages set delivery_status = '{status}', "
+        f"delivery_status_at = '{chat.now.isoformat()}'::timestamptz "
+        "- interval '10 seconds' where direction = 'outbound'"
+    )
+    chat.inbound("מעולה, תודה רבה")  # written 50 seconds before it went out
+    # Whether she tries to book or only answers, she is told to show it again.
+    chat.model.queue += [asking(booking()) if books else said("בשמחה!"), *summing()]
+    await chat.run()
+    told = str(chat.model.requests[-2].messages[-1].content)
+    assert ("not a plain yes" if books else "not read as a yes") in told
+    assert chat.number("select count(*) from public.bookings") == 0
+    assert chat.bodies()[-1].endswith("לקבוע את התור?")
+    chat.inbound("כן")
+    chat.model.queue += [asking(booking()), said("התור נקבע.", outcome="booked")]
+    await chat.run()
+    assert chat.number("select count(*) from public.bookings") == 1
+
+
+async def test_a_number_learnt_after_the_summary_asks_for_a_new_one(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    engine: AsyncEngine,
+    built: tuple[str, JobPrincipal],
+) -> None:
+    """T386 Q4: the yes was to a booking with the number she typed; the channel's own
+    would be booked instead, and she was not told of it."""
+    chat = Chat(throwaway, auth_users, engine, built[1].role, phone=None)
+    chat.inbound("תספורת אישה בשלישי בעשר, דנה כהן, 050-7654321")
+    chat.model.queue += summing(phone="050-7654321")
+    await chat.run()
+    assert "050-765-4321" in chat.bodies()[-1]
+    chat.target.sql(
+        f"update public.contacts set phone = '{VERIFIED_PHONE}', phone_verified = true "
+        f"where id = '{chat.contact}'"
+    )
+    chat.inbound("כן")
+    chat.model.queue += [asking(booking()), *summing()]
+    await chat.run()
+    refused = chat.target.sql(
+        "select error_code from public.tool_invocations where status = 'refused' "
+        f"and business_id = '{chat.business}'"
+    )
+    assert refused == ["not_confirmed"]
+    assert chat.number("select count(*) from public.bookings") == 0
+    assert "050-765-4321" not in chat.bodies()[-1]  # the summary of the number known
+
+
+async def test_a_tap_on_the_summary_s_yes_needs_no_word_of_the_provider(
+    chat: Chat,
+) -> None:
+    await summary_shown(chat)
+    chat.target.sql(
+        "update public.channel_messages set delivery_status = 'unknown' "
+        "where direction = 'outbound'"
+    )
+    message = chat.port.sent[-1].message
+    assert isinstance(message, ButtonsMessage)
+    chat.inbound(
+        message.buttons[0].title, kind="button_reply", reply_id=message.buttons[0].id
+    )
+    chat.model.queue += [asking(booking()), said("התור נקבע.", outcome="booked")]
+    await chat.run()
+    assert chat.number("select count(*) from public.bookings") == 1
+
+
+async def test_a_yes_beside_a_voice_note_books_nothing(chat: Chat) -> None:
+    """Nobody heard what it says: the summary is shown again."""
+    await summary_shown(chat)
+    chat.inbound("כן")
+    chat.inbound(None, kind="audio", handled="fixed_reply", sent_ago=55)
+    chat.model.queue += [asking(booking()), *summing()]
+    await chat.run()
+    assert chat.number("select count(*) from public.bookings") == 0
+    assert chat.bodies()[-1].endswith("לקבוע את התור?")
 
 
 async def test_the_verified_phone_is_the_one_the_booking_stores(chat: Chat) -> None:
@@ -912,25 +1079,6 @@ async def test_the_verified_phone_is_the_one_the_booking_stores(chat: Chat) -> N
 
 
 ELEVEN = at(TUESDAY, 11).isoformat()
-
-
-def with_buttons(text: str) -> Any:
-    """A read-back with the two buttons she offers a yes by."""
-    return scripted_reply(
-        json.dumps(
-            {
-                "outcome": "clarify",
-                "text": text,
-                "choices": ["כן, לקבוע", "לא, שינוי"],
-                "facts": [],
-            },
-            ensure_ascii=False,
-        )
-    )
-
-
-def read_back_of(hour: int) -> str:
-    return f"לאשר תספורת אישה, שלישי 1.6 בשעה {hour}:00, {NAME}?"
 
 
 def yes_button(chat: Chat) -> Any:
@@ -950,20 +1098,21 @@ async def test_a_tap_on_an_older_reads_back_yes_books_nothing_and_the_newest_one
     """T330 review S3: the "כן" of the 10:00 read-back, tapped after she wrote the 11:00
     one, is no yes to 11:00. She reads 11:00 back again; a tap on that "כן" books it."""
     chat.inbound("אפשר תספורת אישה ביום שלישי בעשר?")
-    chat.model.queue.append(with_buttons(read_back_of(10)))
+    chat.model.queue += summing()
     await chat.run()
     old_yes = yes_button(chat)
     chat.inbound("ויש ב-11:00?")
-    chat.model.queue.append(with_buttons(read_back_of(11)))
+    chat.model.queue += summing(ELEVEN)
     await chat.run()
     assert yes_button(chat).id != old_yes.id
 
     tap_yes(chat, old_yes)  # the first reply's "כן", after the second read-back
-    chat.model.queue += [asking(booking(start=ELEVEN)), with_buttons(read_back_of(11))]
+    before = len(chat.model.requests)
+    chat.model.queue += [asking(booking(start=ELEVEN)), *summing(ELEVEN)]
     await chat.run()
     (block,) = [
         b
-        for b in chat.model.requests[-1].messages[-1].content
+        for b in chat.model.requests[before + 1].messages[-1].content
         if isinstance(b, ToolResultBlock)
     ]
     assert json.loads(block.content)["error"] == "not_a_yes"
@@ -987,7 +1136,7 @@ async def test_a_tap_on_an_older_reads_back_yes_books_nothing_and_the_newest_one
 
 async def test_a_tap_on_the_last_reads_back_yes_books(chat: Chat) -> None:
     chat.inbound("אפשר תספורת אישה ביום שלישי בעשר?")
-    chat.model.queue.append(with_buttons(read_back_of(10)))
+    chat.model.queue += summing()
     await chat.run()
     tap_yes(chat, yes_button(chat))
     chat.model.queue += [
@@ -1005,11 +1154,9 @@ async def test_a_contact_without_a_phone_cannot_book_with_a_number_never_written
     built: tuple[str, JobPrincipal],
 ) -> None:
     nobody = Chat(throwaway, auth_users, engine, built[1].role, phone=None)
-    await read_back_and_yes(nobody)
-    nobody.model.queue += [
-        asking(booking("050-9999999")),
-        said("אפשר מספר טלפון?"),
-    ]
+    nobody.inbound("אפשר תספורת אישה ביום שלישי בעשר?")
+    call, _ = summing(phone="050-9999999")
+    nobody.model.queue += [call, said("אפשר מספר טלפון?")]
     await nobody.run()
     # E1: a contact with no verified phone is NOT told one is known
     assert "<contact_phone>" not in str(nobody.model.requests[0].messages[-1].content)
@@ -1079,10 +1226,11 @@ async def test_an_english_message_is_sent_again_in_hebrew_and_is_stored(
     chat.model.queue += [
         asking(message_call("Dana", "Call back about colour")),
         asking(message_call("Dana", "בקשה לשיחה חוזרת על צבע", id="toolu_2")),
-        said("I passed it on to the team.", outcome="message_taken"),
+        said("רשמתי את ההודעה, והצוות יחזור אליך.", outcome="message_taken"),
     ]
     await chat.run()
-    assert chat.bodies() == ["I passed it on to the team."]
+    # T386: this salon answers only in Hebrew.
+    assert chat.bodies() == ["רשמתי את ההודעה, והצוות יחזור אליך."]
     assert chat.table(
         "select customer_name || '|' || message from public.messages_taken"
     ) == ["Dana|בקשה לשיחה חוזרת על צבע"]
@@ -1153,7 +1301,7 @@ async def test_a_slot_booked_on_whatsapp_is_taken_in_the_playground_and_the_reve
 
     # 1. WhatsApp books 10:00.
     chat.inbound("אפשר תספורת אישה ביום שלישי בעשר?")
-    chat.model.queue.append(said("לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, דנה כהן?"))
+    chat.model.queue += summing(ten)
     await chat.run(calendar=whatsapp_calendar)
     chat.inbound("כן, קבעי")
     chat.model.queue += [asking(booking(start=ten)), said("נקבע", outcome="booked")]
@@ -1162,22 +1310,14 @@ async def test_a_slot_booked_on_whatsapp_is_taken_in_the_playground_and_the_reve
 
     # 2. The playground, with calendar memory of its own, is refused the same time.
     conversation = await playground_chat()
-    chat.model.queue.append(
-        said("לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, דנה כהן, 050-1234567?")
-    )
+    call, _ = summing(ten, phone="050-1234567")
+    chat.model.queue += [call, said("השעה נתפסה", outcome="clarify")]
     await playground_says(conversation, "תספורת אישה בעשר, דנה כהן 050-1234567")
-    chat.model.queue += [
-        asking(booking("050-1234567", ten)),
-        said("השעה נתפסה", outcome="clarify"),
-    ]
-    await playground_says(conversation, "כן, קבעי. דנה כהן 050-1234567")
     assert result_error() == "slot_taken"
     assert chat.number("select count(*) from public.bookings") == 1
 
     # 3. The playground takes 09:00; then WhatsApp is refused it.
-    chat.model.queue.append(
-        said("לאשר תספורת אישה, שלישי 1.6 בשעה 9:00, דנה כהן, 050-1234567?")
-    )
+    chat.model.queue += summing(nine, phone="050-1234567")
     await playground_says(conversation, "מה לגבי תשע? 050-1234567")
     chat.model.queue += [
         asking(booking("050-1234567", nine)),
@@ -1186,10 +1326,8 @@ async def test_a_slot_booked_on_whatsapp_is_taken_in_the_playground_and_the_reve
     await playground_says(conversation, "כן, קבעי")
     assert chat.number("select count(*) from public.bookings") == 2
     chat.inbound("אפשר גם בתשע?")
-    chat.model.queue.append(said("לאשר תספורת אישה, שלישי 1.6 בשעה 9:00, דנה כהן?"))
-    await chat.run(calendar=whatsapp_calendar)
-    chat.inbound("כן")
-    chat.model.queue += [asking(booking(start=nine)), said("השעה נתפסה")]
+    call, _ = summing(nine)
+    chat.model.queue += [call, said("השעה נתפסה")]
     await chat.run(calendar=whatsapp_calendar)
     assert result_error() == "slot_taken"
     assert chat.number("select count(*) from public.bookings") == 2

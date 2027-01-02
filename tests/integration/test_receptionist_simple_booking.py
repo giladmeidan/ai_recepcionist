@@ -480,12 +480,15 @@ async def test_a_direct_create_booking_is_refused(world: World) -> None:
     refused(world, called, "unknown_tool")
 
 
-@pytest.mark.parametrize("name", ["confirm_booking", "propose_booking"])
-async def test_v1_runs_neither_new_tool(world: World, name: str) -> None:
+async def test_v1_does_not_run_the_tool_of_the_yes(world: World) -> None:
+    """Nor v2's `propose_booking`: v1's own of that name (T386) asks for the booking."""
     conversation = await world.start()
     await world.card(conversation)
     turn = await world.claim(conversation, "כן")
-    refused(world, await world.call(turn, name, simple=False), "unknown_tool")
+    called = await world.call(turn, "confirm_booking", simple=False)
+    refused(world, called, "unknown_tool")
+    called = await world.call(turn, "propose_booking", simple=False)
+    refused(world, called, "invalid_input")
 
 
 async def test_confirm_takes_no_input_from_the_model(world: World) -> None:

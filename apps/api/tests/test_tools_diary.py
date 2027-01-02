@@ -32,7 +32,7 @@ from aibos_api.modules.tools import (
     LookedTime,
     ToolContext,
     chat_tools,
-    describe_booking_tools,
+    describe_summed_booking_tools,
     describe_tools,
     looked_times,
     simple_chat_tools,
@@ -701,12 +701,11 @@ def test_a_people_calendar_shows_the_diary_shapes_under_the_same_names() -> None
     plain = {t.name: t for t in chat_tools(SALON, FakeCalendar())}
     diary = {t.name: t for t in chat_tools(SALON, PeopleCalendar())}
     # And the one that asks for the summary code writes.
-    assert [n for n in diary if n != "propose_booking"] == list(plain)
-    assert "propose_booking" in diary and "propose_booking" not in plain
-    # Any other calendar: exactly what it was.
-    everything = sorted(
-        [*describe_tools(), *describe_booking_tools()], key=lambda t: t.name
-    )
+    # `create_booking` from the first turn; any other calendar shows it only once a
+    # summary was shown (T386).
+    assert [n for n in diary if n != "create_booking"] == list(plain)
+    summed = describe_summed_booking_tools(summary_shown=False)
+    everything = sorted([*describe_tools(), *summed], key=lambda t: t.name)
     assert chat_tools(SALON, FakeCalendar()) == tuple(everything)
     for name in ("capture_lead", "handoff_to_human", "take_message"):
         assert diary[name] == plain[name]

@@ -55,6 +55,8 @@ from aibos_api.modules.receptionist import (
     SimulationTranscript,
     read_simulation_chat,
 )
+from aibos_api.modules.receptionist.booking_sentences import BOOKING_PROMPT_VERSION
+from aibos_api.modules.receptionist.conversations import languages_of
 from aibos_api.modules.simulation.jobs import (
     SIMULATION_SCENARIO,
     ScenarioPayload,
@@ -276,7 +278,14 @@ _RUNS = (
     "x.finished, x.passed, x.safety_failed, x.cost, "
     "(x.finished >= r.scenario_count) as is_finished, "
     "(x.finished < r.scenario_count and now() - coalesce(x.last_at, r.created_at) "
-    "> make_interval(mins => :stalled)) as is_stalled "
+    "> make_interval(mins => :stalled)) as is_stalled, "
+    # T386: made before a draft that books had a prompt of its own, for a business she
+    # answers on that prompt now: every calendar but our own diary, whose prompt did
+    # not change. Read in SQL: this module may not import `diary`.
+    "(r.prompt_version = :unbooked "
+    "and coalesce((s.document #>> '{configuration,book}')::boolean, false) "
+    "and not exists (select 1 from public.diary_settings d "
+    "where d.business_id = r.business_id and d.mode = 'own')) as outdated "
     "from public.simulation_runs r "
     "join public.snapshots s on s.business_id = r.business_id and s.id = r.snapshot_id "
     "cross join lateral (select count(*)::int as finished, "
@@ -300,26 +309,47 @@ _FULL = " and strpos(r.generator_version, :short_mark) = 0"
 # did not pass leaves no base, so a small edit never makes a failed full run forgotten
 # (review S1). A run that stopped halfway with a failure is one too (S2). One row per
 # version that passed, newest first, each with its run's id and name, beside the newest
-# run's; always a row. `_base` leaves out a run that cannot be made again (T387).
+# run's; always a row. `_base` leaves out a run that cannot be made again (T387) and
+# stops at an outdated one (T386).
 _BASE = text(
-    "with full_runs as (" + _RUNS + _FULL + " and r.prompt_version = :prompt), "
+    "with full_runs as (" + _RUNS + _FULL + " and r.prompt_version = any(:prompts)), "
     "newest as (select * from full_runs where is_finished or finished > passed "
     "order by created_at desc, id limit 1), "
     "latest as (select distinct on (content_hash) * from full_runs "
     "where is_finished order by content_hash, created_at desc, id) "
-    "select b.id, b.version, b.run_id, b.run_name, "
+    "select b.id, b.version, b.run_id, b.run_name, b.outdated, "
     "n.id as newest_id, n.generator_version as newest_name, "
     "coalesce(n.is_finished and n.safety_failed = 0 "
     "and n.passed * 100 >= n.scenario_count * :mark, true) as last_passed, "
     "coalesce(not n.is_finished and not n.is_stalled, false) as going "
     "from (select 1) one left join newest n on true left join ("
-    "select p.id, p.version, l.id as run_id, l.generator_version as run_name "
+    "select p.id, p.version, l.id as run_id, l.generator_version as run_name, "
+    "l.outdated "
     "from latest l join public.snapshots p "
     "on p.business_id = :b and p.content_hash = l.content_hash "
     "and p.version is not null "
     "where l.safety_failed = 0 and l.passed * 100 >= l.scenario_count * :mark"
     ") b on true order by b.version desc nulls last"
 )
+
+
+def _prompts(prompt_version: str) -> list[str]:
+    """What the runs of this receptionist are stored with: v1 has a prompt for a draft
+    that books and one for a draft that does not (T386)."""
+    if prompt_version == PROMPT_VERSION:
+        return [PROMPT_VERSION, BOOKING_PROMPT_VERSION]
+    return [prompt_version]
+
+
+def _played_on(prompt_version: str, document: SnapshotDocument) -> str:
+    """The prompt the scenarios of this draft are played with. They are played in a
+    calendar of their own, also in a business that books in our own diary."""
+    books = document.configuration is not None and document.configuration.book
+    return (
+        BOOKING_PROMPT_VERSION
+        if books and prompt_version == PROMPT_VERSION
+        else prompt_version
+    )
 
 
 def _summary(r: Any, draft_hash: str | None) -> RunSummary:
@@ -361,7 +391,11 @@ async def _runs(
     """Runs of the business, newest first, with their counters and derived state.
     `scope`: full ones only, or only the short ones of this code's generator."""
     sql = _RUNS
-    params: dict[str, Any] = {"b": business_id, "stalled": STALLED_MINUTES}
+    params: dict[str, Any] = {
+        "b": business_id,
+        "stalled": STALLED_MINUTES,
+        "unbooked": PROMPT_VERSION,
+    }
     if run_id is not None:
         sql += " and r.id = :run"
         params["run"] = run_id
@@ -369,8 +403,8 @@ async def _runs(
         sql += " and s.content_hash = :hash"
         params["hash"] = content_hash
     if prompt_version is not None:
-        sql += " and r.prompt_version = :prompt"
-        params["prompt"] = prompt_version
+        sql += " and r.prompt_version = any(:prompts)"
+        params["prompts"] = _prompts(prompt_version)
     if finished_only:
         sql += " and x.finished >= r.scenario_count"
     if scope == "full":
@@ -600,11 +634,11 @@ async def get_scenario(
             transcript = await read_simulation_chat(
                 session, business_id, result.conversation_id
             )
-    shown = (
-        render_transcript(transcript.turns)
-        if transcript is not None and detail.run.mode == "whatsapp"
-        else None
-    )
+    shown: list[WhatsappMessage] | None = None
+    if transcript is not None and detail.run.mode == "whatsapp":
+        (run,) = await _runs(session, business_id, run_id=run_id)
+        draft = await get_pinned_snapshot(session, business_id, run.snapshot_id)
+        shown = render_transcript(transcript.turns, languages_of(draft.document))
     return ScenarioDetail(
         run=detail.run,
         scenario=status,
@@ -663,7 +697,8 @@ async def _base(
                 "b": business_id,
                 "stalled": STALLED_MINUTES,
                 "short_mark": SHORT_MARK,
-                "prompt": prompt_version,
+                "prompts": _prompts(prompt_version),
+                "unbooked": PROMPT_VERSION,
                 "mark": round(MARK * 100),
             },
         )
@@ -679,6 +714,9 @@ async def _base(
         # last full test did not pass" (T385).
         return Why.FULL_RUN_GOING if newest.going else Why.LAST_FULL_FAILED
     for row in rows:
+        if row.outdated:
+            # No older version instead: it was never the base while this one was.
+            return Why.NO_FULL_PASS
         if row.id is not None and await _stands(
             session, business_id, row.run_id, row.run_name
         ):
@@ -700,16 +738,18 @@ async def short_offer(
     play at this clock? `people`: the team's hours (`_people`). Any member."""
     await require_role(session, business_id, READERS)
     base = await _base(session, business_id, prompt_version)
-    decided = bool(
-        await _runs(
-            session,
-            business_id,
-            content_hash=content_hash,
-            prompt_version=prompt_version,
-            finished_only=True,
-            scope="full",
-        )
+    full = await _runs(
+        session,
+        business_id,
+        content_hash=content_hash,
+        prompt_version=prompt_version,
+        finished_only=True,
+        scope="full",
     )
+    if full and full[0].outdated:
+        # It decides nothing (`RunsReader`), and a short run is not enough after it.
+        return ShortOffer(base if isinstance(base, Why) else Why.NO_FULL_PASS)
+    decided = bool(full)
     if isinstance(base, Why):
         return ShortOffer(Why.FULL_RUN_DECIDES if decided else base)
     row, version = base
@@ -748,7 +788,8 @@ class RunsReader:
     read in the caller's session, so Row-Level Security applies and any member reads.
     Runs on a snapshot row of the draft's hash count, a published row's included (a
     version that was published is also a draft of its hash), and only those made on the
-    receptionist's current prompt version (an older one reads as stale); a stalled
+    receptionist's current prompt version (an older one reads as stale, and so does one
+    that is `outdated`, T386); a stalled
     run is never finished and so never passes (D7).
 
     THE LATEST FINISHED FULL RUN DECIDES when there is one, so a short pass never hides
@@ -785,8 +826,11 @@ class RunsReader:
         )
         short = False
         running = bool(newest) and not (newest[0].is_finished or newest[0].is_stalled)
-        if latest and not await _stands(
-            session, business_id, latest[0].id, latest[0].generator_version
+        if latest and (
+            latest[0].outdated
+            or not await _stands(
+                session, business_id, latest[0].id, latest[0].generator_version
+            )
         ):
             return SimulationStanding(any_run=any_run, on_draft=False, running=running)
         if not latest:
@@ -831,7 +875,7 @@ class RunsReader:
             finished_only=True,
             scope="short",
         )
-        if not latest:
+        if not latest or latest[0].outdated:
             return []
         run = latest[0]
         base = await _base(session, business_id, self.prompt_version)
@@ -948,7 +992,7 @@ async def start_run(
                 "mode": mode,
                 "count": count,
                 "generator": generator,
-                "prompt": prompt_version,
+                "prompt": _played_on(prompt_version, snapshot.document),
                 "clock": clock,
             },
         )

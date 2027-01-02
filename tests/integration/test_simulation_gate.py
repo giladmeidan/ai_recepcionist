@@ -14,6 +14,8 @@ import httpx
 import pytest
 from aibos_api.core.db import create_engine, create_session_factory
 from aibos_api.core.settings import Settings
+from aibos_api.modules.receptionist import PROMPT_VERSION
+from aibos_api.modules.receptionist.booking_sentences import BOOKING_PROMPT_VERSION
 from aibos_api.modules.snapshots.service import (
     LocalToolRefused,
     PublishRefused,
@@ -107,6 +109,39 @@ async def test_a_run_made_on_an_older_prompt_is_stale(salon: Salon) -> None:
         (["simulation", "simulation_stale"], "simulation")
     ]
     await salon.simulate()  # a run on the current prompt opens it
+    assert (await gate_of(salon))["passed"]
+
+
+def books(salon: Salon, mode: str) -> None:
+    """Booking on, in the business's own diary (`own`) or not."""
+    salon.target.sql(
+        "insert into public.receptionist_configuration (business_id, book) "
+        f"values ('{salon.id}', true) on conflict (business_id) "
+        "do update set book = true; "
+        "insert into public.diary_settings (business_id, mode) "
+        f"values ('{salon.id}', '{mode}') on conflict (business_id) "
+        "do update set mode = excluded.mode"
+    )
+
+
+async def test_a_run_made_before_code_wrote_the_summary_is_stale_where_she_books(
+    salon: Salon,
+) -> None:
+    """T386: she books on Google by a prompt of its own. A pass made on the one of
+    before says nothing of it; where it is still what she sends, it counts."""
+    fill(salon.target, salon.id)
+    await salon.simulate(prompt_version=PROMPT_VERSION)
+    assert (await gate_of(salon))["passed"]  # she may not book
+    books(salon, "google")
+    await salon.simulate(prompt_version=PROMPT_VERSION)
+    gate = await gate_of(salon)
+    assert (gate["passed"], gate["items"]) == (False, ["simulation_stale"])
+    assert refused(await publish(salon))[1] == "publish_refused"
+    books(salon, "own")  # the diary's prompt did not change
+    assert (await gate_of(salon))["passed"]
+    books(salon, "google")
+    assert not (await gate_of(salon))["passed"]
+    await salon.simulate(prompt_version=BOOKING_PROMPT_VERSION)
     assert (await gate_of(salon))["passed"]
 
 

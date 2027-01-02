@@ -1355,10 +1355,10 @@ def look_call() -> ToolCall:
     )
 
 
-def book_call() -> ToolCall:
+def book_call(name: str = "create_booking") -> ToolCall:
     return ToolCall(
         id="toolu_2",
-        name="create_booking",
+        name=name,
         input={
             "service_id": str(HAIRCUT),
             "start": TEN.isoformat(),
@@ -1384,9 +1384,7 @@ async def test_she_offers_googles_free_times_and_books_only_after_the_yes(
     slots = chat.last_result()["slots"]
     assert "2027-06-01T09:00:00+03:00" not in slots  # busy in Google
     assert "2027-06-01T10:00:00+03:00" in slots
-    chat.model.queue.append(
-        said(f"לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, {NAME}, {PHONE_WRITTEN}?")
-    )
+    chat.model.queue += [asking(book_call("propose_booking")), said("תודה.")]
     await chat.say(conversation, f"{NAME}, {PHONE_WRITTEN}")
     assert google.fake.events == {} and google.world.count("bookings") == 0
     chat.model.queue += [asking(book_call()), said("נקבע", outcome="booked")]
@@ -1405,9 +1403,7 @@ async def test_a_token_google_refused_mid_chat_is_never_booked_and_reconnect_res
     await google.connect()
     chat = Chat(google)
     conversation = await google.world.conversation()
-    chat.model.queue.append(
-        said(f"לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, {NAME}, {PHONE_WRITTEN}?")
-    )
+    chat.model.queue += [asking(book_call("propose_booking")), said("תודה.")]
     await chat.say(conversation, f"{NAME}, {PHONE_WRITTEN}")
     # The owner removed the app at Google: the token held in memory stops working too,
     # so the booking's call gets a 401, refreshes, and Google says `invalid_grant`.
@@ -1422,7 +1418,7 @@ async def test_a_token_google_refused_mid_chat_is_never_booked_and_reconnect_res
     assert google.status() == "needs_reconnect"
     chat.model.queue.append(said("אשאיר הודעה"))
     await chat.say(conversation, "אז מתי כן?")
-    assert "create_booking" not in chat.tools()
+    assert not {"propose_booking", "create_booking"} & set(chat.tools())
     await google.connect()
     chat.model.queue.append(said("בטח"))
     await chat.say(conversation, "ננסה שוב?")

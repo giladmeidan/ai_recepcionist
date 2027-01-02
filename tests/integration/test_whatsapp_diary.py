@@ -53,6 +53,7 @@ from tests.integration.test_whatsapp_turn import (  # noqa: F401
     said,
 )
 from tests.support.booking_world import HAIRCUT, MONDAY_MORNING, TUESDAY, at
+from tests.support.salon_languages import answers_in
 from tests.support.throwaway_db import JobPrincipal
 
 pytestmark = pytest.mark.anyio
@@ -499,6 +500,49 @@ async def test_the_system_writes_the_summary(salon: Salon) -> None:
     assert salon.appointments() == ["01 10 דנה booked"]
     # A summary leaves no row of its own, and no word of the customer's in a refusal.
     assert salon.refusals() == ["question_not_asked"]
+
+
+async def test_a_hebrew_only_salon_sums_up_in_hebrew_for_an_english_customer(
+    salon: Salon,
+) -> None:
+    """T386: her words and the summary code writes are both in the salon's language."""
+    await salon.turn("Hi, a haircut on Tuesday at 10 please, I'm Kate", look("דנה"))
+    await salon.turn(
+        "No allergies, long hair",
+        propose("דנה"),
+        said("מה אורך השיער? יש רגישות?"),
+    )
+    await salon.turn("long, no", propose("דנה"), said("Thank you! תודה Kate."))
+    text = salon.bodies()[-1]
+    assert text.startswith("תודה Kate.\n\nפרטי התור: תספורת אישה")
+    assert text.endswith("לקבוע את התור?")
+    await salon.turn("yes", create("דנה"), *wrote("It is booked!", "booked"))
+    assert salon.bodies()[-1] == (
+        "התור נקבע: תספורת אישה, יום שלישי 1.6 בשעה 10:00, אצל דנה."
+    )
+    assert salon.appointments() == ["01 10 דנה booked"]
+
+
+@pytest.mark.parametrize(
+    ("languages", "before", "message", "asks"),
+    [
+        (("he", "en"), "היי, אפשר תור?", "ok", "לקבוע את התור?"),
+        (("he", "fr"), "Bonjour", "Je voudrais un rendez-vous", "Shall I book it?"),
+    ],
+    ids=["an ok in a Hebrew chat", "French"],
+)
+async def test_the_language_of_the_diary_s_summary(
+    salon: Salon, languages: tuple[str, ...], before: str, message: str, asks: str
+) -> None:
+    """T386 M4: an "ok" makes it no English; a French customer gets what he got."""
+    answers_in(salon.target, salon.business, *languages)
+    salon.target.sql(
+        "update public.diary_settings set questions = '{}' "
+        f"where business_id = '{salon.business}'"
+    )
+    await salon.turn(before, said("בשמחה." if "he" in before else "Bonjour !"))
+    await salon.turn(message, look(), propose("דנה"), said(""))
+    assert salon.bodies()[-1].splitlines()[-1] == asks
 
 
 async def test_a_summary_of_what_no_look_returned_is_refused(salon: Salon) -> None:

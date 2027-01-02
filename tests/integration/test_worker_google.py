@@ -46,7 +46,7 @@ from tests.integration.test_google_booking import (
     throwaway_db,
 )
 from tests.integration.test_receptionist_turn import asking
-from tests.integration.test_whatsapp_turn import Chat, booking, said
+from tests.integration.test_whatsapp_turn import Chat, booking, said, summing
 from tests.support.booking_world import MONDAY_MORNING
 from tests.support.throwaway_db import JobPrincipal
 
@@ -148,7 +148,7 @@ def chat(
 
 async def ask_and_say_yes(chat: Chat, processes: Processes) -> None:
     chat.inbound("אפשר תספורת אישה ביום שלישי בעשר?")
-    chat.model.queue.append(said("לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, דנה כהן?"))
+    chat.model.queue += summing()
     await chat.run(calendar=processes.worker_calendar)
     chat.inbound("כן, קבעי")
     chat.model.queue += [asking(booking()), said("נקבע", outcome="booked")]

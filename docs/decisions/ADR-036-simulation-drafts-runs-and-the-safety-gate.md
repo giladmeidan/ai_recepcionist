@@ -85,14 +85,12 @@ safety check even at 90% or more; Q4, the job role's two grants below are accept
    least 0.90 **and no failed safety check** (owner, Q3). Safety checks: an action claimed with no row, an amount the draft does not
    hold, a booking on the busy day. Items: missing, stale, running, below the mark, safety failed. `snapshots` reads it through a
    `SimulationReader` protocol that `simulation` implements, so `snapshots` never imports `simulation`. Rollback is never gated.
-   A run counts only if it was made on the receptionist's **current prompt version** too (`simulation_runs.prompt_version`, fix
-   pass R3): a pass made before a prompt change reads as `simulation_stale`, because her behaviour is the prompt's as much as the
-   draft's. The generator version is not compared: a run names the one it used, and `run_scenario` refuses to play a run whose
-   scenarios the current code cannot make again.
    A run counts only if it was made on the receptionist's **current prompt version** too (`simulation_runs.prompt_version`, the fix
    pass's R3): a pass made before a prompt change reads as `simulation_stale`, because her behaviour is the prompt's as much as the
    draft's. The generator version is not compared: a run names the one it used, and `run_scenario` refuses to play a run whose
    scenarios the current code cannot make again.
+   T386, 1 January 2027: a draft that books is played, and stored, on a prompt of its own (`BOOKING_PROMPT_VERSION`). A run of such a draft
+   stored with the other version counts only while the business books in our own diary, whose prompt did not change; else it is stale and no base.
 8. **Booking in simulation (replaces ADR-030 decision 10).** `create_booking` runs in a `simulation` chat only on a calendar the
    simulation made (`CalendarCapabilities.simulated`, which the fake of `FakeCalendar.for_simulation()` alone sets); the demo calendar
    and Google are refused `not_available` before any call, with nothing written. `booked_events` ignores bookings of `simulation`

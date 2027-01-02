@@ -60,7 +60,7 @@ from aibos_api.modules.llm import (
     load_llm_settings,
 )
 from aibos_api.modules.llm.recording import RecordTransport, ReplayTransport
-from aibos_api.modules.receptionist import PROMPT_VERSION
+from aibos_api.modules.receptionist.booking_sentences import BOOKING_PROMPT_VERSION
 from aibos_api.modules.simulation import (
     ScenarioDeps,
     ScenarioPayload,
@@ -108,13 +108,14 @@ RUN_OF = {
     TEXT: uuid.UUID("7e5a1c00-0000-4000-8000-000000000001"),
     WHATSAPP: uuid.UUID("7e5a1c00-0000-4000-8000-000000000002"),
 }
-# The cassettes that are not recorded yet: none. Whoever deletes one names it here until
+# The cassettes that are not recorded yet. Whoever deletes one names it here until
 # the orchestrator records it (`make record-simulation`). T313:
 # `receptionist-v9` (two lines and a clause of RULES) deleted the two of v8. T330:
 # `receptionist-v10` (two sentences of RULES changed, four added, `EARLIER_HEAD`)
 # deleted the two of v9 again. T343: `receptionist-v11` (rule 11, six cuts, a sentence
-# on `check_availability`) deleted the two of v10, and both were recorded again.
-PENDING_RECORDING: frozenset[str] = frozenset()
+# on `check_availability`) deleted the two of v10, and both were recorded again. T386:
+# `receptionist-v12` (code writes the summary of a booking) deleted the two of v11.
+PENDING_RECORDING: frozenset[str] = frozenset({TEXT, WHATSAPP})
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 # A failure that is the machinery's, not the receptionist's behaviour.
 INFRASTRUCTURE = frozenset(
@@ -174,7 +175,7 @@ class Rig:
             "scenario_count, generator_version, prompt_version, clock_at, started_by) "
             f"values ('{run}', '{self.business}', '{self.snapshot}', "
             f"'{MODE_OF[name]}', {self.count}, '{GENERATOR_VERSION}', "
-            f"'{PROMPT_VERSION}', '{CLOCK.isoformat()}', '{self.user}')"
+            f"'{BOOKING_PROMPT_VERSION}', '{CLOCK.isoformat()}', '{self.user}')"
         )
         return run
 
