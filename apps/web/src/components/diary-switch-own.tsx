@@ -25,6 +25,7 @@ import {
   SwitchNotice,
   useStart,
   WithAside,
+  type Mark,
   type Notice,
 } from "./diary-switch-parts";
 
@@ -34,7 +35,7 @@ import {
 
 const ROW_REASONS = ["person_missing", "person_not_active", "event_too_long", "same_hour"] as const;
 
-const MARKS = (difference: Difference | null, id: string) =>
+const markOf = (difference: Difference | null, id: string): Mark =>
   difference?.fresh.includes(id) ? "fresh" : difference?.changed.includes(id) ? "moved" : null;
 
 export function SwitchToOwn({
@@ -107,7 +108,7 @@ export function SwitchToOwn({
       <span className="flex min-w-0 flex-col">
         <span className="flex flex-wrap items-center gap-2">
           <bdi className="min-w-0 font-medium break-words">{row.who}</bdi>
-          <NewBadge kind={MARKS(difference, row.key)} />
+          <NewBadge kind={markOf(difference, row.key)} />
         </span>
         <span className="text-small text-muted-foreground">{row.what}</span>
       </span>
@@ -127,7 +128,10 @@ export function SwitchToOwn({
     </>
   );
   const named = (rows: SwitchRow[]) => (
-    <NameList rows={rows.map((one) => ({ ...one, key: one.id }))} timeZone={timeZone} />
+    <NameList
+      rows={rows.map((one) => ({ ...one, key: one.id, mark: markOf(difference, one.id) }))}
+      timeZone={timeZone}
+    />
   );
 
   return (
@@ -172,6 +176,7 @@ export function SwitchToOwn({
                   <Select
                     value={choices.back[row.id] ?? ""}
                     disabled={busy !== null || row.too_long}
+                    aria-invalid={rowError(row) !== null || undefined}
                     aria-label={t("cancelled.label", {
                       customer: row.customer_name,
                       when: start(row.starts_at),
@@ -322,6 +327,7 @@ export function SwitchToOwn({
           <SwitchNotice
             businessId={businessId}
             notice={notice}
+            googleRead={seen.google_read}
             listed={[...seen.appointments, ...seen.cancelled_here].map((one) => one.id)}
           />
         )}

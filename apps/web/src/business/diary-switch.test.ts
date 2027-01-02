@@ -140,6 +140,15 @@ describe("to our diary", () => {
       left: 1,
     });
   });
+
+  it("an appointment or an event that became a whole day is a change, at the same hours too", () => {
+    const before = seen({ appointments: [appointment("a")], events: [event("e")] });
+    const after = seen({
+      appointments: [appointment("a", { too_long: true })],
+      events: [event("e", { all_day: true })],
+    });
+    expect(differenceOf(before, after)).toEqual({ fresh: [], changed: ["a", "e"], left: 0 });
+  });
 });
 
 describe("back to Google", () => {

@@ -149,11 +149,14 @@ export function SwitchNotice({
   businessId,
   notice,
   listed = [],
+  googleRead = true,
 }: {
   businessId: string;
   notice: Notice;
   // The ids on the page: an appointment that is refused and not among them is in our diary already.
   listed?: string[];
+  // False: no Google is connected, so nothing is said of booking there.
+  googleRead?: boolean;
 }) {
   const t = useTranslations("Diary.switch.problems");
   const item = useTranslations("Diary.draft");
@@ -173,7 +176,11 @@ export function SwitchNotice({
       {text}
     </a>
   );
-  if (notice.kind === "lost") return box(t(`lost.${notice.about}`));
+  if (notice.kind === "lost") {
+    return box(
+      t(notice.about === "own" && !googleRead ? "lost.ownNoGoogle" : `lost.${notice.about}`),
+    );
+  }
   if (notice.kind === "elsewhere") return box(t("elsewhere"));
   const { problem } = notice;
   switch (problem.status) {

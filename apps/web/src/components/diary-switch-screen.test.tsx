@@ -20,7 +20,7 @@ vi.mock("@aibos/ui", async (original) => ({
   },
 }));
 
-import { SwitchView, type View } from "./diary-switch-screen";
+import { focusSaid, mustSee, SwitchView, type View } from "./diary-switch-screen";
 
 const ZONE = "Asia/Jerusalem";
 const row = (id: string, customer_name: string, over: Partial<SwitchRow> = {}): SwitchRow => ({
@@ -277,6 +277,34 @@ describe.each(["he", "en"] as const)("the switch of diaries in %s", (locale) => 
       expect(moved!.slice(0, moved!.indexOf("<select"))).toContain(esc(m.moved));
     });
 
+    it("marks what changed in the lists that are only read too, and counts all of it", () => {
+      const seen = seenWith({
+        appointments: [row("a", "רותם", { staff_id: "dana" })],
+        removed: [row("r", "רינה")],
+        gone: [row("g", "גילה"), row("same", "אורית")],
+        not_read: [row("n", "ניצה")],
+      });
+      const difference = { fresh: ["n"], changed: ["r", "g"], left: 0 };
+      const out = draw(own(seen, { changed: true, difference }));
+      const list = (group: string) =>
+        out.split(`data-group="${group}"`)[1]!.split("</ul>")[0]!.split("<li").slice(1);
+      expect(list("removed")[0]).toContain(`>${esc(m.moved)}<`);
+      expect(list("gone")[0]).toContain(`>${esc(m.moved)}<`);
+      expect(list("gone")[1]).not.toContain(`>${esc(m.moved)}<`);
+      expect(list("not_read")[0]).toContain(`>${esc(m.fresh)}<`);
+      expect(out.split("data-changed")[1]!.split("</div>")[0]).toContain("3");
+      // The press is on, and would accept all of this.
+      expect(off(out, m.own.press)).toBe(false);
+    });
+
+    it("after a lost answer with no Google: nothing is said of booking in Google", () => {
+      const notice = { kind: "lost", about: "own" } as const;
+      const out = draw(own(seenWith({ google_read: false }), { notice }));
+      expect(out).toContain(esc(m.problems.lost.ownNoGoogle));
+      expect(out).not.toContain(esc(m.problems.lost.own));
+      expect(draw(own(seenWith(), { notice }))).toContain(esc(m.problems.lost.own));
+    });
+
     it("a refusal stands on the rows it is about", () => {
       const seen = seenWith({ appointments: [row("a", "רותם"), row("b", "מיכל")] });
       const notice = refused("same_hour", ["a", "b"]);
@@ -287,6 +315,10 @@ describe.each(["he", "en"] as const)("the switch of diaries in %s", (locale) => 
       const here = draw(own(seen, { notice: refused("same_hour", ["a", "elsewhere"]) }));
       expect(here).toContain(esc(m.problems.reason.same_hour_here));
       expect(rows(here, "appointments")[1]).not.toContain(esc(m.own.row.same_hour));
+      // One that comes back is marked for a screen reader as well.
+      const again = seenWith({ cancelled_here: [row("c", "יעל")] });
+      const back = draw(own(again, { notice: refused("same_hour", ["c"]) }));
+      expect(rows(back, "cancelled_here")[0]).toContain('aria-invalid="true"');
     });
 
     it("leads to the team, the draft or the connection where that is what is missing", () => {
@@ -471,11 +503,31 @@ describe.each(["he", "en"] as const)("the switch of diaries in %s", (locale) => 
   });
 
   it("says each end, and where to go from there", () => {
-    expect(draw({ at: "done", to: "own", left: false })).toContain(esc(m.own.done.text));
-    expect(draw({ at: "done", to: "google", left: false })).toContain(esc(m.back.done.text));
-    const left = draw({ at: "done", to: "google", left: true });
+    expect(draw({ at: "done", to: "own", left: false, behind: null })).toContain(
+      esc(m.own.done.text),
+    );
+    expect(draw({ at: "done", to: "google", left: false, behind: null })).toContain(
+      esc(m.back.done.text),
+    );
+    const left = draw({ at: "done", to: "google", left: true, behind: null });
     expect(left).toContain(esc(m.back.done.leftText));
     expect(left).not.toContain(esc(m.back.done.text));
+  });
+
+  it("in our diary: names what did not move, from the list that was pressed", () => {
+    const behind = { gone: [row("g", "גילה")], not_read: [row("n", "ניצה")] };
+    const out = draw({ at: "done", to: "own", left: false, behind });
+    for (const [group, name, text] of [
+      ["gone", "גילה", m.own.done.goneText],
+      ["not_read", "ניצה", m.own.done.notReadText],
+    ] as const) {
+      const part = out.split(`data-group="${group}"`)[1]!;
+      const list = part.slice(0, part.indexOf("</ul>"));
+      for (const one of [name, "פן", "10:00", esc(text)]) expect(list).toContain(one);
+    }
+    expect(out).toContain(esc(m.own.done.keep));
+    const none = draw({ at: "done", to: "own", left: false, behind: { gone: [], not_read: [] } });
+    expect(none).not.toContain(esc(m.own.done.keep));
   });
 
   it("says what 'stay' left in Google, by name", () => {
@@ -499,5 +551,43 @@ describe.each(["he", "en"] as const)("the switch of diaries in %s", (locale) => 
     expect(clean).toContain(esc(m.back.stayed.clean));
     expect(button(clean, m.back.stayed.again)).toBeUndefined();
     expect(draw({ at: "stayed", stay: null, notice: null })).toContain(esc(m.back.stayed.unsure));
+  });
+});
+
+// No DOM in these tests: what the effect after each answer does is called with stand-ins. The browser suite has the rest.
+describe("where the focus goes after an answer", () => {
+  const element = () => ({ focus: vi.fn(), scrollIntoView: vi.fn() });
+  const page = (said: ReturnType<typeof element> | null, title = element()) => ({
+    said,
+    title,
+    main: {
+      querySelector: (what: string) => (what === "h1" ? title : said),
+    } as unknown as HTMLElement,
+  });
+  const at = (tagName: string) => ({ tagName }) as Element;
+
+  it("a list that changed is seen first, also when the button is on again and has the focus", () => {
+    const { main, said } = page(element());
+    focusSaid(main, at("BUTTON"), true);
+    expect(said!.focus).toHaveBeenCalledTimes(1);
+    expect(said!.scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it("anything else takes the focus only when it has no place, and the title when nothing is said", () => {
+    const { main, said } = page(element());
+    focusSaid(main, at("BUTTON"), false);
+    expect(said!.focus).not.toHaveBeenCalled();
+    focusSaid(main, at("BODY"), false);
+    expect(said!.focus).toHaveBeenCalledTimes(1);
+    const empty = page(null);
+    focusSaid(empty.main, at("BODY"), false);
+    expect(empty.title.focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("is a must for what the owner had not seen, both ways", () => {
+    expect(mustSee(own(seenWith(), { changed: true }))).toBe(true);
+    expect(mustSee(own(seenWith()))).toBe(false);
+    expect(mustSee(back({}, { fresh: ["event-r"] }))).toBe(true);
+    expect(mustSee(back())).toBe(false);
   });
 });

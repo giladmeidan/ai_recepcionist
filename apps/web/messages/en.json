@@ -4024,7 +4024,7 @@
         "tooLong": "{count, plural, one {One appointment is too long. Fix its hours in Google, then press \"Check again\".} other {# appointments are too long. Fix their hours in Google, then press \"Check again\".}}",
         "ready": "Everything is ready for the switch.",
         "changedTitle": "Something changed, so you have not switched yet.",
-        "changedText": "This is the list as it is now. What you chose before is kept. Check what is marked and press again.",
+        "changedText": "This is the list as it is now. What you chose before is kept. Check it and press again.",
         "changedLeft": "{count, plural, one {One thing is no longer on the list.} other {# things are no longer on the list.}}",
         "row": {
           "event_too_long": "In Google this event is a whole day, or more than 24 hours. An appointment cannot be that long.",
@@ -4035,8 +4035,14 @@
         "done": {
           "title": "You switched to our diary",
           "text": "The receptionist books in it from now on. Write the appointments you make yourselves there too.",
-          "open": "Open the diary"
-        }
+          "open": "Open the diary",
+          "gone": "{count, plural, one {One appointment did not move, because we did not find it in Google} other {# appointments did not move, because we did not find them in Google}}",
+          "goneText": "If one on the list still stands, add it to the diary by hand.",
+          "notRead": "{count, plural, one {One appointment we could not check} other {# appointments we could not check}}",
+          "notReadText": "Look for each one in the diary. One that is not there did not move, and has to be added to the diary by hand.",
+          "keep": "This list is shown only here. Go through it before you close the page."
+        },
+        "changedMarked": "{count, plural, one {One thing is new or different, and it is marked on the list.} other {# things are new or different, and they are marked on the list.}}"
       },
       "back": {
         "lead": "First the appointments ahead are copied to Google, and only when all are there you switch.",
@@ -4153,7 +4159,8 @@
         "lost": {
           "own": "There was no answer, so we checked: you have not switched, and the receptionist books in Google. You can try again.",
           "google": "There was no answer, so we checked: you have not switched, and you are still in our diary. You can try again.",
-          "stay": "There was no answer, so we checked: the copy is still paused, and the receptionist takes messages. You can try again."
+          "stay": "There was no answer, so we checked: the copy is still paused, and the receptionist takes messages. You can try again.",
+          "ownNoGoogle": "There was no answer, so we checked: you have not switched. You can try again."
         },
         "lostUnknown": "There was no answer, and we still do not know if you switched. Press \"Check again\".",
         "elsewhere": "Things changed meanwhile, maybe from another window. This is how it stands now.",

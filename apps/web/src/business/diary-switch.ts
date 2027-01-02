@@ -92,18 +92,21 @@ export function choicesFor(seen: Seen, people: Person[], before?: Choices): Choi
 // many are no longer there.
 export type Difference = { fresh: string[]; changed: string[]; left: number };
 
+export const isDifferent = ({ fresh, changed, left }: Difference) =>
+  fresh.length + changed.length + left > 0;
+
 const entries = (seen: Seen) =>
   new Map<string, string>([
     ...(["appointments", "removed", "cancelled_here", "gone", "not_read"] as const).flatMap(
       (name) =>
         seen[name].map((one): [string, string] => [
           one.id,
-          [name, one.starts_at, one.ends_at].join("|"),
+          [name, one.starts_at, one.ends_at, one.too_long].join("|"),
         ]),
     ),
     ...seen.events.map((one: SwitchEvent): [string, string] => [
       one.key,
-      [one.title, one.starts_at, one.ends_at, one.times].join("|"),
+      [one.title, one.starts_at, one.ends_at, one.all_day, one.times].join("|"),
     ]),
   ]);
 
