@@ -1585,6 +1585,114 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/diary/waitlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Diary Waitlist
+         * @description Who waits, compared with the free times as they are now. Any member.
+         */
+        get: operations["list_diary_waitlist"];
+        put?: never;
+        /**
+         * Add To Diary Waitlist
+         * @description Add a customer. The same number and treatment again replaces the first request.
+         *     A 422 says in `type` what is wrong: `past`, `too_far`, `nobody_works` (on the
+         *     days), `unknown`, `no_length`, `staff_inactive` or `service_not_offered`.
+         */
+        post: operations["add_to_diary_waitlist"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/diary/waitlist/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count Diary Waitlist
+         * @description How many wait, and how many of them fit a free time nobody phoned them about.
+         *     Any member.
+         */
+        get: operations["count_diary_waitlist"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/diary/waitlist/switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Switch Diary Waitlist
+         * @description Turn the list on or off; the open requests stay. Owner or administrator only.
+         */
+        put: operations["switch_diary_waitlist"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/diary/waitlist/{waitlist_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove From Diary Waitlist
+         * @description Take a customer off the list. The request is deleted.
+         */
+        delete: operations["remove_from_diary_waitlist"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/diary/waitlist/{waitlist_id}/called": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Diary Waitlist Called
+         * @description Mark the free stretch of the shown time as phoned about, or take it back. Never
+         *     refused because the time has gone.
+         */
+        post: operations["mark_diary_waitlist_called"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/businesses/{business_id}/integrations": {
         parameters: {
             query?: never;
@@ -3126,6 +3234,22 @@ export interface components {
             outcome: "connected" | "reconnected" | "not_set_up" | "unknown_state" | "other_user" | "used" | "expired" | "not_allowed" | "cancelled" | "google_error" | "token_failed" | "missing_scope" | "no_refresh_token";
         };
         /**
+         * CalledStretch
+         * @description A free stretch the customer was phoned about: no start inside it is shown.
+         */
+        CalledStretch: {
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+        };
+        /**
          * CardResponse
          * @description `card` is null until one is saved. `adding`: `unavailable` (no payment provider
          *     here, so no card can be added), `provider` (the card is typed at the provider) or
@@ -3568,6 +3692,8 @@ export interface components {
          * DiarySettings
          * @description `paused_at`: since when nothing in our diary can be booked or changed, because
          *     its appointments are being copied back to Google (T354); None: no pause.
+         *     `waitlist`: the salon keeps a waiting list (T394). Neither is a rule: saving the
+         *     rules, or a template, changes neither.
          */
         DiarySettings: {
             /** @default never */
@@ -3614,6 +3740,11 @@ export interface components {
             step_minutes: 5 | 10 | 15 | 20 | 30 | 60;
             /** Template */
             template?: string | null;
+            /**
+             * Waitlist
+             * @default false
+             */
+            waitlist: boolean;
         };
         /**
          * Disconnected
@@ -3915,7 +4046,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "draft_not_ready" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable" | "not_paused" | "window_closed" | "already_paused" | "chat_over" | "contact_blocked" | "no_phone" | "request_too_large" | "rate_limited" | "business_limit_reached" | "diary_off" | "diary_mode_refused" | "diary_switch_refused" | "diary_paused" | "time_taken" | "time_not_free" | "appointment_state" | "diary_draft_unchecked";
+        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "draft_not_ready" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable" | "not_paused" | "window_closed" | "already_paused" | "chat_over" | "contact_blocked" | "no_phone" | "request_too_large" | "rate_limited" | "business_limit_reached" | "diary_off" | "diary_mode_refused" | "diary_switch_refused" | "diary_paused" | "waitlist_off" | "time_taken" | "time_not_free" | "appointment_state" | "diary_draft_unchecked";
         /** ErrorDetail */
         ErrorDetail: {
             /** Loc */
@@ -7423,6 +7554,161 @@ export interface components {
             suggested: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * WaitlistAdded
+         * @description The request as stored. `replaced`: the same number already waited for the same
+         *     treatment, and this one took its place.
+         */
+        WaitlistAdded: {
+            /** Replaced */
+            replaced: boolean;
+            row: components["schemas"]["WaitlistRow"];
+        };
+        /**
+         * WaitlistCallRequest
+         * @description `starts_at` is the start that was shown; `called` false takes the mark of the
+         *     stretch it is in back.
+         */
+        WaitlistCallRequest: {
+            /** Called */
+            called: boolean;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+        };
+        /**
+         * WaitlistCount
+         * @description `waiting` is everybody on the list, the ones in `fits` included.
+         */
+        WaitlistCount: {
+            /** Fits */
+            fits: number;
+            /** Waiting */
+            waiting: number;
+        };
+        /**
+         * WaitlistFit
+         * @description The earliest free time that fits, and who is free.
+         */
+        WaitlistFit: {
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /**
+             * Staff Id
+             * Format: uuid
+             */
+            staff_id: string;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+        };
+        /**
+         * WaitlistRequest
+         * @description One customer who waits. `any_time`: whatever opens from today to a month ahead,
+         *     with no days of its own. Otherwise both days are needed, the salon's local days; a
+         *     first day that passed becomes today and a last day past a month is cut.
+         */
+        WaitlistRequest: {
+            /** Any Time */
+            any_time: boolean;
+            /** Customer Name */
+            customer_name: string;
+            /** First Day */
+            first_day?: string | null;
+            /** From Time */
+            from_time?: string | null;
+            /** Last Day */
+            last_day?: string | null;
+            /** Phone */
+            phone: string;
+            /**
+             * Service Id
+             * Format: uuid
+             */
+            service_id: string;
+            /** Staff Id */
+            staff_id?: string | null;
+            /** Until Time */
+            until_time?: string | null;
+            /** Weekdays */
+            weekdays?: number[] | null;
+        };
+        /**
+         * WaitlistRow
+         * @description `fit` is null while nothing free fits. `appointment`: the earliest coming one of
+         *     the same number and treatment, which the salon would move and not add to.
+         */
+        WaitlistRow: {
+            /** Any Time */
+            any_time: boolean;
+            appointment: components["schemas"]["AppointmentView"] | null;
+            /** Called */
+            called: components["schemas"]["CalledStretch"][];
+            /** Called At */
+            called_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Customer Name */
+            customer_name: string;
+            /**
+             * First Day
+             * Format: date
+             */
+            first_day: string;
+            fit: components["schemas"]["WaitlistFit"] | null;
+            /** From Time */
+            from_time: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Last Day
+             * Format: date
+             */
+            last_day: string;
+            /** Phone */
+            phone: string;
+            /**
+             * Service Id
+             * Format: uuid
+             */
+            service_id: string;
+            /** Staff Id */
+            staff_id: string | null;
+            /** Until Time */
+            until_time: string | null;
+            /** Weekdays */
+            weekdays: number[] | null;
+        };
+        /** WaitlistSwitchRequest */
+        WaitlistSwitchRequest: {
+            /** On */
+            on: boolean;
+        };
+        /**
+         * WaitlistView
+         * @description `on` is false while the list is turned off, and while the salon books in Google
+         *     or its diary is paused: then nothing was looked at. `rows`: who fits a free time
+         *     first, then who still waits; each part by what ends first.
+         */
+        WaitlistView: {
+            /** On */
+            on: boolean;
+            /** Rows */
+            rows: components["schemas"]["WaitlistRow"][];
         };
         /** WebhookAck */
         WebhookAck: {
@@ -14877,6 +15163,528 @@ export interface operations {
                 };
             };
             /** @description diary_paused. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_diary_waitlist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitlistView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    add_to_diary_waitlist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WaitlistRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitlistAdded"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description diary_off, diary_paused, waitlist_off or entry_limit_reached. Nothing was written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    count_diary_waitlist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitlistCount"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    switch_diary_waitlist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WaitlistSwitchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiarySettings"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description diary_off, diary_paused. Nothing was written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    remove_from_diary_waitlist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                waitlist_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description diary_off, diary_paused or waitlist_off. Nothing was written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    mark_diary_waitlist_called: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                waitlist_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WaitlistCallRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitlistRow"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description diary_off, diary_paused or waitlist_off. Nothing was written. */
             409: {
                 headers: {
                     [name: string]: unknown;

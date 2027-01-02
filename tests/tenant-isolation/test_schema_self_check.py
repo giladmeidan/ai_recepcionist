@@ -229,6 +229,7 @@ COLUMN_GRANT_TABLES: dict[str, ColumnGrant] = {
             "step_minutes",
             "template",
             "updated_at",
+            "waitlist",
         ),
     ),
     "public.diary_staff": ColumnGrant(
@@ -271,6 +272,10 @@ COLUMN_GRANT_TABLES: dict[str, ColumnGrant] = {
     ),
     # T354: a copy's event id, appointment and business never change.
     "public.diary_copies": ColumnGrant(None, (), ("updated_at", "version")),
+    # T394: what was asked for never changes; only a phone call is marked.
+    "public.diary_waitlist": ColumnGrant(
+        None, (), ("called_at", "called_times", "updated_at")
+    ),
     # T318 (ADR-033): a user updates a connection's `status`, the card's four columns
     # and `updated_at`, never its provider, its account id or its business. Its INSERT
     # stays table-level (T315; the key is `(business_id, id)`, ADR-022).
@@ -420,6 +425,17 @@ DIARY_POLICIES += [
             "insert": ("a", None, ADMIN_MEMBERSHIP),
             "update": ("w", ADMIN_MEMBERSHIP, ADMIN_MEMBERSHIP),
             "delete": ("d", ADMIN_MEMBERSHIP, None),
+        },
+    )
+]
+# T394: every member reads the waiting list; the desk writes it and deletes what ended.
+DIARY_POLICIES += [
+    (
+        "public.diary_waitlist",
+        {
+            "insert": ("a", None, DESK_MEMBERSHIP),
+            "update": ("w", DESK_MEMBERSHIP, DESK_MEMBERSHIP),
+            "delete": ("d", DESK_MEMBERSHIP, None),
         },
     )
 ]
@@ -695,10 +711,12 @@ PINNED_POLICY_SETS: dict[str, frozenset[str]] = {
             ("diary_drafts", "update"),
         )
     },
-    "public.diary_copies": frozenset(
-        f"diary_copies_{command}"
-        for command in ("select", "insert", "update", "delete")
-    ),
+    **{
+        f"public.{table}": frozenset(
+            f"{table}_{command}" for command in ("select", "insert", "update", "delete")
+        )
+        for table in ("diary_copies", "diary_waitlist")
+    },
     # T457: the same.
     "public.billing_payment_methods": frozenset({"billing_payment_methods_select"}),
     "public.billing_charges": frozenset({"billing_charges_select"}),

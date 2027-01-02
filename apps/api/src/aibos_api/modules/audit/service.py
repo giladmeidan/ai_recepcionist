@@ -181,6 +181,11 @@ class AuditAction(StrEnum):
     DIARY_GIFT_RULE_SAVED = "diary_gift.rule_saved"
     DIARY_GIFT_GIVEN = "diary_gift.given"
     DIARY_GIFT_UNDONE = "diary_gift.undone"
+    # T394: the salon's waiting list. Ids, the kind and flags: never who waits.
+    DIARY_WAITLIST_ADDED = "diary_waitlist.added"
+    DIARY_WAITLIST_CALLED = "diary_waitlist.called"
+    DIARY_WAITLIST_REMOVED = "diary_waitlist.removed"
+    DIARY_WAITLIST_SWITCHED = "diary_waitlist.switched"
     # T351: the draft the setup offers. The target is the business.
     DIARY_DRAFT_MADE = "diary_draft.made"
     DIARY_DRAFT_ANSWERED = "diary_draft.item_answered"
@@ -213,6 +218,7 @@ class AuditTarget(StrEnum):
     DIARY_STAFF = "diary_staff"  # a row of `diary_staff`
     DIARY_TIME_OFF = "diary_time_off"  # a row of `diary_time_off`
     DIARY_APPOINTMENT = "diary_appointment"  # a row of `diary_appointments`
+    DIARY_WAITLIST = "diary_waitlist"  # a row of `diary_waitlist`
     BILLING_ACCOUNT = "billing_account"  # a business's row of `billing_accounts`
     BILLING_SUBSCRIPTION = "billing_subscription"  # a row of `billing_subscriptions`
     BILLING_ADJUSTMENT = "billing_adjustment"  # a row of `billing_adjustments`

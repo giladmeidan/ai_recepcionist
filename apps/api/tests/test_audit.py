@@ -371,6 +371,10 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "diary_gift.rule_saved",
         "diary_gift.given",
         "diary_gift.undone",
+        "diary_waitlist.added",
+        "diary_waitlist.called",
+        "diary_waitlist.removed",
+        "diary_waitlist.switched",
         "diary_draft.made",
         "diary_draft.item_answered",
         "diary_draft.person_set",
@@ -408,6 +412,7 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "diary_staff",
         "diary_time_off",
         "diary_appointment",
+        "diary_waitlist",
     }
 
 

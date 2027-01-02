@@ -120,10 +120,13 @@ class Rules(_Model):
 
 class DiarySettings(Rules):
     """`paused_at`: since when nothing in our diary can be booked or changed, because
-    its appointments are being copied back to Google (T354); None: no pause."""
+    its appointments are being copied back to Google (T354); None: no pause.
+    `waitlist`: the salon keeps a waiting list (T394). Neither is a rule: saving the
+    rules, or a template, changes neither."""
 
     mode: Mode = Mode.GOOGLE
     paused_at: datetime | None = None
+    waitlist: bool = False
 
 
 class Shift(_Model):

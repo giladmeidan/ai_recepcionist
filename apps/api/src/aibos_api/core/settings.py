@@ -271,6 +271,9 @@ class Settings(BaseSettings):
     diary_free_days: int = Field(default=14, ge=1, le=14)
     diary_days_back: int = Field(default=31, ge=0, le=366)
     diary_days_ahead: int = Field(default=366, ge=30, le=731)
+    # T394: how many customers can wait in one salon's waiting list. Read by the API at
+    # each request.
+    diary_waitlist_limit: int = Field(default=200, ge=10, le=1000)
     # T354 (ADR-046): a move between Google and our own diary. How many days ahead
     # Google is read, and how many events one move to our diary may hold; how long one
     # whole read of Google may take, and how long a press waits for a booking that is

@@ -67,7 +67,7 @@ async def _zone(session: AsyncSession, business_id: uuid.UUID) -> ZoneInfo:
     return business_zone((await get_business(session, business_id)).time_zone)
 
 
-async def _person_days(
+async def person_days(
     session: AsyncSession,
     business_id: uuid.UUID,
     people: list[StaffView],
@@ -90,7 +90,7 @@ async def _person_days(
     return {
         person.id: PersonDay(
             hours=opening_hours(person.hours, dated),
-            appointments=[at for staff_id, at in booked if staff_id == person.id],
+            appointments=booked.get(person.id, []),
             time_off=[
                 Interval(t.starts_at, t.ends_at)
                 for t in off
@@ -187,7 +187,7 @@ async def people_starts(
     """Each of `people` with what is known of them over the days and their free starts,
     in the order given; the appointment `without` holds no time. It checks no role."""
     midnight = datetime.min.time()
-    days = await _person_days(
+    days = await person_days(
         session,
         business_id,
         people,
@@ -277,7 +277,7 @@ async def find_appointment(
     return None if row is None else appointment_view(row)
 
 
-async def _open_for_writing(
+async def open_for_writing(
     session: AsyncSession, business_id: uuid.UUID
 ) -> DiarySettings:
     """The role, the lock, the mode and the pause (T354), in that order."""
@@ -323,7 +323,7 @@ async def _check_time(
     if not outside_rules:
         if service_id not in person.service_ids:
             broken.append(Reason.SERVICE)
-        days = await _person_days(
+        days = await person_days(
             session, business_id, [person], start, end, without=without
         )
         broken += reasons(
@@ -441,7 +441,7 @@ async def add_appointment(
     appointment it made is returned as it is now, and nothing is written. The key with
     other details is refused: the caller must not take the old booking for the new
     one."""
-    rules = await _open_for_writing(session, business_id)
+    rules = await open_for_writing(session, business_id)
     before = await find_appointment(
         session, business_id, "request_key", data.request_key
     )
@@ -528,7 +528,7 @@ async def move_appointment(
     settings: Settings,
 ) -> AppointmentView:
     """Another time, another person, or both, in one step."""
-    rules = await _open_for_writing(session, business_id)
+    rules = await open_for_writing(session, business_id)
     before = await _booked(session, business_id, appointment_id)
     staff_id = data.staff_id or before.staff_id
     end = data.starts_at + (before.ends_at - before.starts_at)
@@ -602,7 +602,7 @@ async def cancel_appointment(
     session: AsyncSession, business_id: uuid.UUID, appointment_id: uuid.UUID
 ) -> AppointmentView:
     """Cancelled already: the same answer, nothing written."""
-    await _open_for_writing(session, business_id)
+    await open_for_writing(session, business_id)
     found = await get_appointment(session, business_id, appointment_id)
     if found.status is AppointmentStatus.CANCELLED:
         return found
@@ -626,7 +626,7 @@ async def mark_no_show(
 ) -> AppointmentView:
     """Say that the customer did not come, once the time has started, or take it
     back."""
-    await _open_for_writing(session, business_id)
+    await open_for_writing(session, business_id)
     found = await get_appointment(session, business_id, appointment_id)
     wanted = AppointmentStatus.NO_SHOW if no_show else AppointmentStatus.BOOKED
     if found.status is wanted:

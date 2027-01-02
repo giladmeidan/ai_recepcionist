@@ -686,6 +686,14 @@ DIARY_OWN_APPOINTMENT_INSERT = DIARY_APPOINTMENT_INSERT.replace(
 ).replace("(:business, :business,", "(:business, :business, :business,")
 
 
+# T394: who waits for a free time.
+DIARY_WAITLIST_INSERT = (
+    "insert into public.diary_waitlist (business_id, customer_name, phone, service_id, "
+    "any_time, first_day, last_day) values (:business, 'Noa', '+972509999999', "
+    "gen_random_uuid(), true, '2027-01-10', '2027-02-09')"
+)
+
+
 def own_diary_copy(user: uuid.UUID) -> list[SqlAndParams]:
     return [
         *own_diary(DIARY_OWN_APPOINTMENT_INSERT)(user),
@@ -1820,6 +1828,23 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             + (DIARY_OWN_APPOINTMENT_INSERT + "; " + DIARY_COPY_INSERT).replace(
                 ":business", "'{business}'"
             )
+        ),
+        touch="updated_at",
+        grants=frozenset({"SELECT", "INSERT", "UPDATE", "DELETE"}),
+        key_updatable=False,
+        absent_on=frozenset({"real"}),
+    ),
+    # T394: the desk writes it; an open request that ends is deleted.
+    IsolationEntry(
+        "public.diary_waitlist",
+        "business_id",
+        forging(DIARY_WAITLIST_INSERT),
+        owning(DIARY_WAITLIST_INSERT),
+        seed_row=seeded(DIARY_WAITLIST_INSERT.replace(":business", "'{business}'")),
+        id_insert=with_id(
+            "insert into public.diary_waitlist (business_id, id, customer_name, phone, "
+            "service_id, any_time, first_day, last_day) values (:business, :id, 'Noa', "
+            "'+972509999999', gen_random_uuid(), false, '2027-01-1{n}', '2027-02-09')"
         ),
         touch="updated_at",
         grants=frozenset({"SELECT", "INSERT", "UPDATE", "DELETE"}),

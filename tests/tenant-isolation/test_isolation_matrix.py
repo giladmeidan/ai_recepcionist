@@ -1674,6 +1674,7 @@ NOT_PER_TABLE = {
     "test_a_viewer_or_operator_cannot_take_or_settle_a_booking_claim",
     "test_a_viewer_or_operator_of_a_cannot_read_its_calendar_secret_or_write_it",
     "test_b_naming_a_s_diary_ids_is_answered_as_a_random_id",
+    "test_b_naming_a_s_ids_on_the_waiting_list_is_answered_as_a_random_id",
     "test_b_naming_a_s_ids_in_a_draft_is_answered_as_a_random_id",
     "test_b_naming_a_s_ids_in_a_switch_is_answered_as_a_random_id",
     "test_b_naming_a_s_ids_in_a_connected_switch_is_answered_as_a_random_id",
@@ -1829,6 +1830,8 @@ class RouteCase(NamedTuple):
     # (`SEED_DRAFT`), everything checked.
     draft: bool = False
     query: Mapping[str, str] = MappingProxyType({})
+    # T394: and the waiting list on, with one customer on it (`SEED_WAITLIST`).
+    waitlist: bool = False
     # T373: and the gift on, with the seeded appointment due (`SEED_GIFT`).
     gift: bool = False
 
@@ -1890,6 +1893,35 @@ SEED_GIFT = (
 
 def gift_case(body: Any = None, table: str | None = None) -> RouteCase:
     return diary_case(body=body, table=table)._replace(gift=True)
+
+
+# T394: the list on, and a customer who waits for a treatment of the salon.
+SEED_WAITLIST = (
+    "update public.diary_settings set waitlist = true where business_id = "
+    "'{business}'; "
+    "insert into public.diary_waitlist (business_id, customer_name, phone, service_id, "
+    "any_time, first_day, last_day) select '{business}', 'private', '+972508888888', "
+    "id, true, current_date - 1, current_date + 25 from public.services "
+    "where business_id = '{business}'"
+)
+# The seeded person works every day and does every treatment of the salon.
+SEED_WORKS = (
+    "insert into public.diary_staff_services (business_id, staff_id, service_id) "
+    "select '{business}', '{business}', id from public.services "
+    "where business_id = '{business}'; "
+    "update public.services set duration_minutes = 30 where business_id = '{business}';"
+    "insert into public.diary_staff_hours (business_id, staff_id, weekday, starts_at, "
+    "ends_at) select '{business}', '{business}', d, '00:00', '23:59' "
+    "from generate_series(0, 6) d"
+)
+
+
+def waitlist_case(
+    ok: int = 200, body: Any = None, table: str | None = None
+) -> RouteCase:
+    return diary_case(ok, body, table)._replace(
+        waitlist=True, tables=(*DIARY_TABLES, "public.diary_waitlist")
+    )
 
 
 # T351: an employee the diary does not have, whose id is the business's, and an open
@@ -2334,6 +2366,27 @@ ROUTE_CASES: dict[str, RouteCase] = {
     f"POST {DIARY}/appointments/{{appointment_id}}/gift": gift_case(
         {"given": True}, table="public.diary_appointments"
     ),
+    # T394: the waiting list.
+    f"GET {DIARY}/waitlist": waitlist_case(),
+    f"GET {DIARY}/waitlist/count": waitlist_case(),
+    f"PUT {DIARY}/waitlist/switch": waitlist_case(body={"on": True}),
+    f"POST {DIARY}/waitlist": waitlist_case(
+        201,
+        {
+            "customer_name": "x",
+            "phone": "0501234567",
+            "service_id": HELD_ENTRY,
+            "staff_id": HELD_ID,
+            "any_time": True,
+        },
+    ),
+    f"POST {DIARY}/waitlist/{{waitlist_id}}/called": waitlist_case(
+        body={"starts_at": SOON.isoformat(), "called": True},
+        table="public.diary_waitlist",
+    ),
+    f"DELETE {DIARY}/waitlist/{{waitlist_id}}": waitlist_case(
+        204, table="public.diary_waitlist"
+    ),
     # T351: the draft of our diary.
     f"GET {DIARY}/draft": draft_case(),
     f"POST {DIARY}/draft": draft_case(body={}),
@@ -2412,6 +2465,14 @@ OTHER_CASES: dict[str, str] = {
             f"POST {DIARY}/appointments/{{appointment_id}}/move body:body.staff_id",
         ),
         "test_b_naming_a_s_diary_ids_is_answered_as_a_random_id",
+    ),
+    # T394: the person and the treatment of a request.
+    **dict.fromkeys(
+        (
+            f"POST {DIARY}/waitlist body:body.service_id",
+            f"POST {DIARY}/waitlist body:body.staff_id",
+        ),
+        "test_b_naming_a_s_ids_on_the_waiting_list_is_answered_as_a_random_id",
     ),
     # T351: the ids the draft's bodies take.
     **dict.fromkeys(
@@ -2869,6 +2930,9 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
             target.sql(SEED_DIARY.format(business=business))
             if case.gift:
                 target.sql(SEED_GIFT.format(business=business))
+            if case.waitlist:
+                target.sql(SEED_WORKS.format(business=business))
+                target.sql(SEED_WAITLIST.format(business=business))
             if case.draft:
                 target.sql(SEED_DRAFT.format(business=business))
     if case.said_none:
@@ -2923,6 +2987,7 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
             staff_id=entry,
             time_off_id=entry,
             appointment_id=entry,
+            waitlist_id=entry,
             employee_id=entry,
             attempt_id=entry,
             item_id=f"hours:{entry}",
@@ -2960,6 +3025,54 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
     # The control, last because it may change A's rows: the same call works for A.
     own = await call(user_a, business_a, entry_a)
     assert own.status_code == case.ok, own.text
+
+
+async def test_b_naming_a_s_ids_on_the_waiting_list_is_answered_as_a_random_id(
+    target: Target,
+    http: httpx.AsyncClient,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """T394. B, on B's own list, names A's treatment or person: what a random id gets,
+    and nothing of A's or B's is written. A's customer's number waits in B too: A's
+    request is not the one replaced."""
+    tables_or_skip(target, registry_names, (*DIARY_TABLES, "public.diary_waitlist"))
+    held: list[tuple[uuid.UUID, str]] = []
+    for user, word in zip(auth_users, ("private", "mine"), strict=True):
+        business = seed_salon(target, user.id, word)
+        for sql in (SEED_DIARY, SEED_WORKS, SEED_WAITLIST):
+            target.sql(sql.format(business=business))
+        (service,) = target.sql(
+            f"select id from public.services where business_id = '{business}'"
+        )
+        held.append((business, service))
+    (a, service_a), (b, service_b) = held
+
+    async def add(**ids: str) -> httpx.Response:
+        body = {
+            "customer_name": "x",
+            "phone": "+972508888888",
+            "service_id": service_b,
+            "any_time": True,
+            **ids,
+        }
+        url = f"/v1/businesses/{b}/diary/waitlist"
+        return await http.post(url, json=body, headers=bearer(auth_users[1]))
+
+    before = [everything_of(target, registry_names, x) for x in (a, b)]
+    for name, theirs in (("service_id", service_a), ("staff_id", str(a))):
+        answers = []
+        for named in (theirs, str(uuid.uuid4())):
+            answer = await add(**{name: named})
+            assert answer.status_code == 422, answer.text
+            error = answer.json()["error"]
+            error.pop("request_id")
+            answers.append(error)
+        assert answers[0] == answers[1] and "private" not in str(answers)
+    assert [everything_of(target, registry_names, x) for x in (a, b)] == before
+    own = await add(staff_id=str(b))
+    assert own.status_code == 201 and own.json()["replaced"] is True, own.text
+    assert everything_of(target, registry_names, a) == before[0]
 
 
 async def test_b_naming_a_s_diary_ids_is_answered_as_a_random_id(
