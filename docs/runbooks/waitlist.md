@@ -20,7 +20,7 @@ yet: you add people yourself. Local only for now.
 - **Somebody cancels:** cancel an appointment on a day that was full for that person. With nothing else done, the button
   in "יומן" says how many fit, "סקירה" has a line in "מה מחכה לכם", and the list shows the time in the row. If the diary
   has free times already, a new request fits at once.
-- **Phone:** press the number. "התקשרתי" means that this time was offered: it does not count for that customer any more
+- **Phone:** press the button with the handset. "התקשרתי" means that this time was offered: it does not count for that customer any more
   (another time does), and "ביטול הסימון" takes it back.
 - **Book:** "לקבוע" opens the usual form, filled in. Saving books and ends the request. For somebody who already has an
   appointment for the treatment the button is "להעביר", and the old appointment moves; "תור חדש" books another one.
