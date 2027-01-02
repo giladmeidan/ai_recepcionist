@@ -118,6 +118,14 @@ Needed: yes (`schema`, `security`) · Given on: 2027-01-02 11:01 UTC, "Yes, buil
 - `make lint typecheck imports contract-check` pass. `make test`: 11,001 passed, 2 pinned lists fixed and rerun green; web 6,647 passed, 1 pinned list the same. Integration: the diary, erasing, audit and job-role files, 395, then `test_whatsapp_diary.py`; 3 failures fixed and rerun green.
 - `make tenant-isolation`: 2,407 passed, **14 failed, all `[real]`**: the shared database here has no `waitlist` column until the migration is applied. Every throwaway case passes; CI's fresh database is the proof.
 
+**Step 3 (2027-01-02), the screens.** Points 14 to 17 as written; the days are counted in one place, `business/diary-waitlist.ts`.
+- Unlike the drawing: each "we phoned" mark is a line with its own undo, as the API moves a marked row with no other fit to "still waiting"; rows are a table from 1280 and cards below it; "תור חדש" stands beside "להעביר"; no "added by hand" mark, as everybody is.
+- The button's count and the line on "סקירה" are asked by the browser (`waitlist/count`). "Nothing waits" is said only after a 0, and a count that failed is said.
+- Opened while off, on Google or paused, the page says why and, except on Google, where to change it. The settings card is hidden on Google.
+- Outside the listed files: `conversations/ask-once.ts` (taken out of `menu-numbers.ts`, both use it), `api/call.ts` (two codes), `diary-day.ts` (one export), `diary-free-times.tsx` (a start chosen beforehand), `phone-icon.tsx`.
+- Run on a throwaway database, as the migration is not on the shared one: `make e2e` with `--trace off diary overview.spec.ts`, 16 passed, 1 failed: `diary-settings.spec.ts` sent back the new `waitlist` it had read, and the rules refuse what is not a rule. It leaves it out now, as `paused_at`; rerun, 1 passed. `make lint typecheck` pass; web 6,752 passed.
+- Not run in a browser: a viewer, and a paused diary (component tests only). Runbook: `docs/runbooks/waitlist.md`.
+
 ---
 
 ## Review — one round
