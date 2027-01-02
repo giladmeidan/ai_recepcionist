@@ -34,7 +34,8 @@ import {
 export const keyed = (rows: BackAppointment[]) =>
   rows.map((one) => ({ ...one, key: one.event_id ?? one.appointment_id }));
 
-function Bar({ copied, total }: Progress) {
+// `name`: what the bar is of, which is not "copying" once the copy stopped.
+function Bar({ copied, total, name }: Progress & { name: string }) {
   const t = useTranslations("Diary.switch.back");
   const text = t("progress", { copied, total });
   return (
@@ -48,7 +49,7 @@ function Bar({ copied, total }: Progress) {
       </p>
       <div
         role="progressbar"
-        aria-label={t("running.title")}
+        aria-label={name}
         aria-valuemin={0}
         aria-valuemax={total}
         aria-valuenow={copied}
@@ -78,7 +79,7 @@ export function CopyRunning({ progress }: { progress: Progress | null }) {
         </p>
       ) : (
         <>
-          <Bar {...progress} />
+          <Bar {...progress} name={t("running.title")} />
           {finishing && <p className="text-sm">{t("running.finishing")}</p>}
         </>
       )}
@@ -341,6 +342,24 @@ export function SwitchBack({
       {open > 0 ? t("undecided", { count: open }) : null}
     </p>
   );
+  // What is still to happen in Google beside the copies, where there is any of it.
+  const rest = (
+    [
+      ["toMove", view.to_move],
+      [
+        "waiting",
+        conflicts.filter((one) => one.booked && undecided([one], keeps).length > 0).length,
+      ],
+      ["toRemove", view.removals.length],
+    ] as const
+  ).filter(([, count]) => count > 0);
+  const restLines = rest.map(([name, count]) => <li key={name}>{t(name, { count })}</li>);
+  const LINES = "flex list-disc flex-col gap-1 ps-5 text-sm";
+  const timeOff = view.time_off > 0 && (
+    <Alert tone="warning" data-time-off={view.time_off}>
+      <p>{t("timeOff", { count: view.time_off })}</p>
+    </Alert>
+  );
   const copy = (label: string) => (
     <Button
       type="button"
@@ -362,7 +381,7 @@ export function SwitchBack({
           <h2 tabIndex={-1} className="self-start text-h3 text-foreground" data-said>
             {t("stopped.title")}
           </h2>
-          {view.total > 0 && <Bar {...standing} />}
+          {view.total > 0 && <Bar {...standing} name={t("stopped.title")} />}
           {failed.length > 0 ? (
             <Alert tone="warning" title={t("stopped.failed", { count: failed.length })} data-failed>
               <div className="flex flex-col gap-2">
@@ -371,8 +390,14 @@ export function SwitchBack({
               </div>
             </Alert>
           ) : (
-            missing > 0 && <p className="text-sm">{t("stopped.missing", { count: missing })}</p>
+            <>
+              {view.to_add > 0 && (
+                <p className="text-sm">{t("stopped.missing", { count: view.to_add })}</p>
+              )}
+              {rest.length > 0 && <ul className={LINES}>{restLines}</ul>}
+            </>
           )}
+          {timeOff}
           <p className="text-sm text-muted-foreground">{t("stopped.messages")}</p>
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             {copy(t(failed.length > 0 ? "stopped.again" : "stopped.goOn"))}
@@ -390,16 +415,15 @@ export function SwitchBack({
       {said}
       <Card className="flex flex-col gap-3" data-plan>
         <h2 className="text-h3 text-foreground">{t("title", { count: view.total })}</h2>
-        {view.total > 0 && (
-          <>
-            <ul className="flex list-disc flex-col gap-1 ps-5 text-sm">
-              {view.to_add > 0 && <li>{t("toAdd", { count: view.to_add })}</li>}
-              {view.to_move > 0 && <li>{t("toMove", { count: view.to_move })}</li>}
-              {view.copied > 0 && <li>{t("there", { count: view.copied })}</li>}
-            </ul>
-            {view.to_add > 0 && <p className="text-sm">{t("carries")}</p>}
-          </>
+        {(view.total > 0 || rest.length > 0) && (
+          <ul className={LINES}>
+            {view.to_add > 0 && <li>{t("toAdd", { count: view.to_add })}</li>}
+            {view.copied > 0 && <li>{t("there", { count: view.copied })}</li>}
+            {restLines}
+          </ul>
         )}
+        {view.to_add > 0 && <p className="text-sm">{t("carries")}</p>}
+        {timeOff}
         <p className="text-sm text-muted-foreground">{t("pause")}</p>
         <div className="flex flex-wrap gap-2">
           {copy(t(view.total > 0 ? "press" : "pressEmpty"))}

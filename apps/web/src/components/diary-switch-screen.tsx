@@ -422,6 +422,17 @@ export function SwitchView({
   return (
     <main ref={main} className="flex min-w-0 flex-col gap-6" data-switch={view.at}>
       <PageHeader title={t(`title.${to}`)} description={lead} titleProps={{ tabIndex: -1 }} />
+      {/* Always in the page, so a screen reader hears that the wait is over. What has words or the focus of its own is
+          not said twice. */}
+      <p role="status" className="sr-only" data-ready>
+        {busy === "again"
+          ? null
+          : view.at === "own" && !closed && !view.changed
+            ? t("listReady")
+            : view.at === "back" && view.view.paused_at === null && view.fresh.length === 0
+              ? t("checked")
+              : null}
+      </p>
       <div className="flex flex-col gap-4">
         {view.at === "loading" && (
           <Card className="flex flex-col gap-3" aria-busy="true">
@@ -618,6 +629,7 @@ function StayedHere({
         {t("title")}
       </h2>
       <p className="text-sm">{t("text")}</p>
+      <p className="text-sm">{t("moved")}</p>
       {(stay === null || clean) && <p className="text-sm">{t(clean ? "clean" : "unsure")}</p>}
       {stay !== null &&
         (["left", "unknown", "edited"] as const).map((group) =>

@@ -3997,12 +3997,12 @@
           "tooLong": "It cannot be brought back: in Google it is now a whole day or more than 24 hours."
         },
         "removed": {
-          "title": "Deleted in Google ({count})",
-          "text": "These are in our diary, and their event was deleted in Google. The switch cancels them here too."
+          "title": "Not found in Google, and will be cancelled here ({count})",
+          "text": "These are in our diary, and their event is no longer in the Google Calendar that is connected now. Usually that means you deleted it. The switch cancels them here too. If you changed the Google account, connect the earlier one first."
         },
         "gone": {
           "title": "No longer in Google ({count})",
-          "text": "The receptionist booked these, but the event was deleted from Google. They will not move. If one still stands, add it to our diary after the switch."
+          "text": "The receptionist booked these, but their event is not in the Google Calendar that is connected now: it was deleted, or it is in another account. They will not move. If one still stands, add it to our diary after the switch."
         },
         "notRead": {
           "title": "We could not check these in Google ({count})",
@@ -4079,7 +4079,7 @@
         "after": {
           "one": "The receptionist books one appointment at a time, not one for each team member",
           "alone": "Customers cannot move or cancel by themselves",
-          "kept": "The diary, the team and the rules stay here to read",
+          "kept": "The diary stays here to read. The team and the rules are kept, and you can go on editing them",
           "safe": "No customer gets a message about the switch"
         },
         "press": "Copy and go back to Google",
@@ -4100,7 +4100,7 @@
           "messages": "The receptionist takes messages until you choose. No appointment was lost.",
           "again": "Try again",
           "goOn": "Go on with the copy",
-          "stayNote": "If you stay, the receptionist books here again, and we remove from Google the copies we just made."
+          "stayNote": "If you stay, the receptionist books here again, and we remove from Google the copies we just made. An event that was already there and that we moved stays at its new time, as in our diary."
         },
         "none": {
           "title": "Google Calendar is not connected.",
@@ -4150,10 +4150,14 @@
             "title": "May still show up in Google ({count})",
             "text": "Google did not answer the request to copy. Check again in a few minutes."
           },
-          "again": "Remove and check again"
+          "again": "Remove and check again",
+          "moved": "If we moved an event that was already in Google, it stays there at its new time, as in our diary."
         },
         "unseenTitle": "There are things here you have not seen yet, so you have not switched.",
-        "unseenText": "{count, plural, one {One new thing is marked on the list.} other {# new things are marked on the list.}} Check what will happen in Google and press again."
+        "unseenText": "{count, plural, one {One new thing is marked on the list.} other {# new things are marked on the list.}} Check what will happen in Google and press again.",
+        "timeOff": "{count, plural, one {One blocked time in our diary does not go to Google, and the receptionist may book in it. Write it in Google first.} other {# blocked times in our diary do not go to Google, and the receptionist may book in them. Write them in Google first.}}",
+        "toRemove": "{count, plural, one {One event of a cancelled appointment will be removed from Google at the end, after all the appointments were copied.} other {# events of cancelled appointments will be removed from Google at the end, after all the appointments were copied.}}",
+        "waiting": "{count, plural, one {One was changed in Google, and waits for your choice.} other {# were changed in Google, and wait for your choice.}}"
       },
       "problems": {
         "lost": {
@@ -4192,7 +4196,9 @@
           "google_connected": "Google Calendar is connected, so you cannot stop without it: the receptionist would book there without knowing of the appointments that are only here. Nothing was changed."
         },
         "toIntegrations": "To the connections screen"
-      }
+      },
+      "listReady": "The check is done, and the list is ready.",
+      "checked": "The check is done."
     }
   }
 }

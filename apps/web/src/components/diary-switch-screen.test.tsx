@@ -144,6 +144,17 @@ describe.each(["he", "en"] as const)("the switch of diaries in %s", (locale) => 
     expect(out).toContain(esc(m.loading.own));
   });
 
+  it("says politely that the wait is over, in a region that was in the page before", () => {
+    const said = (view: View) =>
+      /<p role="status"[^>]*data-ready[^>]*>([^<]*)</.exec(draw(view))![1];
+    expect(said({ at: "loading" })).toBe("");
+    expect(said(own(seenWith()))).toBe(esc(m.listReady));
+    expect(said(back())).toBe(esc(m.checked));
+    // These are said by the heading that takes the focus.
+    expect(said(own(seenWith(), { changed: true }))).toBe("");
+    expect(said(back({ paused_at: PAUSED }))).toBe("");
+  });
+
   it("says that it could not check, and offers to check again", () => {
     const out = draw({ at: "unknown", notice: { kind: "problem", problem: { status: "error" } } });
     expect(out).toContain(esc(m.problems.load));
@@ -435,6 +446,67 @@ describe.each(["he", "en"] as const)("the switch of diaries in %s", (locale) => 
       expect(draw({ at: "copying", progress: null })).toContain(esc(m.back.running.starting));
     });
 
+    it("names the bar by what it shows: a copy that runs, or one that stopped", () => {
+      const bar = (out: string) => /role="progressbar" aria-label="([^"]*)"/.exec(out)![1];
+      const runs = draw({ at: "copying", progress: { copied: 1, total: 12 } });
+      expect(bar(runs)).toBe(esc(m.back.running.title));
+      const stopped = draw(back({ paused_at: PAUSED, copied: 1, to_add: 11 }));
+      expect(bar(stopped)).toBe(esc(m.back.stopped.title));
+    });
+
+    it.each([null, PAUSED])(
+      "says before the press that blocked time of our diary does not go to Google (paused: %s)",
+      (paused_at) => {
+        const out = draw(back({ paused_at, time_off: 3 }));
+        const note = out.split('data-time-off="3"')[1]!;
+        expect(note.slice(0, note.indexOf("</p>"))).toContain("3");
+        expect(note).toContain(
+          `>${esc(paused_at === null ? m.back.press : m.back.stopped.goOn)}</button>`,
+        );
+        expect(draw(back({ paused_at }))).not.toContain("data-time-off");
+      },
+    );
+
+    it("says of every appointment what happens to it: added, moved, waits for a choice, removed", () => {
+      const view = {
+        total: 10,
+        copied: 1,
+        to_add: 2,
+        to_move: 3,
+        conflicts: [
+          copied("a"),
+          copied("b"),
+          copied("c"),
+          copied("d"),
+          copied("e", { booked: false }),
+        ],
+        removals: [5, 6, 7, 8, 9].map((one) => copied(`r${one}`)),
+      };
+      const items = (out: string, card: string) =>
+        out
+          .split(card)[1]!
+          .split("list-disc")[1]!
+          .split("</ul>")[0]!
+          .split("<li>")
+          .slice(1)
+          .map((one) => one.replace(/<.*/s, ""));
+      const plan = items(draw(back(view)), "data-plan");
+      expect(plan).toHaveLength(5);
+      // Two, one, three, four and five; Hebrew has words for one and two.
+      for (const [line, count] of [
+        [plan[2], "3"],
+        [plan[3], "4"],
+        [plan[4], "5"],
+      ]) {
+        expect(line).toContain(count);
+      }
+      const stopped = draw(back({ ...view, paused_at: PAUSED }));
+      expect(items(stopped, "data-stopped")).toEqual(plan.slice(2));
+      // One the owner has decided on does not wait any more.
+      const keeps = { "event-a|1": "google", "event-b|1": "ours" } as const;
+      expect(items(draw(back(view, { keeps })), "data-plan")[3]).not.toContain("4");
+    });
+
     it("names the one that was not copied, with 'try again' and 'stay'", () => {
       const out = draw(
         back({ paused_at: PAUSED, copied: 11, to_add: 1 }, { failed: [copied("a")] }),
@@ -546,6 +618,7 @@ describe.each(["he", "en"] as const)("the switch of diaries in %s", (locale) => 
       expect(part.slice(0, part.indexOf("</ul>"))).toContain(name);
     }
     expect(button(out, m.back.stayed.again)).toBeDefined();
+    expect(out).toContain(esc(m.back.stayed.moved));
     const empty = { left: [], edited: [], unknown: [] };
     const clean = draw({ at: "stayed", stay: empty, notice: null });
     expect(clean).toContain(esc(m.back.stayed.clean));
