@@ -5,7 +5,7 @@ group: phase-3
 track: fast
 tags:
 depends:
-touches: .github/workflows/ci.yml, scripts/page_at_failure.py, docs/process/testing.md
+touches: .github/workflows/ci.yml, scripts/page_at_failure.py, scripts/stack.sh, docs/process/testing.md
 status: done
 lane: cloud
 branch: task/T393-page-at-failure
@@ -24,6 +24,8 @@ page is left when the machine is gone. After this, the run's log shows the page'
 
 ### In scope
 - On a failure, the leg's last step prints the page text that Playwright already writes (`error-context.md`).
+- Added at the coordinator's request after #258 was read: `make up STACK=second` refuses in the main checkout, where the owner's app would
+  otherwise show the empty second database. Until now only the guide said so.
 - What was typed into a box, and the query and fragment of every address, are left out: the repository and its logs are public.
 
 ### Out of scope
@@ -34,7 +36,8 @@ page is left when the machine is gone. After this, the run's log shows the page'
 1. For a real failure file of this repository, the log would show the page's headings, texts and notices.
 2. A typed email, password or number, and a link's token, are not in what is printed.
 3. No text of a page can be a command to the runner; no failure, an unreadable file or many failures never turn the step red.
-4. CI still uploads nothing, has no secret, and no condition of another step changes.
+4. In the main checkout `make up STACK=second` stops before anything is changed, `make up STACK=main` works, and a worktree is not affected.
+5. CI still uploads nothing, has no secret, and no condition of another step changes.
 
 ### Files likely touched
 - `.github/workflows/ci.yml`, `scripts/page_at_failure.py`, `apps/api/tests/test_page_at_failure.py`, `apps/api/tests/test_ci_workflow.py`, `docs/process/testing.md`
@@ -60,6 +63,7 @@ Needed? No. Asked for by the coordinator on 2 January 2027; the upload it first 
   email and password; the script leaves both out. The card page is 97 lines, its notice among them.
 - The step is its own, not a line of "Diagnostics", because that step must stay the same in `evals.yml`.
 - `test_page_at_failure.py` 5 passed, `test_ci_workflow.py` 69 passed; with typed values let through on purpose, the first fails. ruff and mypy are clean.
+- The refusal was run for real in a clone (stops, `.env` unchanged) and in this worktree (starts the second stack, and back on main).
 - Not verified: the step in a red run on GitHub. It starts only on a failure, and none was made on purpose.
 
 ---
