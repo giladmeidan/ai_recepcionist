@@ -217,6 +217,10 @@ COLUMN_GRANT_TABLES: dict[str, ColumnGrant] = {
             "cancel_until_minutes",
             "customer_picks_staff",
             "gap_minutes",
+            # T373: the gift of a regular customer.
+            "gift_from",
+            "gift_text",
+            "gift_visits",
             "horizon_days",
             "min_notice_minutes",
             "mode",
@@ -249,10 +253,12 @@ COLUMN_GRANT_TABLES: dict[str, ColumnGrant] = {
             "status",
             "updated_at",
         ),
-        ("by_receptionist", "customer_change"),
+        # T373: a new row never comes with a gift mark either.
+        ("by_receptionist", "customer_change", "gift_given_at"),
         (
             "customer_change",
             "ends_at",
+            "gift_given_at",
             "staff_id",
             "starts_at",
             "status",

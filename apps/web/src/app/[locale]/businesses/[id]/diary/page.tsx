@@ -86,6 +86,7 @@ export default async function DiaryPage({ params, searchParams }: Props) {
         duration: service.duration_minutes ?? null,
       }))}
       appointments={appointments.entries}
+      gift={appointments.gift ?? null}
       timeOff={timeOff.entries}
       dated={brain.brain.hours.filter((one) => one.on_date != null)}
     />

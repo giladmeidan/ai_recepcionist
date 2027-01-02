@@ -10,11 +10,14 @@ import { useCustomerMark } from "./diary-text";
 export function AppointmentRows({
   appointments,
   staff,
+  due,
   timeZone,
   onOpen,
 }: {
   appointments: AppointmentView[];
   staff: StaffView[];
+  // The appointments a gift is due on (T373).
+  due?: ReadonlySet<string>;
   timeZone: string;
   onOpen: (appointment: AppointmentView) => void;
 }) {
@@ -44,6 +47,11 @@ export function AppointmentRows({
             </span>
             {one.status === "no_show" && <Badge tone="warning">{t("noShow")}</Badge>}
             {one.customer_change !== null && <Badge tone="brand">{markOf(one)}</Badge>}
+            {due?.has(one.id) && (
+              <Badge tone="brand" data-mark="gift">
+                {t("gift")}
+              </Badge>
+            )}
           </button>
         </li>
       ))}

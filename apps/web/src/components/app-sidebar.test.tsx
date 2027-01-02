@@ -62,6 +62,7 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
       ...item("/details", m.Sidebar.details),
       ...item("/diary/staff", m.Sidebar.staff),
       ...item("/diary/settings", m.Sidebar.diarySettings),
+      ...item("/diary/gift", m.Sidebar.diaryGift),
       ...item("/integrations", m.Sidebar.integrations),
       ...item("/billing", m.Sidebar.billing),
       `href="${prefix}/account"`,
@@ -190,7 +191,7 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     at.path = `${prefix}/businesses/${ID}`;
     const all = html(locale, <AppSidebar business={business} city={null} diary />);
     const lists = [...all.matchAll(/<ul([^>]*)>(.*?)<\/ul>/gs)];
-    expect(lists.map((list) => list[2]!.match(/<a /g)!.length)).toEqual([3, 4, 6]);
+    expect(lists.map((list) => list[2]!.match(/<a /g)!.length)).toEqual([3, 4, 7]);
     expect(lists[0]![1]).not.toContain("aria-labelledby");
     const names = lists.slice(1).map((list) => {
       const id = /aria-labelledby="([^"]+)"/.exec(list[1]!)![1]!;

@@ -43,6 +43,9 @@ export const diaryDraftPath = (businessId: string) => `/businesses/${businessId}
 // The booking rules of our own diary and the templates they start from (T350), with no locale.
 export const diarySettingsPath = (businessId: string) => `/businesses/${businessId}/diary/settings`;
 
+// The gift of a regular customer (T373), with no locale.
+export const giftPath = (businessId: string) => `/businesses/${businessId}/diary/gift`;
+
 // The business's billing (T452), with no locale: the subscription and the details for a tax invoice.
 export const billingPath = (businessId: string) => `/businesses/${businessId}/billing`;
 // Adding or replacing the card (T460): the consent step, and the demo's marked test page (the API answers the same

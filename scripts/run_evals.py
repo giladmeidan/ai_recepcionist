@@ -10,6 +10,8 @@
     make eval EVAL_ARGS="--set preferences"     (how the receptionist speaks, T211)
     make eval EVAL_ARGS="--set diary-notes"     (the team's notes for the diary, T351;
                                                  not part of --set all)
+    make eval EVAL_ARGS="--set gift"            (the gift page's suggestion by AI,
+                                                 T373; not part of --set all)
     make eval EVAL_ARGS="--set whatsapp"        (a WhatsApp customer, T315)
     make eval EVAL_ARGS="--set diary"           (a WhatsApp customer of a salon that
                                                  books in our own diary, T352)
@@ -121,6 +123,7 @@ website_evals: Any = importlib.import_module("website_evals")
 conflict_evals: Any = importlib.import_module("conflict_evals")
 preferences_evals: Any = importlib.import_module("preferences_evals")
 diary_notes_evals: Any = importlib.import_module("diary_notes_evals")
+gift_evals: Any = importlib.import_module("gift_evals")
 booking_evals: Any = importlib.import_module("booking_evals")
 whatsapp_evals: Any = importlib.import_module("whatsapp_evals")
 conversation_evals: Any = importlib.import_module("conversation_evals")
@@ -2511,6 +2514,7 @@ def main(
             "conflicts",
             "preferences",
             "diary-notes",
+            "gift",
             "booking",
             "whatsapp",
             "keepable",
@@ -2613,6 +2617,8 @@ def main(
         return _preferences(args, env, make_port, results_dir)
     if args.set == "diary-notes":
         return _diary_notes(args, env, make_port, results_dir)
+    if args.set == "gift":
+        return _gift(args, env, make_port, results_dir)
     env = environment() if env is None else env
     chosen: list[Case] = []
     stack = settings
@@ -3113,6 +3119,47 @@ def _diary_notes(
         results_dir=results_dir,
         cases_path=diary_notes_evals.CASES_FILE,
         baseline_path=diary_notes_evals.BASELINE_FILE,
+    )
+    return code
+
+
+def _gift(
+    args: argparse.Namespace,
+    env: Mapping[str, str] | None,
+    make_port: Callable[[Budget, str], SinkBinder] | None,
+    results_dir: Path,
+) -> int:
+    """`--set gift` (T373): no database, no account, no network; every case asks the
+    model."""
+    env = environment() if env is None else env
+    chosen: list[Any] = []
+    try:
+        cases = gift_evals.load_cases(gift_evals.CASES_FILE)
+        chosen = [c for c in cases if not args.case or c.id in args.case]
+        reason = None
+        if len(chosen) != len(set(args.case) or chosen):
+            reason = "--case names a case that is not in the dataset."
+        if reason is None and args.write_baseline and args.case:
+            reason = "--write-baseline needs a complete run: do not name a case."
+        reason = reason or refusal(env, make_port is None)
+    except gift_evals.EvalError as problem:
+        reason = str(problem)
+    except Exception as error:  # noqa: BLE001 - a bad dataset and the like
+        reason = f"Could not start ({type(error).__name__})."
+    if reason is not None:
+        say(f"Stopped before any call: {reason}")
+        return 2
+    model = env.get("EVAL_MODEL", MODEL)
+    cap = Decimal(env["EVAL_BUDGET_USD"])
+    code: int = gift_evals.main(
+        chosen,
+        cap=cap,
+        model=model,
+        port=(make_port or real_port)(Budget(cap), model),
+        write_new_baseline=args.write_baseline,
+        results_dir=results_dir,
+        cases_path=gift_evals.CASES_FILE,
+        baseline_path=gift_evals.BASELINE_FILE,
     )
     return code
 
