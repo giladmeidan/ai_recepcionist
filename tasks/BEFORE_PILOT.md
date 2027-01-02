@@ -39,8 +39,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 - **T352** `ai` `privacy` · *T354 (switching the diary on and off), or the first salon that uses our diary*
 
-  (1) Done in T353. (2) T354: in mode `own`
-  an expired Google connection still blocks "פרסום", and a Google event left without a booking before the switch is not removed. (3) First salon:
+  (1) Done in T353. (2) Done in T354. (3) First salon:
   "סימולציה" plays the salon-wide calendar, so it does not test choosing a person or the salon's questions. (4) Before real customers: an answer to a
   salon's question may hold a health remark, every member of the business can read it, and nobody can erase it, also after a cancellation; it belongs
   in retention and deletion. (5) With `RECEPTIONIST_V2=1` (local trial) the settings line says she books in our diary, while she takes a message. (6) From

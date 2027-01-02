@@ -198,3 +198,12 @@ own services write); no transaction is held during the call; it has its own spen
   detail's `type`, and its `loc` names an id, never a customer. Also where Google did not answer: a 503 would say that we are down.
 - **A paused diary is its own code,** `diary_paused`, and `GET /diary/settings` says `paused_at`.
 - **The calls to Google run before the request's own transaction opens,** in a dependency, each database step in a short one.
+
+## Note, 2027-01-02 (T354 step 4b: the chat, the publish gate and the reconciler after a switch)
+
+- **Her earlier bookings after a switch:** the note of this date in ADR-037.
+- **The publish gate `calendar`** reads the mode. Where the business books in our diary, a Google connection, expired or
+  absent, stops nothing; in mode `google` the gate is as it was. The simulation still plays a calendar for the whole salon.
+- **What a dead booking left in Google is removed in every mode.** The reconciler (ADR-030) asks for the Google connection
+  itself, not for the calendar in use. Its rule of what it may remove did not change. Time off that a switch made from such
+  an event stays in the diary: the owner removes it.

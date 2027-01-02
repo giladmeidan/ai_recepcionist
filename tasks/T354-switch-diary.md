@@ -133,6 +133,19 @@ Needed: yes (`schema`, `security`, and question 3 changes ADR-046) · Given on: 
 - Run: unit tests of the API and workers 10475 passed, 2 skipped, 2 failed (the pinned lists of audit actions and limited routes; extended, both files pass again), web and packages 6743 passed; integration files for the diary, switch, gift, receptionist and WhatsApp on our diary, google, limits, audit, job role, snapshots, simulation 807 passed, 2 skipped; `make tenant-isolation`'s whole suite 2378 passed; browser: the 11 tests of the diary, staff, draft, settings, gift and overview specs passed (settings on a second run: it sent `paused_at` back to a route that takes only rules); lint, typecheck, imports (27 kept, 0 broken), contract-check green.
 - NOT done: a real Google account; the page; chat, gate and orphan-event items (wait for T384 and T386).
 
+### Step 4b: The chat (2027-01-02)
+- Built: after a switch, either way, her earlier appointments are asked of the calendar in use now, and stated only when it confirms them. In our diary every turn asks again, and this chat's own Google bookings are in the list. Why and the limits: ADR-037 note.
+- Found by the failing tests and fixed: true words about an appointment were held back in the same chat after the move; stored answers were said as current; the gate and the orphan item below.
+- Already right, now proved in a chat: a "כן" to a summary from before a switch, both ways, with T386's stored summary and the diary's own, books nothing and does not claim it did; a switch inside the turn of the yes; the pause (nothing booked or changed, a message taken); an appointment from Google is moved by a message only; no message sent because of a switch (criteria 4, 7, 9, 10).
+- The publish gate reads the mode: an expired or missing Google connection stops nothing in our diary. In `google` as before.
+- The reconciler asks for the Google connection itself, so an orphan event goes also after the move and during the pause.
+- No prompt, tool schema or text she reads changed; no migration, grant or policy; no real model call.
+- **Limit, as ordered:** a copy under a new id, because Google refused the old one, is known only to `diary_copies`, which the job role cannot read: it is "not confirmed", and she offers a message. So is an appointment that went to us and back and was then deleted in Google, and a Google event deleted before the move.
+- Limits, not changed: an appointment moved past its first time and carried over a switch is not listed once that first time passed. A chat that read Google, then had no turn until the pause or the way back, repeats what Google said (read once a chat, ADR-037). When she also has an appointment in our diary, one from Google is listed as "cannot be changed here" without "not confirmed"; the words are the model's, so a paid run. Time off made from an orphan event stays.
+- Test changed, for the reviewer to judge: the pinned parameters of `upcoming_bookings` got `in_diary`, a yes or no; its phone check now covers both statements. The isolation test of that read runs the second statement too.
+- Run: `make test` 10965 passed, 2 skipped, 1 failed (the reconcile job's unit test replaced a function that is gone; fixed, its file passes: 14; the whole stage not run again), web and packages 6614, 279 and 5; integration `receptionist` 1432 passed, 14 skipped, `worker` 162, `rest` 2664, 1 skipped; `make tenant-isolation` 2397; `make llm-replay` 35, 1 skipped; lint, typecheck, imports, contract-check green. The new file, 20 tests, was 9 red before the code.
+- NOT done: a real Google account; the browser suite and `make build` (CI; no screen changed).
+
 ### Step 5: The page (2027-01-02)
 - Built: `/businesses/<id>/diary/switch`, both ways, and the card on "חיבורים" as a link to it; `diary_paused` in words on every diary write; the paused and, in Google mode, the read-only day. Hebrew draft: inbox T354-2.
 - A lost answer (75 seconds) reads the state again and only then says done, not done, or not known. The choices live in the page only, never in the address.
@@ -157,5 +170,5 @@ Needed: yes (`schema`, `security`, and question 3 changes ADR-046) · Given on: 
 | S6 | major | `diary/switch.py`, `diary_copies` | Another Google account looks like "the owner deleted everything", and one press cancels it all | fixed in 2d977bf |
 | S7 | minor | `diary/switch_back.py` | "Stay" does not name a copy whose create was never answered | fixed in 2d977bf |
 | S8 | minor | `tools/switch_reads.py` | The reconciler's claim also counts as a booking in progress (up to 90 seconds, safe side) | accepted |
-| S9 | note | `diary/router.py` | The old mode route goes around the switch | step 4 |
-| S10 | note | `diary/switch_back.py` | After leaving without Google, moved appointments keep their old time there: say so | step 5 |
+| S9 | note | `diary/router.py` | The old mode route goes around the switch | fixed in 53f30ec |
+| S10 | note | `diary/switch_back.py` | After leaving without Google, moved appointments keep their old time there: say so | fixed in 4041c50 |
