@@ -29,6 +29,12 @@ JOB_CALLS = (
     f"select private.retention_file_deleted('{SOME_ID}', {DAYS_SQL})",
     "select private.retention_finish()",
 )
+# T394: how a waiting request ends. The job's too, and the switch says nothing of them.
+WAITLIST_CALLS = (
+    f"select * from private.waitlist_asks('{SOME_ID}')",
+    f"select private.waitlist_end('{SOME_ID}', array['{SOME_ID}']::uuid[])",
+    "select private.waitlist_clean()",
+)
 # Across salons, for the worker's login.
 WORKER_CALLS = (
     "select * from private.retention_due(10)",
@@ -69,6 +75,7 @@ TABLES = (
     "contacts",
     "bookings",
     "diary_appointments",
+    "diary_waitlist",
     "snapshots",
     "proposals",
     "simulation_runs",
@@ -127,6 +134,8 @@ def test_each_function_is_called_by_the_one_role_it_is_for(
     world: World, principal_db: tuple[str, JobPrincipal], job: Call
 ) -> None:
     salon = world.salon()
+    for statement in WAITLIST_CALLS:
+        job(salon, statement)  # the switch is off
     world.switch()
     for statement in JOB_CALLS:
         job(salon, statement)
@@ -141,7 +150,12 @@ def test_each_function_is_called_by_the_one_role_it_is_for(
             connection.autocommit = True
             if role:
                 connection.execute(f"set role {role}")
-            for statement in (*JOB_CALLS, *WORKER_CALLS, *OWNER_CALLS):
+            for statement in (
+                *JOB_CALLS,
+                *WAITLIST_CALLS,
+                *WORKER_CALLS,
+                *OWNER_CALLS,
+            ):
                 if statement in allowed:
                     connection.execute(statement)
                     continue
@@ -180,7 +194,7 @@ def test_a_salon_set_outside_a_job_s_own_transaction_is_no_job(
     salon = world.salon()
     world.chat(salon, world.customer(salon), days=500)
     world.switch()
-    for statement in JOB_CALLS:
+    for statement in (*JOB_CALLS, *WAITLIST_CALLS):
         assert sqlstate(lambda s=statement: job(salon, s, "'1'")) == "42501", statement  # type: ignore[misc]
     assert world.count("public.conversations") == 1
 
