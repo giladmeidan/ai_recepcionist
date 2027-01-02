@@ -84,14 +84,22 @@ verify: ## The gate for every task: doctor, lint, typecheck, imports, test, secr
 build: ## Production build of the web app (next build); a stage of make verify
 	$(PNPM) --filter @aibos/web --fail-if-no-match run build
 
-up: ## Start the local Supabase stack (Docker), sync .env, print health; safe to repeat
-	@sh scripts/stack.sh up
+# T391: STACK=second uses a second stack beside the main one (scripts/stacks.txt), for tests that should not wait:
+# `make up STACK=second` once in a worktree, and its .env remembers it. An exported STACK does not count.
+STACK_ENV = $(if $(filter command line,$(origin STACK)),AIBOS_STACK='$(STACK)' ,)
+ifeq ($(origin STACK),command line)
+ifneq ($(filter-out up down status,$(MAKECMDGOALS)),)
+$(error STACK= goes with make up, down and status only; a worktree keeps the stack of its last `make up STACK=...`)
+endif
+endif
+up: ## Start the local Supabase stack (Docker), sync .env, print health; safe to repeat (STACK=second: a second one for tests)
+	@$(STACK_ENV)sh scripts/stack.sh up
 
 down: ## Stop the local Supabase stack; your local data is kept
-	@sh scripts/stack.sh down
+	@$(STACK_ENV)sh scripts/stack.sh down
 
 status: ## Check the health of the local stack without starting anything
-	@sh scripts/stack.sh status
+	@$(STACK_ENV)sh scripts/stack.sh status
 
 # T067: the stack, the API and the web app (dev mode) in one terminal. T206 adds the job worker, which reads
 # uploaded documents; `make worker` still runs it alone, with the sample job.

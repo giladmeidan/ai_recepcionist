@@ -25,6 +25,7 @@ from typing import Any
 import pytest
 
 from tests.support import throwaway_db as fixture
+from tests.support.stack import MAIN, chosen
 from tests.support.throwaway_db import (
     CLUSTER_WIDE_PINS,
     EXCLUDED_ROLE,
@@ -464,7 +465,8 @@ def test_the_name_pattern_is_per_prefix() -> None:
 
 def test_one_machine_wide_lock_serves_every_prefix() -> None:
     assert fixture.cluster_lock.__wrapped__.__code__.co_argcount == 0  # type: ignore[attr-defined]
-    assert LOCK_PATH.name == "aibos-t008-migrations.lock"  # T008's name, kept
+    other = "" if chosen() == MAIN else f"-{chosen()}"  # T008's name, kept on main
+    assert LOCK_PATH.name == f"aibos-t008-migrations{other}.lock"
     probe = (
         "import fcntl, sys\n"
         f"handle = open({str(LOCK_PATH)!r}, 'w')\n"

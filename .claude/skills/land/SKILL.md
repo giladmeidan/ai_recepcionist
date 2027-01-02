@@ -21,7 +21,7 @@ Land pull request $ARGUMENTS. The session that built the task lands it; the rule
    - *A criterion or quality mark is not met*: a `decision` in the inbox; after a yes, its id goes on that line of the Verification.
    - *Red*: a `decision` in the inbox that names the pull request and says exactly what is deleted, spent or loosened. Take other work. The session
      the owner answers in merges it, with `--owner-said <question id>`.
-6. **A migration?** Now, not earlier: `flow.py slot take migration --task T###`; apply it to the shared database (`pnpm exec supabase --agent no
+6. **A migration?** Now, not earlier: `make up STACK=main` if this worktree tested on the second stack (the next command refuses otherwise); `flow.py slot take migration --task T###`; apply it to the shared database (`pnpm exec supabase --agent no
    migration up`, never a reset) and run the zero-skip suite with the `REQUIRE_*` flags (`docs/process/gotchas.md`, "Applying a migration"). It fails:
    fix it with the slot still held, and merge nothing. The slot is taken: other work, or `flow.py wait slot` in the background, then step 3 again.
    **One failed test is not a whole repeat.** When every stage ran to its end with no skip (`make verify` stops at the first red one: run the rest), exactly one test failed, and

@@ -1,5 +1,4 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
+import { stackPort } from "./stack";
 import { expect } from "@playwright/test";
 
 // The local mail catcher (Mailpit), shared by every session and run on the machine. Everything here
@@ -8,13 +7,10 @@ import { expect } from "@playwright/test";
 // and is never called. The address holds the run's random tag (`emailOf`), so parallel runs never see
 // each other's messages.
 
-// `local_smtp.port` of supabase/config.jsonc: the port of Mailpit's web interface and API, read the
-// way `admin-sql.ts` reads `project_id`. No new variable, so a changed port is one edit in one place.
+// `local_smtp.port` of supabase/config.jsonc: the port of Mailpit's web interface and API on the
+// stack this checkout uses (`stack.ts`).
 export function mailpitUrl(): string {
-  const config = readFileSync(path.resolve(__dirname, "../../../supabase/config.jsonc"), "utf8");
-  const found = /"local_smtp"\s*:\s*\{[^}]*?"port"\s*:\s*(\d+)/.exec(config);
-  if (found === null) throw new Error("no local_smtp.port in supabase/config.jsonc");
-  return `http://127.0.0.1:${found[1]}`;
+  return `http://127.0.0.1:${stackPort("local_smtp")}`;
 }
 
 // The exact shape `emailOf` makes. An address of any other shape is refused, so an empty or wide

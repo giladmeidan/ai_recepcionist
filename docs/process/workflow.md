@@ -195,6 +195,11 @@ so tests must create their own tenants and never assume an empty database.
 - **One stack for all worktrees.** Every worktree has the same `project_id`, so `make up` in any of
   them reaches the same containers. A per-user lock (`~/.cache/aibos/`) makes concurrent `make up`
   and `make down` wait for each other. No agent runs `make down`: it stops everyone's tests, and a hook refuses it (T334).
+- **A second stack, for tests that should not wait** (T391; owner, 2027-01-02: "I want other tasks who may need shorter tests to run in parallel instead of
+  waiting in queue"). In a worktree: `python3 scripts/flow.py slot take second --task T###`, `make up STACK=second`, then the tests, `make e2e` or `make eval` as always;
+  release it after. Everything in that worktree then uses it, and `.env` remembers. One task at a time on each stack (two full suites on one use up its database
+  connections). It takes only migrations that are on `main`. **It replaces nothing:** a migration still goes to the main stack with the whole zero-skip suite there,
+  and merges stay one at a time. The app (`make start`) stays on the main one. How: [local-stack.md](../runbooks/local-stack.md), "The second stack".
 - **The slot replaces "the window".** Whoever must change the shared stack (apply a real migration, or have the owner restart it) takes it:
   `python3 scripts/flow.py slot take migration --task T###`. One holder at a time; nobody asks and nobody announces, `make flow` and every new
   session show it. While someone else holds it, do not use the stack: push and let CI test, take other work, or run `flow.py wait slot`
