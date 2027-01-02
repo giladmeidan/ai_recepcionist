@@ -129,6 +129,7 @@ describe("what each code means to the owner", () => {
       diary_mode_refused: "unavailable",
       diary_switch_refused: "unavailable",
       diary_paused: "unavailable",
+      waitlist_off: "unavailable",
       time_taken: "unavailable",
       time_not_free: "unavailable",
       appointment_state: "unavailable",

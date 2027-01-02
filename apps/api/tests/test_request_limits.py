@@ -571,8 +571,8 @@ def test_rate_route_table_limits_every_write_of_the_brain_and_no_read(
         for method in route.methods or ()
         if (route.path or "").startswith(f"{prefix}/diary/") and method != "GET"
     }
-    # Nine of T347, six of T351, three of T373, six of T354.
-    assert len(diary_writes) == 24
+    # Nine of T347, six of T351, three of T373, six of T354, four of T394.
+    assert len(diary_writes) == 28
     assert publishes == {
         ("POST", "/v1/businesses/{business_id}/snapshots"),
         ("POST", "/v1/businesses/{business_id}/snapshots/rollback"),

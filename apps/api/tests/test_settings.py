@@ -120,6 +120,7 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "diary_time_off_limit",
         "diary_range_days",
         "diary_free_days",
+        "diary_waitlist_limit",
         "diary_days_back",
         "diary_days_ahead",
         "diary_switch_days",
