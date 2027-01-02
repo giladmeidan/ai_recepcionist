@@ -44,6 +44,7 @@ from tests.integration.conftest import (
     admin_sql,
     anyio_backend,
     auth_users,
+    no_limit_is_used_yet,
     settings,
     stack_is_up,
 )
@@ -79,6 +80,7 @@ __all__ = [
     "auth_users",
     "factory",
     "http",
+    "no_limit_is_used_yet",
     "settings",
     "stack_is_up",
     "target",
