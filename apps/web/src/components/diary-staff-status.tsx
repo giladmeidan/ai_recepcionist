@@ -84,6 +84,7 @@ const SAID = [
   "gone",
   "unavailable",
   "mode_refused",
+  "paused",
   "error",
 ] as const;
 type Said = (typeof SAID)[number];

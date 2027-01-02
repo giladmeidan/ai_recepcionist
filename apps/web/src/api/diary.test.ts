@@ -14,7 +14,6 @@ import {
   readTimeOff,
   removeTimeOff,
   saveDiaryStaff,
-  setDiaryMode,
 } from "./diary";
 
 const ID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
@@ -61,11 +60,15 @@ const REQUEST = {
 };
 
 describe("reads", () => {
-  it("gives the mode and the staff", async () => {
-    expect(await readDiaryMode(TOKEN, ID, options(answering(200, { mode: "own" })))).toEqual({
-      status: "ok",
-      mode: "own",
-    });
+  it("gives the mode, the pause and the staff", async () => {
+    for (const paused_at of [null, "2027-01-05T08:00:00Z"]) {
+      const body = { mode: "own", paused_at };
+      expect(await readDiaryMode(TOKEN, ID, options(answering(200, body)))).toEqual({
+        status: "ok",
+        mode: "own",
+        paused: paused_at !== null,
+      });
+    }
     expect(await readDiaryMode(TOKEN, ID, options(answering(200, { mode: "odd" })))).toEqual({
       status: "error",
     });
@@ -200,51 +203,12 @@ describe("writes", () => {
     expect(gone.mock.calls[0]).toMatchObject([`${BASE}/time-off/${OTHER}`, { method: "DELETE" }]);
   });
 
-  // T354: until the switch has its page, only a business with nothing to decide on.
-  const KINDS = ["appointments", "events", "removed", "cancelled_here", "gone", "not_read"];
-  const SEEN = {
-    seen_at: "2027-01-05T08:00:00Z",
-    fingerprint: "a".repeat(64),
-    ...Object.fromEntries(KINDS.map((name) => [name, [] as unknown[]])),
-  };
-  const inTurn = (...bodies: unknown[]) => {
-    const fetcher = vi.fn<Fetch>();
-    for (const body of bodies) {
-      fetcher.mockResolvedValueOnce(new Response(JSON.stringify(body), { status: 200 }));
-    }
-    return fetcher;
-  };
-
-  it("moves to our diary by pressing on the list as it is now, and says when it is refused", async () => {
-    const fetcher = inTurn({ outcome: "changed", seen: SEEN }, { outcome: "switched" });
-    expect(await setDiaryMode(TOKEN, ID, "own", options(fetcher))).toEqual({ status: "ok" });
-    expect(fetcher.mock.calls[1]).toMatchObject([`${BASE}/switch`, { method: "POST" }]);
-    expect(JSON.parse(String(fetcher.mock.calls[1]![1].body))).toEqual({
-      seen_at: SEEN.seen_at,
-      fingerprint: SEEN.fingerprint,
-    });
-    const refused = answering(409, error("diary_mode_refused"));
-    expect(await setDiaryMode(TOKEN, ID, "own", options(refused))).toEqual({
-      status: "mode_refused",
-    });
-  });
-
-  it.each(KINDS)("does not move over %s that the owner has not seen", async (name) => {
-    const fetcher = inTurn({ outcome: "changed", seen: { ...SEEN, [name]: [{}] } });
-    expect(await setDiaryMode(TOKEN, ID, "own", options(fetcher))).toEqual({ status: "error" });
-    expect(fetcher).toHaveBeenCalledTimes(1);
-  });
-
-  it("goes back to Google only with no appointment ahead", async () => {
-    const fetcher = inTurn({ total: 0 }, { mode: "google" });
-    expect(await setDiaryMode(TOKEN, ID, "google", options(fetcher))).toEqual({ status: "ok" });
-    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
-      `${BASE}/switch/back`,
-      `${BASE}/switch/back/leave`,
-    ]);
-    const ahead = inTurn({ total: 1 });
-    expect(await setDiaryMode(TOKEN, ID, "google", options(ahead))).toEqual({ status: "error" });
-    expect(ahead).toHaveBeenCalledTimes(1);
+  // T354: while the appointments are copied back to Google none of them changes, and no time off either.
+  it("says that the diary is paused", async () => {
+    const paused = () => options(answering(409, error("diary_paused")));
+    const expected = { status: "paused" };
+    expect(await removeTimeOff(TOKEN, ID, OTHER, paused())).toEqual(expected);
+    expect(await cancelAppointment(TOKEN, ID, OTHER, paused())).toEqual(expected);
   });
 });
 

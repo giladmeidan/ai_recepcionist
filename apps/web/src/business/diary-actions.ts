@@ -7,26 +7,30 @@ import {
   readDiaryStaff,
   removeTimeOff,
   saveDiaryStaff,
-  setDiaryMode,
   type AppointmentView,
   type DiaryFailure,
-  type DiaryMode,
   type StaffRequest,
   type StaffView,
 } from "../api/diary";
-import { readDraftStatus } from "../api/diary-draft";
 import { redirectToSignIn } from "../auth/session";
 import { openAction, type ActionContext } from "./action-context";
-import { openNames, type OpenName } from "./diary-draft";
 import { draftFromForm, staffRequest } from "./diary-form";
 import { parseBusinessId } from "./id";
-import { integrationsPath, staffPath } from "./sections";
+import { staffPath } from "./sections";
 
-// The staff screen's actions (T348) and the switch to our diary. Each form holds `locale` and `business`; the API
+// The staff screen's actions (T348). Each form holds `locale` and `business`; the API
 // decides who may and answers for the user's own token. Nothing here logs: the forms and the answers hold names.
 
 export type DiaryProblem =
-  "limit" | "too_many" | "forbidden" | "gone" | "unavailable" | "mode_refused" | "error";
+  | "limit"
+  | "too_many"
+  | "forbidden"
+  | "gone"
+  | "unavailable"
+  | "mode_refused"
+  // The appointments are being copied back to Google (T354).
+  | "paused"
+  | "error";
 
 // One appointment as the screen lists it. The phone stays on the server.
 export type Affected = {
@@ -47,9 +51,6 @@ export type DiaryState =
   | { status: "review"; appointments: Affected[]; asked: Asked }
   | { status: "added"; affected: Affected[] }
   | { status: "removed" }
-  | { status: "switched"; mode: DiaryMode }
-  // The switch waits for the draft's items (T351): they are named.
-  | { status: "unchecked"; items: OpenName[] }
   | { status: DiaryProblem };
 
 type Context = Extract<ActionContext, { status: "ok" }>;
@@ -211,26 +212,4 @@ export async function removeTimeOffAction(
   if (result.status !== "ok") return failed(context, result);
   refresh();
   return { status: "removed" };
-}
-
-// Google or our diary (on "חיבורים"). No appointment is moved or cancelled by it.
-export async function setDiaryModeAction(
-  _previous: DiaryState,
-  form: FormData,
-): Promise<DiaryState> {
-  const context = await openAction(form, integrationsPath);
-  if (context.status !== "ok") return context;
-  const mode = text(form, "mode");
-  if (mode !== "google" && mode !== "own") return { status: "error" };
-  const result = await setDiaryMode(context.accessToken, context.businessId, mode);
-  if (result.status === "unchecked") {
-    const read = await readDraftStatus(context.accessToken, context.businessId);
-    if (read.status === "unauthenticated") return redirectToSignIn(context.locale, context.path);
-    const view = read.status === "ok" ? read.draft.draft : null;
-    // With no draft to read, the card still says that something waits, and links to it.
-    return { status: "unchecked", items: view ? openNames(view, result.items) : [] };
-  }
-  if (result.status !== "ok") return failed(context, result);
-  refresh();
-  return { status: "switched", mode };
 }

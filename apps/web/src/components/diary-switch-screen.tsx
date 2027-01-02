@@ -1,0 +1,548 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { unstable_rethrow } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { Button, Card, PageHeader, Skeleton } from "@aibos/ui";
+import type { DiaryMode } from "../api/diary";
+import type { BackAppointment, BackView } from "../api/diary-switch";
+import {
+  choicesFor,
+  copyToGoogle,
+  decisions,
+  differenceOf,
+  inGoogle,
+  nothingLeft,
+  pressOf,
+  type Choices,
+  type Difference,
+  type Keeps,
+  type Loaded,
+  type Person,
+  type Progress,
+  type Seen,
+  type Stayed,
+  type SwitchProblem,
+} from "../business/diary-switch";
+import {
+  copyBackAction,
+  finishBackAction,
+  leaveAction,
+  loadSwitchAction,
+  pressSwitchAction,
+  startBackAction,
+  stayAction,
+} from "../business/diary-switch-actions";
+import { diaryPath, integrationsPath } from "../business/sections";
+import { useStillHere } from "./business-navigation";
+import { useActionForm } from "./diary-staff-status";
+import { CopyRunning, keyed, SwitchBack } from "./diary-switch-back";
+import { SwitchToOwn } from "./diary-switch-own";
+import { LinkButton, NameList, SwitchNotice, type Notice } from "./diary-switch-parts";
+
+// The switch between Google Calendar and our own diary (T354), both ways. The page draws at once and reads what stands
+// now by itself, because reading Google can take half a minute. After an answer that did not come, or one that says
+// that things changed, the state is read again before anything is said. Nothing chosen here is kept in the address.
+
+type Target = "own" | "google";
+
+export type View =
+  | { at: "loading" }
+  // Not known what stands: the read failed.
+  | { at: "unknown"; notice: Notice }
+  | {
+      at: "own";
+      seen: Seen;
+      people: Person[];
+      choices: Choices;
+      difference: Difference | null;
+      changed: boolean;
+      notice: Notice | null;
+    }
+  | {
+      at: "back";
+      view: BackView;
+      keeps: Keeps;
+      failed: BackAppointment[];
+      notice: Notice | null;
+    }
+  | { at: "copying"; progress: Progress | null }
+  | { at: "done"; to: Target; left: boolean }
+  // Null: no answer said what became of the copies.
+  | { at: "stayed"; stay: Stayed | null; notice: Notice | null };
+
+export type Busy = "press" | "again" | "stay" | "leave" | null;
+
+// Refusals that say that what the page shows is no longer so.
+const STALE = [
+  "already_ours",
+  "already_google",
+  "person_not_active",
+  "no_google",
+  "not_paused",
+  "google_unreadable",
+];
+const isStale = (problem: SwitchProblem) =>
+  problem.status === "unavailable" ||
+  (problem.status === "refused" && STALE.includes(problem.reason));
+
+// An action's answer. Null: the browser is on its way elsewhere (sign-in), and there is nothing to do here.
+async function answerOf<T>(call: Promise<T>): Promise<T | { status: "unavailable" } | null> {
+  try {
+    return await call;
+  } catch (error) {
+    try {
+      unstable_rethrow(error);
+    } catch {
+      return null;
+    }
+    return { status: "unavailable" };
+  }
+}
+
+export function DiarySwitchScreen({
+  businessId,
+  timeZone,
+  mode,
+  local,
+}: {
+  businessId: string;
+  timeZone: string;
+  // The calendar in use when the page was made, for the title until the state is read. Null: not known.
+  mode: DiaryMode | null;
+  // Our diary can be turned on in the local setup only.
+  local: boolean;
+}) {
+  const form = useActionForm(businessId);
+  const here = useStillHere();
+  const [view, setView] = useState<View>({ at: "loading" });
+  const [busy, setBusy] = useState<Busy>(null);
+  // What took the place of what the owner pressed gets the focus.
+  const [told, setTold] = useState(0);
+  const said = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (told > 0) said.current?.focus();
+  }, [told]);
+  const show = (next: View) => {
+    setView(next);
+    setBusy(null);
+    setTold((now) => now + 1);
+  };
+
+  // What stands now, as a view. `pressed`: what was asked for before, if anything was.
+  const load = async (
+    before: View,
+    pressed: { want: Target | null; notice: Notice; left?: boolean; stay?: boolean } | null,
+    failed: BackAppointment[] = [],
+  ): Promise<View | null> => {
+    const now: Loaded | null = await answerOf(loadSwitchAction(form()));
+    if (now === null) return null;
+    const notice = pressed?.notice ?? null;
+    if (now.status === "to_own") {
+      if (pressed?.want === "google") return { at: "done", to: "google", left: !!pressed.left };
+      const old = before.at === "own" ? before : null;
+      const { seen, people } = now;
+      return {
+        at: "own",
+        seen,
+        people,
+        choices: choicesFor(seen, people, old?.choices),
+        difference: old ? differenceOf(old.seen, seen) : null,
+        changed: false,
+        notice,
+      };
+    }
+    if (now.status === "back") {
+      if (pressed?.want === "own") return { at: "done", to: "own", left: false };
+      if (pressed?.stay && now.view.paused_at === null) {
+        return { at: "stayed", stay: null, notice: null };
+      }
+      return {
+        at: "back",
+        view: now.view,
+        keeps: before.at === "back" ? before.keeps : {},
+        failed,
+        notice,
+      };
+    }
+    // Even this did not answer. After a press that got no answer, not even that is known.
+    const unsure = now.status === "unavailable" && pressed === null;
+    return {
+      at: "unknown",
+      notice: {
+        kind: "problem",
+        problem: unsure ? { status: "error" } : now,
+      },
+    };
+  };
+
+  const first = useRef(load);
+  const open = useCallback(async () => {
+    const next = await first.current({ at: "loading" }, null);
+    if (next !== null) setView(next);
+  }, []);
+  useEffect(() => {
+    void open();
+  }, [open]);
+
+  const again = async () => {
+    setBusy("again");
+    if (view.at === "unknown") setView({ at: "loading" });
+    const next = await load(view, null);
+    if (next !== null) show(next);
+  };
+
+  // A press that did not do what was asked. What may have changed is read again first.
+  const settle = async (
+    before: View,
+    problem: SwitchProblem,
+    want: Target | null,
+    about: "own" | "google" | "stay",
+    more: { left?: boolean; reload?: boolean } = {},
+  ) => {
+    const notice: Notice =
+      problem.status === "unavailable" ? { kind: "lost", about } : { kind: "problem", problem };
+    if (isStale(problem) || more.reload) {
+      const next = await load(before, { want, notice, left: more.left, stay: about === "stay" });
+      if (next !== null) show(next);
+      return;
+    }
+    if (before.at === "own" || before.at === "back" || before.at === "stayed") {
+      show({ ...before, notice });
+    }
+  };
+
+  const press = async () => {
+    if (view.at !== "own") return;
+    setBusy("press");
+    const done = await answerOf(
+      pressSwitchAction(form({ press: JSON.stringify(pressOf(view.seen, view.choices)) })),
+    );
+    if (done === null) return;
+    if (done.status === "switched") return show({ at: "done", to: "own", left: false });
+    if (done.status === "changed") {
+      const { seen, people } = done;
+      return show({
+        at: "own",
+        seen,
+        people,
+        choices: choicesFor(seen, people, view.choices),
+        difference: differenceOf(view.seen, seen),
+        changed: true,
+        notice: null,
+      });
+    }
+    await settle(view, done, "own", "own");
+  };
+
+  const copy = async () => {
+    if (view.at !== "back") return;
+    const before = view;
+    const { keeps } = before;
+    const lost = { status: "unavailable" } as const;
+    let leaving = false;
+    // A sign-in page on its way ends the run like a closed page.
+    const call = async <T,>(run: Promise<T>) => {
+      const answer = await answerOf(run);
+      if (answer === null) leaving = true;
+      return answer ?? lost;
+    };
+    const choices = JSON.stringify(decisions(before.view.conflicts, keeps));
+    setView({ at: "copying", progress: null });
+    setTold((now) => now + 1);
+    const end = await copyToGoogle(
+      {
+        start: () => call(startBackAction(form())),
+        copy: (after) => call(copyBackAction(form({ after: after ?? "", choices }))),
+        finish: () => call(finishBackAction(form({ choices }))),
+      },
+      keeps,
+      here,
+      (progress) => {
+        const from = inGoogle(before.view, keeps).copied;
+        setView((now) => {
+          const shown = now.at === "copying" ? (now.progress?.copied ?? from) : from;
+          const copied = Math.min(progress.total, Math.max(shown, progress.copied));
+          return { at: "copying", progress: { copied, total: progress.total } };
+        });
+      },
+    );
+    if (leaving || end.status === "left") return;
+    if (end.status === "switched") return show({ at: "done", to: "google", left: false });
+    if (end.status === "stopped") {
+      const next: View | null =
+        end.view === null
+          ? await load(before, null, end.failed)
+          : { at: "back", view: end.view, keeps, failed: end.failed, notice: null };
+      if (next !== null) show(next);
+      return;
+    }
+    await settle(before, end.problem, "google", "google", { reload: true });
+  };
+
+  const stay = async () => {
+    setBusy("stay");
+    const done = await answerOf(stayAction(form()));
+    if (done === null) return;
+    if (done.status === "stayed") return show({ at: "stayed", stay: done.stay, notice: null });
+    await settle(view, done, null, "stay");
+  };
+
+  const leave = async () => {
+    setBusy("leave");
+    const done = await answerOf(leaveAction(form()));
+    if (done === null) return;
+    if (done.status === "switched") return show({ at: "done", to: "google", left: true });
+    await settle(view, done, "google", "google", { left: true });
+  };
+
+  return (
+    <SwitchView
+      businessId={businessId}
+      timeZone={timeZone}
+      mode={mode}
+      local={local}
+      view={view}
+      busy={busy}
+      said={said}
+      onChoose={(choices) =>
+        setView((now) => (now.at === "own" ? { ...now, choices, notice: null } : now))
+      }
+      onKeep={(keeps) => setView((now) => (now.at === "back" ? { ...now, keeps } : now))}
+      onPress={press}
+      onCopy={copy}
+      onStay={stay}
+      onLeave={leave}
+      onAgain={again}
+    />
+  );
+}
+
+// The page for what is known now; no state of its own.
+export function SwitchView({
+  businessId,
+  timeZone,
+  mode,
+  local,
+  view,
+  busy,
+  said,
+  onChoose,
+  onKeep,
+  onPress,
+  onCopy,
+  onStay,
+  onLeave,
+  onAgain,
+}: {
+  businessId: string;
+  timeZone: string;
+  mode: DiaryMode | null;
+  local: boolean;
+  view: View;
+  busy: Busy;
+  said?: React.Ref<HTMLDivElement>;
+  onChoose: (choices: Choices) => void;
+  onKeep: (keeps: Keeps) => void;
+  onPress: () => void;
+  onCopy: () => void;
+  onStay: () => void;
+  onLeave: () => void;
+  onAgain: () => void;
+}) {
+  const t = useTranslations("Diary.switch");
+  const hinted = mode === null ? "unknown" : mode === "own" ? "google" : "own";
+  const to =
+    view.at === "own"
+      ? "own"
+      : view.at === "back" || view.at === "copying" || view.at === "stayed"
+        ? "google"
+        : view.at === "done"
+          ? view.to
+          : hinted;
+  const closed = view.at === "own" && !local;
+  const lead =
+    view.at === "own" && !closed
+      ? view.seen.appointments.length + view.seen.events.length > 0
+        ? t("own.lead", { count: view.seen.appointments.length + view.seen.events.length })
+        : undefined
+      : view.at === "back"
+        ? t("back.lead")
+        : undefined;
+
+  return (
+    <main className="flex min-w-0 flex-col gap-6" data-switch={view.at}>
+      <PageHeader title={t(`title.${to}`)} description={lead} />
+      {/* What was pressed is gone by the time the answer is drawn: the focus comes here. */}
+      <div ref={said} tabIndex={-1} className="flex flex-col gap-4">
+        {view.at === "loading" && (
+          <Card className="flex flex-col gap-3" aria-busy="true">
+            <p role="status" className="text-sm text-muted-foreground">
+              {t(`loading.${to}`)}
+            </p>
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-2/3" />
+          </Card>
+        )}
+        {view.at === "unknown" && (
+          <>
+            <div role="alert">
+              {view.notice.kind === "problem" && view.notice.problem.status === "error" ? (
+                <p className="text-sm text-destructive" data-notice="load">
+                  {t("problems.load")}
+                </p>
+              ) : (
+                <SwitchNotice businessId={businessId} notice={view.notice} />
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" loading={busy === "again"} onClick={onAgain}>
+                {t("again")}
+              </Button>
+              <LinkButton path={integrationsPath(businessId)}>
+                {t("problems.toIntegrations")}
+              </LinkButton>
+            </div>
+          </>
+        )}
+        {view.at === "own" && closed && (
+          <SwitchNotice
+            businessId={businessId}
+            notice={{ kind: "problem", problem: { status: "mode_refused" } }}
+          />
+        )}
+        {view.at === "own" && !closed && (
+          <>
+            {view.changed && <Changed difference={view.difference} />}
+            <SwitchToOwn
+              businessId={businessId}
+              timeZone={timeZone}
+              seen={view.seen}
+              people={view.people}
+              choices={view.choices}
+              difference={view.difference}
+              notice={view.notice}
+              busy={busy === "press" || busy === "again" ? busy : null}
+              onChoose={onChoose}
+              onPress={onPress}
+              onAgain={onAgain}
+            />
+          </>
+        )}
+        {view.at === "back" && (
+          <SwitchBack
+            businessId={businessId}
+            timeZone={timeZone}
+            view={view.view}
+            failed={view.failed}
+            keeps={view.keeps}
+            notice={view.notice}
+            busy={busy === "press" ? null : busy}
+            onKeep={onKeep}
+            onCopy={onCopy}
+            onStay={onStay}
+            onLeave={onLeave}
+            onAgain={onAgain}
+          />
+        )}
+        {view.at === "copying" && <CopyRunning progress={view.progress} />}
+        {view.at === "done" && <Done businessId={businessId} to={view.to} left={view.left} />}
+        {view.at === "stayed" && (
+          <StayedHere
+            businessId={businessId}
+            timeZone={timeZone}
+            stay={view.stay}
+            notice={view.notice}
+            busy={busy === "stay"}
+            onStay={onStay}
+          />
+        )}
+      </div>
+    </main>
+  );
+}
+
+function Changed({ difference }: { difference: Difference | null }) {
+  const t = useTranslations("Diary.switch.own");
+  return (
+    <Card className="flex flex-col gap-1 border-warning/50 bg-warning-soft text-sm" data-changed>
+      <h2 className="font-semibold text-warning">{t("changedTitle")}</h2>
+      <p>{t("changedText")}</p>
+      {difference !== null && difference.left > 0 && (
+        <p>{t("changedLeft", { count: difference.left })}</p>
+      )}
+    </Card>
+  );
+}
+
+function Done({ businessId, to, left }: { businessId: string; to: Target; left: boolean }) {
+  const t = useTranslations(to === "own" ? "Diary.switch.own.done" : "Diary.switch.back.done");
+  const words = useTranslations("Diary.switch");
+  return (
+    <Card className="flex max-w-2xl flex-col gap-3" data-done={left ? "left" : to}>
+      <h2 className="text-h3 text-foreground">
+        {left ? words("back.done.leftTitle") : t("title")}
+      </h2>
+      <p className="text-sm">{left ? words("back.done.leftText") : t("text")}</p>
+      <div className="flex flex-wrap gap-2">
+        <LinkButton path={diaryPath(businessId)} variant={to === "own" ? "primary" : "secondary"}>
+          {t("open")}
+        </LinkButton>
+        <LinkButton path={integrationsPath(businessId)}>
+          {words("problems.toIntegrations")}
+        </LinkButton>
+      </div>
+    </Card>
+  );
+}
+
+function StayedHere({
+  businessId,
+  timeZone,
+  stay,
+  notice,
+  busy,
+  onStay,
+}: {
+  businessId: string;
+  timeZone: string;
+  stay: Stayed | null;
+  notice: Notice | null;
+  busy: boolean;
+  onStay: () => void;
+}) {
+  const t = useTranslations("Diary.switch.back.stayed");
+  const common = useTranslations("Diary.switch");
+  const clean = stay !== null && nothingLeft(stay);
+  const open = stay === null || stay.left.length + stay.unknown.length > 0;
+  return (
+    <Card className="flex max-w-2xl flex-col gap-4" data-stayed={clean ? "clean" : "left"}>
+      <h2 className="text-h3 text-foreground">{t("title")}</h2>
+      <p className="text-sm">{t("text")}</p>
+      {(stay === null || clean) && <p className="text-sm">{t(clean ? "clean" : "unsure")}</p>}
+      {stay !== null &&
+        (["left", "unknown", "edited"] as const).map((group) =>
+          stay[group].length === 0 ? null : (
+            <div key={group} className="flex flex-col gap-2 border-t pt-3" data-group={group}>
+              <h3 className="text-sm font-semibold">
+                {t(`${group}.title`, { count: stay[group].length })}
+              </h3>
+              <p className="text-sm text-muted-foreground">{t(`${group}.text`)}</p>
+              <NameList rows={keyed(stay[group])} timeZone={timeZone} />
+            </div>
+          ),
+        )}
+      <div role="alert">
+        {notice !== null && <SwitchNotice businessId={businessId} notice={notice} />}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {open && (
+          <Button type="button" variant="secondary" loading={busy} onClick={onStay}>
+            {t("again")}
+          </Button>
+        )}
+        <LinkButton path={diaryPath(businessId)}>{common("own.done.open")}</LinkButton>
+      </div>
+    </Card>
+  );
+}

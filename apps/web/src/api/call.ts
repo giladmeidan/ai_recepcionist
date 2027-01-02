@@ -1,5 +1,12 @@
 import "server-only";
-import { apiRequest, errorDetails, logFailure, logRoute, type Options } from "./request";
+import {
+  apiRequest,
+  errorDetails,
+  logFailure,
+  logRoute,
+  type Method,
+  type Options,
+} from "./request";
 
 // What the clients of the Brain (`brain.ts`) and of its changes (`proposals.ts`) share: one read and one write,
 // each ending as one status. The routes and the bodies are theirs.
@@ -82,7 +89,8 @@ const codeOf = (body: unknown) => (body as { error?: { code?: unknown } } | null
 // Sends one write. On success it gives the answer's body; everything else is already a result. Never a
 // throw and never a retry (there is no idempotency key), so the caller sends it once per click.
 export async function send(
-  method: "POST" | "PUT" | "DELETE",
+  // A GET only where a refusal has to be told apart (the switch of diaries, T354): `read` has none.
+  method: Method,
   route: string,
   accessToken: string,
   options: Options,
@@ -132,6 +140,7 @@ export async function send(
         case "time_not_free":
         case "appointment_state":
         case "diary_draft_unchecked":
+        case "diary_switch_refused": // T354: a detail's type is the reason, and its `loc` names a row by id
           return {
             status: "refused",
             types: [codeOf(answer.body)],
@@ -139,6 +148,7 @@ export async function send(
           };
         // The code itself is the reason.
         case "diary_mode_refused":
+        case "diary_paused":
         case "proposal_decided":
         case "proposal_changed":
         case "proposal_incomplete":

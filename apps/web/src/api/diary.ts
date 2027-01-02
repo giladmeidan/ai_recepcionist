@@ -17,6 +17,9 @@ export type AppointmentView = Schemas["AppointmentView"];
 export type GiftDay = Schemas["GiftDay"];
 export type GiftMarkView = Schemas["GiftMarkView"];
 export type DiaryMode = Schemas["Mode"];
+// Which calendar the business books in, and whether our diary stands still while its appointments are copied back to
+// Google (T354).
+export type DiaryUse = { mode: DiaryMode; paused: boolean };
 export type StaffFreeTimes = Schemas["StaffFreeTimes"];
 export type DiarySettings = Required<Schemas["DiarySettings"]>;
 export type BookingTemplates = Schemas["TemplateList"];
@@ -28,6 +31,8 @@ export type DiaryFailure =
   | { status: "too_many" }
   // 409 `diary_mode_refused`: our diary can be switched on in the local setup only.
   | { status: "mode_refused" }
+  // 409 `diary_paused` (T354): the appointments are being copied back to Google, so none of them can change.
+  | { status: "paused" }
   | { status: "error" };
 
 // 409 `diary_draft_unchecked` (T351): the ids of the draft's items still to check.
@@ -39,14 +44,14 @@ export async function readDiaryMode(
   accessToken: string,
   businessId: string,
   options: Options = {},
-): Promise<{ status: "ok"; mode: DiaryMode } | ReadFailure> {
+): Promise<({ status: "ok" } & DiaryUse) | ReadFailure> {
   if (!UUID_PATTERN.test(businessId)) return { status: "error" };
   const result = await read(`${base(businessId)}/settings`, accessToken, options, (body) =>
     isRecord(body) && (body.mode === "google" || body.mode === "own")
-      ? (body.mode as DiaryMode)
+      ? { mode: body.mode as DiaryMode, paused: typeof body.paused_at === "string" }
       : null,
   );
-  return result.status === "ok" ? { status: "ok", mode: result.value } : result;
+  return result.status === "ok" ? { status: "ok", ...result.value } : result;
 }
 
 // The mode and every rule (T350).
@@ -215,7 +220,8 @@ export async function writeDiary(
     const items = result.details.flatMap(({ loc }) => (typeof loc[2] === "string" ? [loc[2]] : []));
     return { status: "unchecked", items };
   }
-  return { status: code === "diary_mode_refused" ? "mode_refused" : "error" };
+  if (code === "diary_mode_refused") return { status: "mode_refused" };
+  return { status: code === "diary_paused" ? "paused" : "error" };
 }
 
 // Only the switch and the draft's confirm can be refused for unchecked items.
@@ -289,59 +295,6 @@ export async function saveDiaryRules(
   return result.status === "ok" ? { status: "ok" } : result;
 }
 
-// The switch reads Google, and may wait for a booking that is being made.
-const SWITCH_MS = 40_000;
-type SwitchChanged = Schemas["SwitchChanged"];
-const TO_DECIDE = [
-  "appointments",
-  "events",
-  "removed",
-  "cancelled_here",
-  "gone",
-  "not_read",
-] as const;
-
-// Until the switch has its page (T354), the card's button moves only a business with nothing to decide on: with an
-// appointment or an event ahead, in either direction, it changes nothing and is an error.
-export async function setDiaryMode(
-  accessToken: string,
-  businessId: string,
-  mode: DiaryMode,
-  options: Options = {},
-): Promise<{ status: "ok" } | DiaryFailure | Unchecked> {
-  if (!UUID_PATTERN.test(businessId)) return { status: "error" };
-  const route = `${base(businessId)}/switch`;
-  const waits = { timeoutMs: SWITCH_MS, ...options };
-  if (mode === "google") {
-    const ahead = await read(`${route}/back`, accessToken, waits, (body) =>
-      isRecord(body) && typeof body.total === "number" ? { total: body.total } : null,
-    );
-    if (ahead.status !== "ok") return ahead;
-    if (ahead.value.total > 0) return { status: "error" };
-    const body = { confirmed: true };
-    const left = await writeDiary("POST", `${route}/back/leave`, accessToken, waits, 200, body);
-    return left.status === "ok" ? { status: "ok" } : left;
-  }
-  const press = async (seen_at: string, fingerprint: string) => {
-    const result = await writeDiary("POST", route, accessToken, waits, 200, {
-      seen_at,
-      fingerprint,
-    });
-    return result.status === "ok"
-      ? { status: "ok" as const, answer: result.body as Schemas["SwitchDone"] | SwitchChanged }
-      : result;
-  };
-  // Pressed on no list at all: a refusal, or the list as it is now.
-  const first = await press(new Date().toISOString(), "0".repeat(64));
-  if (first.status !== "ok") return first;
-  if (first.answer.outcome !== "changed") return { status: "error" };
-  const { seen } = first.answer;
-  if (TO_DECIDE.some((name) => seen[name].length > 0)) return { status: "error" };
-  const second = await press(seen.seen_at, seen.fingerprint);
-  if (second.status !== "ok") return second;
-  return { status: second.answer.outcome === "switched" ? "ok" : "error" };
-}
-
 // The free starts of one treatment on one day, as the desk sees them: only the past is left out. `staffId` null:
 // everyone who does it. `moving` names the appointment being moved: its own time counts as free and the starts are for
 // its own length.
@@ -406,6 +359,7 @@ async function change(
   if (result.status === "error") return { status: result.tooMany ? "too_many" : "error" };
   if (result.status === "refused") {
     const [code] = result.types;
+    if (code === "diary_paused") return { status: "paused" };
     if (code === "diary_off" || code === "time_taken" || code === "time_not_free") {
       return { status: code };
     }

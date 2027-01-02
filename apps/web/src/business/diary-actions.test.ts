@@ -14,7 +14,6 @@ const api = vi.hoisted(() => ({
   saveDiaryStaff: vi.fn(),
   addTimeOff: vi.fn(),
   removeTimeOff: vi.fn(),
-  setDiaryMode: vi.fn(),
 }));
 vi.mock("../api/diary", () => api);
 const next = vi.hoisted(() => ({ refresh: vi.fn() }));
@@ -26,7 +25,6 @@ import {
   removeTimeOffAction,
   reviewTimeOffAction,
   saveStaffAction,
-  setDiaryModeAction,
   setStaffActiveAction,
 } from "./diary-actions";
 
@@ -287,26 +285,5 @@ describe("adding and removing a time off", () => {
     api.removeTimeOff.mockResolvedValue({ status: "not_found" });
     expect(await removeTimeOffAction(START, data)).toEqual({ status: "gone" });
     expect(next.refresh).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe("the switch", () => {
-  it("switches and draws the page and its sidebar again", async () => {
-    api.setDiaryMode.mockResolvedValue({ status: "ok" });
-    expect(await setDiaryModeAction(START, form({ mode: "own" }))).toEqual({
-      status: "switched",
-      mode: "own",
-    });
-    expect(api.setDiaryMode).toHaveBeenCalledWith("tok", ID, "own");
-    expect(next.refresh).toHaveBeenCalledTimes(1);
-  });
-
-  it("says the API's refusal, and sends nothing for a mode that is none", async () => {
-    api.setDiaryMode.mockResolvedValue({ status: "mode_refused" });
-    expect(await setDiaryModeAction(START, form({ mode: "own" }))).toEqual({
-      status: "mode_refused",
-    });
-    expect(await setDiaryModeAction(START, form({ mode: "odd" }))).toEqual({ status: "error" });
-    expect(api.setDiaryMode).toHaveBeenCalledTimes(1);
   });
 });

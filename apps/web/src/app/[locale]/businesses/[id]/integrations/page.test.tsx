@@ -68,7 +68,7 @@ describe.each(["he", "en"] as const)("the diary switch in %s", (locale) => {
       expect(out).toContain(`data-diary-mode="${mode}"`);
       expect(out).toContain(mode === "own" ? "[here]" : "[other]");
       expect(out).toContain(esc(mode === "google" ? m.toOwn : m.toGoogle));
-      expect(out).toContain(`name="mode" value="${mode === "google" ? "own" : "google"}"`);
+      expect(out).toContain(`data-switch-to="${mode === "google" ? "own" : "google"}"`);
       expect(out).toContain(`href="${prefix}/businesses/${ID}/diary/staff"`);
     },
   );

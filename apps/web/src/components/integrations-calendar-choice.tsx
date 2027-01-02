@@ -1,23 +1,20 @@
 "use client";
 
-import { useEffect, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Badge, Button, Card, CheckIcon } from "@aibos/ui";
+import { Badge, Button, Card, CheckIcon, cn } from "@aibos/ui";
 import type { DiaryMode } from "../api/diary";
 import type { DraftStatus } from "../api/diary-draft";
-import { setDiaryModeAction } from "../business/diary-actions";
-import { diaryDraftPath, diaryPath, staffPath } from "../business/sections";
+import { diaryDraftPath, diaryPath, diarySwitchPath, staffPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import { CalendarIcon } from "./calendar-icon";
 import { WRAPS } from "./diary-draft-make";
-import { DiaryStatus, HiddenFields, useDiaryAction, useFocusBack } from "./diary-staff-status";
 import { CalendarCard, LaterIcon, UseBand } from "./integrations-calendar-card";
 
 // "היומן לתורים" on "חיבורים" (T348, T390): Google Calendar and our own diary as one choice of two cards with the same
 // parts in the same places (is it in use, what it is, what she does in it, the buttons at the bottom). Drawn only in the
-// local setup: the add-on cannot be bought yet. The switch is on the card that is not in use; it moves and cancels no
-// appointment. Our card links to the diary, the team and the draft the setup offers (T351); while that draft has items
-// to check, the switch is refused and they are named there.
+// local setup: the add-on cannot be bought yet. The card that is not in use links to the switch, a page of its own (T354).
+// While the copy back to Google is not finished, both cards say so, and the link goes on with it. Our card links to the
+// diary, the team and the draft the setup offers (T351).
 
 const LINK =
   "inline-flex min-h-11 items-center text-sm font-medium text-brand hover:text-brand-hover hover:underline";
@@ -26,27 +23,21 @@ const OWN_CAN = ["check_availability", "create_booking", "change_booking"] as co
 export function CalendarChoice({
   businessId,
   mode,
+  paused = false,
   draft,
   google,
 }: {
   businessId: string;
   // Null: it could not be read. No card is then said to be in use, and there is no switch.
   mode: DiaryMode | null;
+  // The appointments of our diary are being copied back to Google, or were and it stopped: nothing is booked.
+  paused?: boolean;
   // Null: it could not be read, and the link says only what it is for.
   draft: DraftStatus | null;
-  google: Omit<React.ComponentProps<typeof CalendarCard>, "use" | "switcher">;
+  google: Omit<React.ComponentProps<typeof CalendarCard>, "use" | "switcher" | "pause">;
 }) {
   const t = useTranslations("Diary.mode");
-  const item = useTranslations("Diary.draft");
   const locale = useLocale();
-  const [state, run, pending] = useDiaryAction(setDiaryModeAction);
-  const press = useFocusBack(pending);
-  const said = useRef<HTMLDivElement>(null);
-  // The pressed button is gone after a switch, and a refusal lists what to check: both take the focus.
-  useEffect(() => {
-    if (state.status === "unchecked" || state.status === "switched") said.current?.focus();
-  }, [state]);
-
   const href = (path: string) => getPathname({ href: path, locale });
   const view = draft?.draft ?? null;
   const open = view?.open_items.length ?? 0;
@@ -60,33 +51,12 @@ export function CalendarChoice({
         : t("draft");
   const own = mode === "own";
 
-  // What a failed switch came to stands on a line of its own under the button. Its regions are in the page while nothing
-  // is said, so a failure is announced.
-  const quiet = ["idle", "switched", "unchecked"].includes(state.status);
-  const switchTo = (to: DiaryMode) => (
-    <>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          run(new FormData(event.currentTarget));
-        }}
-      >
-        <HiddenFields businessId={businessId} />
-        <input type="hidden" name="mode" value={to} />
-        <Button
-          type="submit"
-          variant="secondary"
-          className={WRAPS}
-          loading={pending}
-          onClick={(event) => press(event.currentTarget)}
-        >
-          {t(to === "own" ? "toOwn" : "toGoogle")}
-        </Button>
-      </form>
-      <div className={quiet ? "sr-only" : "order-last basis-full"}>
-        <DiaryStatus state={state} />
-      </div>
-    </>
+  const switchLink = (to: DiaryMode) => (
+    <Button asChild variant="secondary" className={WRAPS}>
+      <a href={href(diarySwitchPath(businessId))} data-switch-to={to}>
+        {t(paused ? "goOn" : to === "own" ? "toOwn" : "toGoogle")}
+      </a>
+    </Button>
   );
 
   return (
@@ -108,26 +78,27 @@ export function CalendarChoice({
           {t("loadError")}
         </p>
       )}
-      {state.status === "switched" && (
-        <div ref={said} tabIndex={-1} role="status" className="text-sm">
-          {t(`switched.${state.mode}`)}
-        </div>
-      )}
       <div className="grid gap-4 lg:grid-cols-2">
         <CalendarCard
           {...google}
           use={mode === null ? "unknown" : own ? "other" : "here"}
-          switcher={own ? switchTo("google") : null}
+          pause={paused ? "copying" : null}
+          switcher={own ? switchLink("google") : null}
         />
         <Card
           className={
             own
-              ? "flex flex-col gap-4 overflow-hidden border-brand pt-0"
+              ? cn(
+                  "flex flex-col gap-4 overflow-hidden pt-0",
+                  paused ? "border-warning/50" : "border-brand",
+                )
               : "flex flex-col gap-4 overflow-hidden pt-0"
           }
           data-own-diary={mode === null ? "unknown" : own ? "here" : "other"}
         >
-          {mode !== null && <UseBand use={own ? "here" : "other"} />}
+          {mode !== null && (
+            <UseBand use={own ? "here" : "other"} warning={own && paused ? "paused" : null} />
+          )}
           <div className={mode === null ? "flex items-start gap-3 pt-5" : "flex items-start gap-3"}>
             <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
               <CalendarIcon className="size-4.5" />
@@ -163,23 +134,8 @@ export function CalendarChoice({
             </ul>
             <p className="text-small text-muted-foreground">{t("ownEvents")}</p>
           </div>
-          {state.status === "unchecked" && (
-            <div ref={said} tabIndex={-1} role="alert" className="text-sm" data-unchecked>
-              <p className="font-medium text-destructive">
-                {t(state.items.length > 0 ? "unchecked" : "uncheckedNone")}
-              </p>
-              <ul className="list-disc ps-5">
-                {state.items.map(({ id, kind, name }) => (
-                  <li key={id}>{item(`label.${kind}`, { name: name ?? "" })}</li>
-                ))}
-              </ul>
-              <a href={href(diaryDraftPath(businessId))} className={LINK}>
-                {t("toDraft")}
-              </a>
-            </div>
-          )}
           <div className="mt-auto flex flex-wrap items-center gap-x-4 gap-y-2">
-            {mode === "google" && switchTo("own")}
+            {mode === "google" && switchLink("own")}
             {own && (
               <Button asChild variant="secondary" className={WRAPS}>
                 <a href={href(diaryPath(businessId))}>{t("openDiary")}</a>

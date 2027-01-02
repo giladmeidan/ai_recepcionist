@@ -1,7 +1,6 @@
 // The draft's client (T351): every call ends as one status the screen has words for, a refused confirm or switch
 // gives the open items' ids, and a press waits longer than a page does.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { setDiaryMode } from "./diary";
 import {
   answerDraftItem,
   confirmDraft,
@@ -73,14 +72,11 @@ describe("the draft's client", () => {
     expect(result.status).toBe(expected);
   });
 
-  it("gives the open items of a refused confirm and of a refused switch", async () => {
+  it("gives the open items of a refused confirm", async () => {
     const expected = { status: "unchecked", items: [`hours:${OTHER}`, "cancel"] };
     await expect(confirmDraft(TOKEN, ID, options(answering(409, unchecked)))).resolves.toEqual(
       expected,
     );
-    await expect(
-      setDiaryMode(TOKEN, ID, "own", options(answering(409, unchecked))),
-    ).resolves.toEqual(expected);
   });
 
   it("sends an answer to the item's own path, and nothing for an id that is not one", async () => {

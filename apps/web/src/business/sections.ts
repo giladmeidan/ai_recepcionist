@@ -43,6 +43,9 @@ export const diaryDraftPath = (businessId: string) => `/businesses/${businessId}
 // The booking rules of our own diary and the templates they start from (T350), with no locale.
 export const diarySettingsPath = (businessId: string) => `/businesses/${businessId}/diary/settings`;
 
+// The switch between Google Calendar and our own diary (T354), with no locale.
+export const diarySwitchPath = (businessId: string) => `/businesses/${businessId}/diary/switch`;
+
 // The gift of a regular customer (T373), with no locale.
 export const giftPath = (businessId: string) => `/businesses/${businessId}/diary/gift`;
 

@@ -6,9 +6,9 @@ import {
   loadBrain,
   loadBusiness,
   loadDiaryAppointments,
-  loadDiaryMode,
   loadDiaryStaff,
   loadDiaryTimeOff,
+  loadDiaryUse,
 } from "../../../../../business/load";
 import { parseDay } from "../../../../../business/diary-day";
 import { addDays, localDay, startOfDay } from "../../../../../business/diary-time";
@@ -18,6 +18,9 @@ import { DetailsLoadError } from "../../../../../components/details-load-error";
 import { DiaryGoogle } from "../../../../../components/diary-google";
 import { DiaryScreen } from "../../../../../components/diary-screen";
 import { routing } from "../../../../../i18n/routing";
+
+// As far as the switch itself looks (`MAX_LIST_DAYS`).
+const AHEAD_DAYS = 180;
 
 type Props = {
   params: Promise<{ locale: string; id: string }>;
@@ -32,7 +35,8 @@ export async function generateMetadata({ params }: Pick<Props, "params">): Promi
 }
 
 // "יומן" (T349): one day, `?day=YYYY-MM-DD` by the business's clock. The layout above has decided 404 and sign-in.
-// A business that books through Google has no diary here. There is no `loading.tsx` here or above
+// A business that books through Google has no diary here, but for one that went back to it (T354): while appointments of
+// our diary are ahead they stay here to read, and nothing can be changed. There is no `loading.tsx` here or above
 // (`route-boundaries.test.ts`): a change of day shows its own pending state.
 export default async function DiaryPage({ params, searchParams }: Props) {
   const { locale, id } = await businessParams(params);
@@ -49,12 +53,20 @@ export default async function DiaryPage({ params, searchParams }: Props) {
   const business = await loadBusiness(locale, id);
   if (business.status === "error") return failed;
   const { time_zone: timeZone, role } = business.business;
-  const mode = await loadDiaryMode(locale, id);
-  if (mode === null) return failed;
-  if (mode === "google") return <DiaryGoogle />;
+  const use = await loadDiaryUse(locale, id);
+  if (use === null) return failed;
+  const google = use.mode === "google";
 
   const today = localDay(new Date(), timeZone);
   const day = parseDay(asked, today);
+  if (google) {
+    const [start, end] = [today, addDays(today, AHEAD_DAYS)].map((one) =>
+      startOfDay(one, timeZone).toISOString(),
+    ) as [string, string];
+    const ahead = await loadDiaryAppointments(locale, id, start, end);
+    if (ahead.status === "error") return failed;
+    if (!ahead.entries.some((one) => one.status === "booked")) return <DiaryGoogle />;
+  }
   const from = startOfDay(day, timeZone).toISOString();
   const to = startOfDay(addDays(day, 1), timeZone).toISOString();
   const [staff, brain, appointments, timeOff] = await Promise.all([
@@ -79,6 +91,7 @@ export default async function DiaryPage({ params, searchParams }: Props) {
       today={today}
       desk={canBook(role)}
       manage={canEdit(role)}
+      locked={google ? "before" : use.paused ? "paused" : null}
       staff={staff.staff}
       services={brain.brain.services.map((service) => ({
         id: service.id,

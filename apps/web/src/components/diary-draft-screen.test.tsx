@@ -35,7 +35,6 @@ const GOOGLE = {
   card: null,
   notice: null,
 };
-vi.mock("../business/diary-actions", () => ({ setDiaryModeAction: vi.fn() }));
 vi.mock("next/navigation", async (original) => ({
   ...(await original<typeof import("next/navigation")>()),
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),

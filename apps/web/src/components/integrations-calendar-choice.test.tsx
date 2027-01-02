@@ -1,8 +1,8 @@
 // "היומן לתורים" on "חיבורים" (T390): Google Calendar and our own diary as one choice, rendered to markup in both
-// locales. Which card says it is in use, where the one switch is, and what Google's card says while it is not the one
-// used. The switch itself runs in the browser (`diary-staff.spec.ts`, `diary-draft.spec.ts`).
+// locales. Which card says it is in use, where the one link to the switch is, and what Google's card says while it is not the one
+// used. The switch has a page of its own (`diary-switch-screen.test.tsx`).
 import { describe, expect, it, vi } from "vitest";
-import { catalogues, esc, html, view } from "../test-support/businesses";
+import { catalogues, esc, html, ID, view } from "../test-support/businesses";
 import type { CalendarCard as CardView } from "../api/integrations";
 import type { DiaryMode } from "../api/diary";
 
@@ -12,7 +12,6 @@ vi.mock("../business/integrations-actions", () => ({
   checkCalendarAction: vi.fn(),
   disconnectCalendarAction: vi.fn(),
 }));
-vi.mock("../business/diary-actions", () => ({ setDiaryModeAction: vi.fn() }));
 vi.mock("next/navigation", async (original) => ({
   ...(await original<typeof import("next/navigation")>()),
   useRouter: () => ({ replace: vi.fn() }),
@@ -47,7 +46,7 @@ describe.each(["he", "en"] as const)("the choice of a calendar in %s", (locale) 
   const draw = (
     mode: DiaryMode | null,
     card: CardView | null = CONNECTED,
-    { configured = true, notice = null as null | "connected" } = {},
+    { configured = true, notice = null as null | "connected", paused = false } = {},
   ) => {
     const out = html(
       locale,
@@ -56,7 +55,7 @@ describe.each(["he", "en"] as const)("the choice of a calendar in %s", (locale) 
         view={{ configured, google_calendar: card }}
         whatsapp={{ configured: true, whatsapp: null, simulator: false }}
         notice={notice}
-        diary={{ mode, draft: null }}
+        diary={{ mode, paused, draft: null }}
       />,
     );
     const split = out.indexOf("data-own-diary");
@@ -64,7 +63,10 @@ describe.each(["he", "en"] as const)("the choice of a calendar in %s", (locale) 
   };
   const uses = (out: string) => [...out.matchAll(/data-use="(\w+)"/g)].map((use) => use[1]);
   const switches = (out: string) =>
-    [...out.matchAll(/name="mode" value="(\w+)"/g)].map((to) => to[1]);
+    [...out.matchAll(/href="([^"]+)" data-switch-to="(\w+)"/g)].map((to) => {
+      expect(to[1]).toBe(`${locale === "he" ? "" : "/en"}/businesses/${ID}/diary/switch`);
+      return to[2];
+    });
 
   it("says which one is in use, and has the one switch on the other", () => {
     const google = draw("google");
@@ -91,6 +93,15 @@ describe.each(["he", "en"] as const)("the choice of a calendar in %s", (locale) 
     expect(uses(google)).toEqual([strip]);
     expect(google).toContain(esc(m.use[strip]));
     expect(google).not.toContain(esc(m.use.here));
+  });
+
+  it("a copy back to Google that has not finished: both cards say so, and the link goes on with it", () => {
+    const { google, own } = draw("own", CONNECTED, { paused: true });
+    expect(uses(google)).toEqual(["copying"]);
+    expect(uses(own)).toEqual(["paused"]);
+    expect(switches(google)).toEqual(["google"]);
+    expect(google).toContain(esc(m.goOn));
+    expect(own).not.toContain(esc(m.use.here));
   });
 
   it("our diary in use: Google's card does not say that she books there or that she stopped", () => {

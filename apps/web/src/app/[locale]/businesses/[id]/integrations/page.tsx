@@ -6,7 +6,7 @@ import {
   businessParams,
   loadBusiness,
   loadDiaryDraftIfRead,
-  loadDiaryMode,
+  loadDiaryUse,
   loadIntegrations,
   loadWhatsapp,
 } from "../../../../../business/load";
@@ -54,11 +54,11 @@ export default async function IntegrationsPage({ params, searchParams }: PagePro
   // Our own diary can be switched on in the local setup only (T348), by who may change it.
   let diary = null;
   if (isLocalSetup() && canEdit(business.business.role)) {
-    const [mode, draft] = await Promise.all([
-      loadDiaryMode(locale, id),
+    const [use, draft] = await Promise.all([
+      loadDiaryUse(locale, id),
       loadDiaryDraftIfRead(locale, id),
     ]);
-    diary = { mode, draft };
+    diary = { mode: use?.mode ?? null, paused: use?.paused ?? false, draft };
   }
   const notice = parseNotice((await searchParams)[NOTICE_PARAM]);
   return (

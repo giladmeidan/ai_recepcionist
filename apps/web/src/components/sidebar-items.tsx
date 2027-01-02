@@ -67,8 +67,10 @@ export function businessSubpath(pathname: string): string {
 
 // The one item a page belongs to: the longest `path` the page is at or under. The overview's is empty, so
 // it is the answer for a page that has no item of its own.
+// The switch of diaries (T354) belongs to "חיבורים", which leads to it: our diary's own entry is there only while it is used.
 export function currentItem(pathname: string): SidebarItem {
-  const subpath = `${businessSubpath(pathname)}/`;
+  const path = businessSubpath(pathname);
+  const subpath = `${path === "/diary/switch" ? "/integrations" : path}/`;
   return SIDEBAR_ITEMS.filter((item) => subpath.startsWith(`${item.path}/`)).reduce((best, item) =>
     item.path.length > best.path.length ? item : best,
   );

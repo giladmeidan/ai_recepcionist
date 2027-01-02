@@ -144,6 +144,18 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     },
   );
 
+  // T354: opened from "חיבורים", in both modes.
+  it.each([false, true])(
+    "marks the connections on the page that switches diaries (our diary %s)",
+    (diary) => {
+      at.path = `${prefix}/businesses/${ID}/diary/switch`;
+      const drawn = html(locale, <AppSidebar business={business} city={null} diary={diary} />);
+      const current = [...drawn.matchAll(/<a\b[^>]*aria-current[^>]*>/g)].map(([tag]) => tag);
+      expect(current).toHaveLength(1);
+      expect(current[0]).toContain(`/businesses/${ID}/integrations"`);
+    },
+  );
+
   // T075 A1/D6, T366: at the foot, under a hairline: the account, the language and sign-out, one row on a phone and a
   // line each with an icon from `md`.
   it("ends with the account, the language and one sign-out form, a row on a phone and lines with icons from md", () => {
