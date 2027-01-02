@@ -130,6 +130,7 @@ describe("what each code means to the owner", () => {
       diary_switch_refused: "unavailable",
       diary_paused: "unavailable",
       waitlist_off: "unavailable",
+      waitlist_gone: "unavailable",
       time_taken: "unavailable",
       time_not_free: "unavailable",
       appointment_state: "unavailable",

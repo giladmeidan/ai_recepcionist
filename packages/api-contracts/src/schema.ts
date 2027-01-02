@@ -2688,7 +2688,9 @@ export interface components {
          *     return the appointment it made; other details under it are refused.
          *     `duration_minutes` is needed when the treatment has no length. `outside_rules`
          *     books a time that is not free by the rules (hours, time off, gap); a time that holds
-         *     another appointment is refused whatever it says.
+         *     another appointment is refused whatever it says. `waitlist_id`: saved from a row of
+         *     the waiting list (T394). The request it names ends with this booking; if it is gone,
+         *     nothing is booked (`waitlist_gone`).
          */
         AppointmentRequest: {
             /** Customer Name */
@@ -2722,6 +2724,8 @@ export interface components {
              * Format: date-time
              */
             starts_at: string;
+            /** Waitlist Id */
+            waitlist_id?: string | null;
         };
         /**
          * AppointmentStatus
@@ -4046,7 +4050,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "draft_not_ready" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable" | "not_paused" | "window_closed" | "already_paused" | "chat_over" | "contact_blocked" | "no_phone" | "request_too_large" | "rate_limited" | "business_limit_reached" | "diary_off" | "diary_mode_refused" | "diary_switch_refused" | "diary_paused" | "waitlist_off" | "time_taken" | "time_not_free" | "appointment_state" | "diary_draft_unchecked";
+        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "draft_not_ready" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable" | "not_paused" | "window_closed" | "already_paused" | "chat_over" | "contact_blocked" | "no_phone" | "request_too_large" | "rate_limited" | "business_limit_reached" | "diary_off" | "diary_mode_refused" | "diary_switch_refused" | "diary_paused" | "waitlist_off" | "waitlist_gone" | "time_taken" | "time_not_free" | "appointment_state" | "diary_draft_unchecked";
         /** ErrorDetail */
         ErrorDetail: {
             /** Loc */
@@ -5134,7 +5138,8 @@ export interface components {
         Mode: "google" | "own";
         /**
          * MoveRequest
-         * @description The length does not change. No `staff_id`: the same person.
+         * @description The length does not change. No `staff_id`: the same person. `waitlist_id`: as in
+         *     `AppointmentRequest`.
          */
         MoveRequest: {
             /**
@@ -5149,6 +5154,8 @@ export interface components {
              * Format: date-time
              */
             starts_at: string;
+            /** Waitlist Id */
+            waitlist_id?: string | null;
         };
         /**
          * NoShowRequest
@@ -12224,7 +12231,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description diary_off, diary_paused, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state (`type` is the state, or `key_used`: the key made another booking). Nothing was written. */
+            /** @description diary_off, diary_paused, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule), appointment_state (`type` is the state, or `key_used`: the key made another booking) or waitlist_gone (the request it was saved from has ended). Nothing was written. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -12387,7 +12394,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description diary_off, diary_paused, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state (`type` is the state, or `key_used`: the key made another booking). Nothing was written. */
+            /** @description diary_off, diary_paused, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule), appointment_state (`type` is the state, or `key_used`: the key made another booking) or waitlist_gone (the request it was saved from has ended). Nothing was written. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -12585,7 +12592,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description diary_off, diary_paused, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state (`type` is the state, or `key_used`: the key made another booking). Nothing was written. */
+            /** @description diary_off, diary_paused, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule), appointment_state (`type` is the state, or `key_used`: the key made another booking) or waitlist_gone (the request it was saved from has ended). Nothing was written. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -12684,7 +12691,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description diary_off, diary_paused, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state (`type` is the state, or `key_used`: the key made another booking). Nothing was written. */
+            /** @description diary_off, diary_paused, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule), appointment_state (`type` is the state, or `key_used`: the key made another booking) or waitlist_gone (the request it was saved from has ended). Nothing was written. */
             409: {
                 headers: {
                     [name: string]: unknown;
