@@ -80,6 +80,8 @@ Needed? No. Asked for by the coordinator on 2 January 2027; the upload it first 
 
 Finding 3 is said in the script's own text, not built. Verdict: changes needed; all three are fixed with tests for 1 and 2.
 
+The refusal in the main checkout (dd149cf) was read separately: no findings. Known limit: `ENV_FILE=<main checkout>/.env` from a worktree gets around it on purpose.
+
 ---
 
 ## Outcome — written by the orchestrator
