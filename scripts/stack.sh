@@ -16,6 +16,10 @@
 #   down    stop this project's containers; the data volumes are kept
 #   status  the health half of `up`: starts nothing, changes nothing
 #
+# Which stack (T391): scripts/stacks.txt names them. AIBOS_STACK in the environment (`make up STACK=second`) wins, then the
+# AIBOS_STACK line `up` wrote into .env, then main. Another stack is the same config with its own project id, ports, secrets
+# files and data: the CLI gets them through its own SUPABASE_* overrides, and supabase/config.jsonc is never edited.
+#
 # Every `supabase` call passes --agent no and explicit output flags, so an AI agent and a person
 # see the same text (the CLI otherwise switches to JSON when it detects an agent).
 # Output words: "ok" and "FAIL" per service, then one final line "STACK: up | down | unhealthy
@@ -68,6 +72,20 @@ fi
 case $PROJECT_ID in
   *[!A-Za-z0-9_-]*) echo "STACK: fail - project_id '$PROJECT_ID' in $CONFIG may only use letters, digits, _ and -"; exit 1 ;;
 esac
+# The stack this checkout uses (T391). A name that is not in the list stops everything: falling back to main could
+# point a test, or a `down`, at the wrong database.
+STACKS_FILE=scripts/stacks.txt
+STACK_NAME=${AIBOS_STACK:-$([ -f "$ENV_FILE" ] && sed -n 's/^AIBOS_STACK=//p' "$ENV_FILE" | tr -d '\r' | grep -v '^$' | tail -1)}
+STACK_NAME=${STACK_NAME:-main}
+STACK_LINE=$(awk -v n="$STACK_NAME" '$1 == n && NF == 3' "$STACKS_FILE" 2>/dev/null)
+if [ -z "$STACK_LINE" ]; then
+  echo "STACK: fail - there is no stack called '$STACK_NAME' in $STACKS_FILE (use main or second; AIBOS_STACK in $ENV_FILE)"
+  exit 1
+fi
+STACK_OFFSET=${STACK_LINE##* }
+if [ "$STACK_NAME" != main ]; then
+  PROJECT_ID=$(echo "$STACK_LINE" | awk '{ print $2 }')
+fi
 DB_CONTAINER=supabase_db_$PROJECT_ID
 
 # Ports come from the config (T002 R8), so a copy of the stack on other ports gets correct checks.
@@ -87,6 +105,10 @@ if [ -z "$PORT_API" ] || [ -z "$PORT_DB" ] || [ -z "$PORT_STUDIO" ] || [ -z "$PO
   echo "STACK: fail - could not read the api, db, studio and local_smtp ports from $CONFIG"
   exit 1
 fi
+PORT_API=$((PORT_API + STACK_OFFSET))
+PORT_DB=$((PORT_DB + STACK_OFFSET))
+PORT_STUDIO=$((PORT_STUDIO + STACK_OFFSET))
+PORT_MAIL=$((PORT_MAIL + STACK_OFFSET))
 PORTS="$PORT_API:api $PORT_DB:postgres $PORT_MAIL:mailpit"
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/stack.XXXXXX") || exit 1
@@ -386,6 +408,7 @@ ensure_worker_password() {
 # bad, placeholders keep `down` and `status` working (an unset env() makes every CLI command
 # fail); the secrets line then reports the problem and no key is used for a check.
 load_stack_env() {
+  load_stack_overrides
   _p=$(secrets_problem)
   if [ -z "$_p" ]; then
     SECRETS_OK=1
@@ -409,6 +432,24 @@ load_stack_env() {
   load_credentials_key
   # The worker's password, when its file is fine (hex: nothing in it means anything to sed). Never fails.
   [ -n "$(worker_problem)" ] || printf 's/%s/.../g\n' "$(worker_val)" >>"$TMP/mask.sed"
+}
+
+# The CLI's own overrides for a stack other than main (T391): the prefix SUPABASE_ and the config path (G4 in
+# docs/references/supabase-local.md). On main nothing is set, so the CLI reads the config alone, as before; but a checkout
+# that comes back from another stack still has that stack's lines in supabase/.env.local, which the CLI reads, so there main's own
+# values are set over them until `up` has taken the lines out.
+STACK_VARS="SUPABASE_PROJECT_ID SUPABASE_API_PORT SUPABASE_DB_PORT SUPABASE_DB_SHADOW_PORT SUPABASE_DB_POOLER_PORT SUPABASE_STUDIO_PORT SUPABASE_LOCAL_SMTP_PORT SUPABASE_LOCAL_SMTP_SMTP_PORT"
+load_stack_overrides() {
+  unset $STACK_VARS
+  if [ "$STACK_NAME" = main ] && ! grep -q '^SUPABASE_PROJECT_ID=' supabase/.env.local 2>/dev/null; then return 0; fi
+  export SUPABASE_PROJECT_ID=$PROJECT_ID
+  export SUPABASE_API_PORT=$PORT_API
+  export SUPABASE_DB_PORT=$PORT_DB
+  export SUPABASE_DB_SHADOW_PORT=$(($(cfg_port db shadow_port) + STACK_OFFSET))
+  export SUPABASE_DB_POOLER_PORT=$((54329 + STACK_OFFSET))
+  export SUPABASE_STUDIO_PORT=$PORT_STUDIO
+  export SUPABASE_LOCAL_SMTP_PORT=$PORT_MAIL
+  export SUPABASE_LOCAL_SMTP_SMTP_PORT=$(($(cfg_port local_smtp smtp_port) + STACK_OFFSET))
 }
 
 # Google sign-in (T215, ADR-028). The owner's Google client id and secret sit in the root .env under
@@ -1088,11 +1129,15 @@ write_cli_env() {
   if [ -L "$_f" ] || { [ -e "$_f" ] && [ ! -f "$_f" ]; }; then
     fail "$_f is a symlink or not a regular file, so I will not write to it." "Remove it, then run: make up. $ENV_FILE was not changed."
   fi
-  { [ -f "$_f" ] && cat "$_f"; true; } | AIBOS_STACK_SIGNING_KEYS_PATH=$SEC_JWK awk '
+  { [ -f "$_f" ] && cat "$_f"; true; } | AIBOS_STACK_SIGNING_KEYS_PATH=$SEC_JWK STACK_VARS=$STACK_VARS STACK_NAME=$STACK_NAME awk '
     BEGIN {
       n = split("AIBOS_STACK_SIGNING_KEYS_PATH SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_SECRET SUPABASE_AUTH_EXTERNAL_GOOGLE_ENABLED", keys, " ")
+      # Which stack a manual command reaches (T391): written for another stack, taken out again on main.
+      m = split(ENVIRON["STACK_VARS"], extra, " ")
+      for (i = 1; i <= m; i++) if (ENVIRON["STACK_NAME"] != "main") keys[++n] = extra[i]; else gone[++g] = extra[i]
     }
     {
+      for (i = 1; i <= g; i++) if ($0 ~ "^[ \t]*" gone[i] "=") next
       for (i = 1; i <= n; i++) {
         if ($0 ~ "^[ \t]*" keys[i] "=") {
           if (!seen[keys[i]]) print keys[i] "=" ENVIRON[keys[i]]
@@ -1155,7 +1200,7 @@ cmd_status() {
     echo "STACK: down - run make up"
     exit 1
   fi
-  printf 'Supabase local stack (project %s)\n' "$PROJECT_ID"
+  printf 'Supabase local stack (%s, project %s)\n' "$STACK_NAME" "$PROJECT_ID"
   health_report
   final_line
 }
@@ -1166,7 +1211,7 @@ cmd_up() {
   require_docker up
   require_cli
   take_lock
-  printf 'Supabase local stack (project %s)\n' "$PROJECT_ID"
+  printf 'Supabase local stack (%s, project %s)\n' "$STACK_NAME" "$PROJECT_ID"
   ensure_secrets
   ensure_credentials_key
   load_stack_env
@@ -1222,6 +1267,10 @@ cmd_up() {
     ensure_worker_role
     write_cli_env
     sync_env
+    # The tests and the evals read this line to find the same stack's container (T391). Main needs none.
+    if [ "$STACK_NAME" != main ] || grep -q '^AIBOS_STACK=' "$ENV_FILE"; then
+      put_env_value AIBOS_STACK "$STACK_NAME" stack-env
+    fi
     write_credentials_env
     write_worker_env
     storage_write_env

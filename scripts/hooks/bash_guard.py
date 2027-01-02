@@ -248,10 +248,22 @@ def _shared_project() -> str:
         return ""
 
 
+def _test_projects() -> set[str]:
+    """The project ids of `scripts/stacks.txt` (T391): other tasks test on them."""
+    try:
+        text = (hooklib.HERE.parent / "stacks.txt").read_text()
+    except OSError:
+        return set()
+    lines = (line.split() for line in text.splitlines() if not line.startswith("#"))
+    return {line[1] for line in lines if len(line) == 3}
+
+
 def _other_project(name: str) -> bool:
-    """Whether `name` is surely not the shared project; a `$VARIABLE` may be it."""
+    """Whether `name` is surely no stack others use; a `$VARIABLE` may be one."""
     shared = _shared_project()
-    return bool(shared and re.fullmatch(r"[\w-]+", name)) and name != shared
+    if not shared or not re.fullmatch(r"[\w-]+", name):
+        return False
+    return name != shared and name not in _test_projects()
 
 
 def _shared_container(word: str) -> bool:

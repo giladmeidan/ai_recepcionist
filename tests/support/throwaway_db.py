@@ -103,10 +103,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from tests.support.stack import MAIN, chosen, db_container
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MIGRATIONS = REPO_ROOT / "supabase/migrations"
 STALE_SECONDS = 3600
-LOCK_PATH = Path(tempfile.gettempdir()) / "aibos-t008-migrations.lock"
+# One lock a cluster: the second stack (T391) has roles of its own, so a run there does
+# not wait for one on the main stack, whose name stays T008's.
+_OTHER = "" if chosen() == MAIN else f"-{chosen()}"
+LOCK_PATH = Path(tempfile.gettempdir()) / f"aibos-t008-migrations{_OTHER}.lock"
 
 # Throwaway roles that tests create and drop: `t006_`, `t007_`, `t019_`, `t033r_`,
 # `t044_`. The one pattern by which the snapshot leaves a row out, and only by role or
@@ -193,10 +198,7 @@ STAND_IN_LOGIN_SECONDS = 3600
 
 
 def container() -> str:
-    config = (REPO_ROOT / "supabase/config.jsonc").read_text(encoding="utf-8")
-    project = re.search(r'"project_id"\s*:\s*"([^"]+)"', config)
-    assert project is not None
-    return f"supabase_db_{project.group(1)}"
+    return db_container()
 
 
 def run_psql(

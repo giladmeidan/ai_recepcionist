@@ -1,0 +1,5 @@
+# The local stacks a checkout can use (T391): name, Supabase project id, what is added to every port of supabase/config.jsonc
+# and to the file server's. `make up STACK=<name>` chooses one and writes AIBOS_STACK=<name> into .env; no line there means main.
+# Read by scripts/stack.sh, tests/support/stack.py, tests/e2e/support/stack.ts and scripts/hooks/bash_guard.py.
+main ai_recepcionist 0
+second aibos_second 2000

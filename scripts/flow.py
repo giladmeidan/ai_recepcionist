@@ -7,8 +7,8 @@ inbox [--all]                      what waits for the owner, what stops work fir
 ask <T###|G> --kind --question --recommend --stops
 answer <id> --answer "..."         the owner's words
 default <id>                       a choice goes ahead on the recommendation
-wait <id> | wait slot              returns when there is something to do
-slot take|release|show migration [--task T###]
+wait <id> | wait slot | wait second   returns when there is something to do
+slot take|release|show migration|second [--task T###]
 land <pr> [--coordinator-read SHA] [--owner-said ID]   never merges
 quiet --cwd P | brief --cwd P      for the hooks; they never fail
 
@@ -98,7 +98,8 @@ WEEKLY_BUDGET_USD = setting("FLOW_WEEKLY_BUDGET_USD", 8, 0, 50)
 MONTHLY_BUDGET_USD = setting("FLOW_MONTHLY_BUDGET_USD", 10, 0, 100)
 POLL_SECONDS = setting("FLOW_POLL_SECONDS", 30, 0.05, 600)
 IN_FLIGHT = ("planned", "building", "review", "verifying")
-SLOTS = ("migration",)
+# migration: the main local stack. second: the second one, for tests (T391).
+SLOTS = ("migration", "second")
 
 
 def age(seconds: float) -> str:
@@ -301,12 +302,13 @@ def wait_for(root: Path, target: str) -> str:
     seen = False
     while True:
         pause = POLL_SECONDS
-        if target == "slot":
-            who = holder(root, "migration")
+        if target in ("slot", "second"):
+            name = "migration" if target == "slot" else target
+            who = holder(root, name)
             if who is None:
-                return "the migration slot is free"
+                return f"the {name} slot is free"
             if gone(who):
-                raise FlowError(f"the migration slot is {held(root, 'migration')}")
+                raise FlowError(f"the {name} slot is {held(root, name)}")
         else:
             copies = question_copies(root).get(target)
             if not copies and not seen:
@@ -485,7 +487,7 @@ def flow_lines(root: Path) -> list[str]:
     if finished:
         lines.append(f"merged, worktree still there: {', '.join(finished)}")
     counts = Counter(q.kind for q in asking)
-    lines.append(f"migration slot: {held(root, 'migration')}")
+    lines += [f"{name} slot: {held(root, name)}" for name in SLOTS]
     lines.append(spend_line(spent(root)))
     lines.append(
         "inbox, open: "
@@ -602,7 +604,7 @@ def brief(cwd: Path) -> list[str]:
     lines.append(
         "Inbox, open: " + ", ".join(f"{counts[kind]} {kind}" for kind in KINDS)
     )
-    lines.append(f"Migration slot: {held(root, 'migration')}")
+    lines += [f"{name.capitalize()} slot: {held(root, name)}" for name in SLOTS]
     others = [lane for lane in lanes(root, [])[0] if lane.task != task]
     if others:
         lines.append(f"Other lanes ({len(others)}):")
@@ -631,7 +633,9 @@ def parser() -> argparse.ArgumentParser:
     answering.add_argument("id")
     answering.add_argument("--answer", required=True)
     commands.add_parser("default").add_argument("id")
-    commands.add_parser("wait").add_argument("target", help="a question id, or slot")
+    commands.add_parser("wait").add_argument(
+        "target", help="a question id, slot or second"
+    )
     slot = commands.add_parser("slot")
     slot.add_argument("action", choices=("take", "release", "show"))
     slot.add_argument("name", choices=SLOTS)

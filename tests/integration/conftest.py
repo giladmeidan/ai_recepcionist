@@ -35,6 +35,7 @@ from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.pool import Pool
 
+from tests.support.stack import db_container
 from tests.support.throwaway_db import OPEN_DATABASES, psql
 
 CONNECT_SECONDS = 3
@@ -51,11 +52,8 @@ def run_admin_sql(sql: str) -> list[str]:
     database URL and no credential is involved: it works only where the local stack's
     container runs. API code never uses it. Output is `psql -At` lines.
     """
-    config = (REPO_ROOT / "supabase/config.jsonc").read_text(encoding="utf-8")
-    project = re.search(r'"project_id"\s*:\s*"([^"]+)"', config)
-    assert project is not None
     result = subprocess.run(
-        ["docker", "exec", "-i", f"supabase_db_{project.group(1)}"]
+        ["docker", "exec", "-i", db_container()]
         + ["psql", "-U", "postgres", "-d", "postgres", "-X", "-q", "-At"]
         + ["-v", "ON_ERROR_STOP=1"],
         input=sql,
