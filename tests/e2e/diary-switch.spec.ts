@@ -9,7 +9,8 @@ import { shot } from "./support/shots";
 
 // T354, the switch between Google Calendar and our own diary in a real browser with the real API, against the fake Google:
 // to our diary with a person for each appointment, a list that changed and an answer that was lost; back with a copy that
-// failed, the page closed and opened in the middle, "stay", and the whole copy; and back without Google. What her bookings
+// failed, the page closed and opened in the middle, "stay", and the whole copy; back without Google; and, each way, a press
+// that the API did and whose answer never came. What her bookings
 // in Google would have left (a row and an event of the same id) is written by the test; nobody else writes there.
 // Screenshots go to `E2E_SHOTS` (`E2E_SHOTS=tasks/evidence/T354 make e2e E2E_ARGS='diary-switch.spec.ts'`).
 
@@ -91,7 +92,7 @@ function booked(one: Salon, name: string, customer: string, start: string, minut
   runBusinessSql(
     `insert into public.bookings (business_id, booking_key, event_id, calendar_provider, service_id, service_name,
        starts_at, ends_at, customer_name, phone, simulated)
-     values ('${one.id}', '${id}', '${id}', 'google_calendar', '${one.cut}', 'תספורת אישה',
+     values ('${one.id}', '${id}', '${id}', 'google', '${one.cut}', 'תספורת אישה',
        '${start}', '${end}', '${customer}', '+972500000000', false)`,
   );
   return { id, start, end, summary: `תספורת אישה · ${customer}` } satisfies GoogleEvent;
@@ -112,6 +113,24 @@ const appointments = async (page: Page, one: Salon) =>
 
 const who = (page: Page, customer: string) =>
   page.getByRole("combobox", { name: new RegExp(customer) });
+
+// The first action that `which` picks is done by the API, and its answer never reaches the page. The page's other calls
+// go on, its next look at how things stand among them.
+async function loseAnswer(page: Page, one: Salon, which: (body: Buffer) => boolean) {
+  const lost = { count: 0 };
+  await page.route(`**${one.path}`, async (route) => {
+    const request = route.request();
+    const body = request.postDataBuffer();
+    if (request.method() !== "POST" || lost.count > 0 || body === null || !which(body)) {
+      return route.continue();
+    }
+    lost.count += 1;
+    const done = await route.fetch({ timeout: 90_000 });
+    expect(done.status(), "the server did it").toBe(200);
+    await route.abort();
+  });
+  return lost;
+}
 
 // Everything up to the press with the API's own routes, for the tests that start in our diary.
 async function inOurDiary(page: Page, one: Salon) {
@@ -240,6 +259,83 @@ test("to our diary: a person for each appointment, a list that changed, a lost a
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(he("Diary.day.title"));
 });
 
+test("a list that changed is seen also when the press is on again, and a press that worked and lost its answer", async ({
+  page,
+}) => {
+  const one = await salon(page, "switchseen");
+  await scriptGoogle(page, {
+    events: [
+      booked(one, "a", "רותם לוי", at(3, "08:00")),
+      booked(one, "b", "יעל כהן", at(3, "10:30")),
+      { id: eventId("d"), start: at(4, "07:00"), end: at(4, "08:00"), summary: "ספק מוצרים" },
+    ],
+  });
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto(one.path);
+  await who(page, "רותם לוי").selectOption(one.people.dana);
+  await who(page, "יעל כהן").selectOption(one.people.noa);
+  const press = button(page, w("own.press"));
+  await expect(press).toBeEnabled();
+
+  // One is deleted in Google and one moved, and neither leaves anything to choose: the press is on again at once.
+  await scriptGoogle(page, { edit: { id: eventId("b"), cancelled: true } });
+  await scriptGoogle(page, {
+    edit: { id: eventId("d"), start: at(4, "09:00"), end: at(4, "10:00") },
+  });
+  await press.press("Enter");
+  const said = page.locator("[data-changed]").getByRole("heading");
+  await expect(said).toBeFocused();
+  await expect(said).toBeInViewport();
+  await expect(press).toBeEnabled();
+  expect(await appointments(page, one), "nothing was written").toEqual([]);
+  const gone = page.locator('[data-group="gone"]');
+  await expect(gone).toContainText("יעל כהן");
+  await expect(gone.getByText(w("moved"), { exact: true })).toBeVisible();
+  await expect(
+    page.locator('[data-row="events"]').getByText(w("moved"), { exact: true }),
+  ).toBeVisible();
+
+  // The press itself, and not the look at how things stand after it.
+  const lost = await loseAnswer(page, one, (body) => body.includes("fingerprint"));
+  await press.press("Enter");
+  await expect(page.locator('[data-done="own"]')).toBeVisible({ timeout: 90_000 });
+  expect(lost.count).toBe(1);
+  await expect(page.locator("[data-notice]")).toHaveCount(0);
+  // The one that did not move is named here too.
+  await expect(gone).toContainText("יעל כהן");
+  expect((await appointments(page, one)).map((row) => row.customer_name)).toEqual(["רותם לוי"]);
+  await page.unrouteAll({ behavior: "wait" });
+});
+
+test("back to Google: the change was made and its answer was lost", async ({ page }) => {
+  const one = await salon(page, "switchlost");
+  await scriptGoogle(page, { events: [booked(one, "a", "רותם לוי", at(3, "08:00"))] });
+  await inOurDiary(page, one);
+  await callApi(page, "POST", `${one.api}/diary/appointments`, {
+    request_key: crypto.randomUUID(),
+    staff_id: one.people.noa,
+    service_id: one.cut,
+    starts_at: at(7, "09:00"),
+    customer_name: "אורית כהן",
+    phone: "050-0000000",
+    outside_rules: true,
+  });
+  await page.goto(one.path);
+  // Only the last call names the removals the owner was shown.
+  const lost = await loseAnswer(page, one, (body) => body.includes("removals"));
+  await button(page, w("back.press")).press("Enter");
+  await expect(page.locator('[data-done="google"]')).toBeVisible({ timeout: 90_000 });
+  expect(lost.count).toBe(1);
+  await expect(page.locator("[data-notice]")).toHaveCount(0);
+  const starts = (await inGoogle(page)).map((event) => Date.parse(event.start)).sort();
+  expect(starts, "each once").toEqual(
+    [at(3, "08:00"), at(7, "09:00")].map((iso) => Date.parse(iso)),
+  );
+  await page.unrouteAll({ behavior: "wait" });
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(w("title.own"));
+});
+
 test("back to Google: a copy that failed, closed in the middle, stay, and then all of it", async ({
   page,
 }) => {
@@ -340,6 +436,10 @@ test("back to Google: a copy that failed, closed in the middle, stay, and then a
   await page.getByRole("link", { name: w("back.done.open"), exact: true }).press("Enter");
   await expect(page.locator('[data-locked="before"]')).toBeVisible();
   await expect(button(page, he("Diary.day.add"))).toHaveCount(0);
+  // And it is found again from the card.
+  await page.goto(`/businesses/${one.id}/integrations`);
+  await page.getByRole("link", { name: he("Diary.mode.readDiary"), exact: true }).press("Enter");
+  await expect(page.locator('[data-locked="before"]')).toBeVisible();
 });
 
 test("back without Google after a yes of its own, and what was cancelled here stays cancelled", async ({
