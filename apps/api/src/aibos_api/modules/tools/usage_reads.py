@@ -4,8 +4,11 @@
 end)` (by `created_at`: the row is written once the calendar confirmed the event), the
 same keys `tools/booking.py` records as the source of a `booking.confirmed` usage row. A
 booking of the owner's own tools (the playground, a simulation) is left out, as the
-ledger leaves it out. Read only; the billing close compares these with the ledger and
-writes nothing here.
+ledger leaves it out, and so is one that was deleted as old or whose chat was (T384): a
+booking or a chat kept for less than the billing period and the time until its close is
+then missed here while the ledger has it, so that part of the comparison is blind
+(`docs/runbooks/keeping-data.md`). The bill is made from the ledger and does not change.
+Read only; the billing close compares these with the ledger and writes nothing here.
 """
 
 from __future__ import annotations

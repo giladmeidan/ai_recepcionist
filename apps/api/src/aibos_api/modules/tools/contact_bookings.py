@@ -80,7 +80,7 @@ UPCOMING_SQL = (
     "join public.bookings b on b.business_id = c.business_id "
     "and b.contact_id = c.contact_id "
     "where c.business_id = :business and c.id = :conversation "
-    "and c.contact_id = :contact and b.conversation_id <> c.id "
+    "and c.contact_id = :contact and b.conversation_id is distinct from c.id "
     "and not b.simulated and b.starts_at > :now "
     "order by b.starts_at, b.id limit :limit"
 )

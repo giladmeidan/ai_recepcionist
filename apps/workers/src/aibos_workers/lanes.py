@@ -6,7 +6,7 @@ A process serves one lane, or both (`lane=None`, the command line's `all`):
 - `customers` answers customers on WhatsApp: `channels.whatsapp_turn` and nothing else,
   so nobody's answer waits behind a file reading;
 - `background` does everything else: readings, simulations, billing, the calendar
-  clean-up, and their ticks.
+  clean-up, the clean-up of old data (T384), and their ticks.
 
 Which lane a job has is its definition's (`core/jobs/port.py`). Every process knows
 every definition, because it sweeps the jobs of a dead worker of any lane; it runs, and
@@ -24,12 +24,16 @@ from typing import Any
 
 from aibos_api.core.credentials import CredentialKeyring
 from aibos_api.core.jobs.port import Binding, JobError, Lane
+from aibos_api.core.retention_settings import (
+    RetentionNotConfigured,
+    load_retention_settings,
+)
 from aibos_api.core.settings import Settings
 from aibos_api.modules.billing.demo_payments import DemoPayments
 from aibos_api.modules.billing.jobs import SAVE_CARD
 from aibos_api.modules.sources.reading import CONCURRENCY as PARTS_AT_ONCE
 
-from aibos_workers import calendar_reconcile, simulation
+from aibos_workers import calendar_reconcile, retention, simulation
 from aibos_workers.billing import (
     BILLING_CLOSE,
     BILLING_COLLECT,
@@ -43,6 +47,7 @@ from aibos_workers.calendar_reconcile import (
     handle_calendar_reconcile,
 )
 from aibos_workers.extract import EXTRACT, configure_llm, handle_extract
+from aibos_workers.retention import RETENTION_CLEAN, handle_retention_clean
 from aibos_workers.sample import PING, handle_ping
 from aibos_workers.simulation import SIMULATION_SCENARIO, handle_simulation_scenario
 from aibos_workers.website import READ_WEBSITE, enable_demo_sites, handle_read_website
@@ -77,13 +82,15 @@ HANDLERS: tuple[Binding[Any], ...] = (
     Binding(BILLING_COLLECT, handle_billing_collect),
     Binding(SAVE_CARD, handle_billing_save_card),  # T460: queued by the API
     Binding(CALENDAR_RECONCILE, handle_calendar_reconcile),  # T331
+    Binding(RETENTION_CLEAN, handle_retention_clean),  # T384
 )
 
 # The spend gate reads one short sum before a turn or a part of a reading, so calls that
 # start together take the two in turn for a few milliseconds each (measured:
-# `docs/runbooks/job-queue.md`); the ticks' two loops (billing, the calendar reconciler)
-# each run one short lookup. The watch (T381) shares the ticks' two in every serving
-# process: its look, its mails and its beat take one each, a step at a time.
+# `docs/runbooks/job-queue.md`); the ticks' loops (billing, the calendar reconciler, old
+# data) each run one short step at a time. The watch (T381) shares the ticks' two in
+# every serving process: its look, its mails and its beat take one each, a step at a
+# time.
 GATE_CONNECTIONS = 2
 TICK_CONNECTIONS = 2
 
@@ -164,3 +171,8 @@ def set_up(
             DemoPayments() if settings.payments_demo else None,
             CredentialKeyring.from_setting(settings.connection_credentials_key),
         )
+        # T384: how long old data is kept (nothing is deleted while the switch is off).
+        try:
+            retention.configure(load_retention_settings())
+        except RetentionNotConfigured as refused:
+            raise StartupRefused(str(refused)) from None

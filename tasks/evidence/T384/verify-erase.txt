@@ -1,0 +1,88 @@
+T384 verifier, d24bd6a, 2027-01-01: scripts/retention.py erase, deletion off. Left out: grep -vE 'UV_NATIVE|^Database: user|^Days kept|^Not reached|^Erasing is|^It is FOR|^The worker deletes by|^this computer|^$'
+switch rows: 0 (off)
+== 1. a past customer, and the same number at another salon
+  [search of 644 columns in 66 tables] before: public.bookings.customer_name 4, public.bookings.phone 4, public.channel_messages.body 8, public.contact_identities.provider_user_id 1, public.contacts.phone 2, public.conversation_events.payload 8, public.diary_appointments.customer_name 4, public.diary_appointments.phone 4, public.diary_appointments.answers 4, public.handoffs.summary 4, public.leads.customer_name 5, public.leads.phone 5, public.leads.note 4, public.messages_taken.customer_name 5, public.messages_taken.phone 5, public.messages_taken.message 4, public.staff_replies.body 4
+$ retention.py erase --business f3e35325-5783-4f52-a9ad-befc857391df   # typed: 054-9999999
+The customer's number: Stopped: This salon has nothing of a customer with that number.
+exit 1
+$ retention.py erase --business f3e35325-5783-4f52-a9ad-befc857391df   # typed: 054-123-0011 / כן
+The customer's number: Hers in this salon: chats 2, leads 3, bookings 2, contacts 1, messages 8, messages taken 3, diary appointments 2.
+To erase it, type erase: Stopped: Nothing was erased.
+exit 1
+  rows of hers still there: True
+$ retention.py erase --business f3e35325-5783-4f52-a9ad-befc857391df   # typed: 054-123-0011 / erase
+The customer's number: Hers in this salon: chats 2, leads 3, bookings 2, contacts 1, messages 8, messages taken 3, diary appointments 2.
+To erase it, type erase: Erased: chats 2, leads 3, bookings 2, contacts 1, messages 8, messages taken 3, diary appointments 2.
+exit 0
+  rows of this salon with her name, number or words in any column: 0  other salon unchanged: True
+$ retention.py erase --business 2a2c9bfb-3272-45a0-b908-55359e93280b   # typed: +972541230011 / erase
+The customer's number: Hers in this salon: chats 2, leads 2, bookings 2, contacts 1, messages 8, messages taken 2, diary appointments 2.
+To erase it, type erase: Erased: chats 2, leads 2, bookings 2, contacts 1, messages 8, messages taken 2, diary appointments 2.
+exit 0
+  [search of 644 columns in 66 tables] after both salons: NOTHING
+  [search of 644 columns in 66 tables] her contact id: NOTHING
+  log: ['nobody|customer.erased|business|t|{"chats": 2, "leads": 3, "bookings": 2, "contacts": 1, "messages": 8, "other_numbers": 0, "messages_taken": 3, "diary_appointments": 2}']
+== 2. a coming appointment in our own diary
+$ retention.py erase --business f3e35325-5783-4f52-a9ad-befc857391df   # typed: +972541230022
+The customer's number: Stopped: Nothing was erased: she has an appointment to come: cancel it first.
+exit 1
+$ retention.py erase --business f3e35325-5783-4f52-a9ad-befc857391df --calendar-cancelled   # typed: +972541230022
+The customer's number: Stopped: Nothing was erased: she has an appointment to come: cancel it first.
+exit 1
+  (cancelled in the diary)
+$ retention.py erase --business f3e35325-5783-4f52-a9ad-befc857391df   # typed: +972541230022 / erase
+The customer's number: Hers in this salon: chats 1, leads 1, bookings 1, contacts 1, messages 4, messages taken 1, diary appointments 1.
+To erase it, type erase: Erased: chats 1, leads 1, bookings 1, contacts 1, messages 4, messages taken 1, diary appointments 1.
+exit 0
+  [search of 644 columns in 66 tables] after: NOTHING
+== 3. a coming appointment in Google Calendar
+$ retention.py erase --business f3e35325-5783-4f52-a9ad-befc857391df   # typed: +972541230033
+The customer's number: Stopped: Nothing was erased: she has an appointment to come in an outside calendar. Cancel it there, then run this again with --calendar-cancelled.
+exit 1
+$ retention.py erase --business f3e35325-5783-4f52-a9ad-befc857391df --calendar-cancelled   # typed: +972541230033 / erase
+The customer's number: Hers in this salon: chats 1, leads 1, bookings 1, contacts 1, messages 4, messages taken 1.
+To erase it, type erase: Erased: chats 1, leads 1, bookings 1, contacts 1, messages 4, messages taken 1.
+exit 0
+  [search of 644 columns in 66 tables] after: NOTHING
+== 4. she changed her number
+  [search of 644 columns in 66 tables] before: public.bookings.customer_name 1, public.bookings.phone 1, public.contacts.phone 1, public.diary_appointments.customer_name 1, public.diary_appointments.phone 1, public.leads.customer_name 2, public.leads.phone 2, public.messages_taken.customer_name 2, public.messages_taken.phone 2
+$ retention.py erase --business f3e35325-5783-4f52-a9ad-befc857391df   # typed: +972541230044 / erase
+The customer's number: Hers in this salon: chats 1, leads 1, bookings 1, contacts 1, messages 4, messages taken 1, diary appointments 1.
+Other numbers on her bookings: 1. If one is an old number of hers, erase again with it: what is left under it in other chats stays until then.
+To erase it, type erase: Erased: chats 1, leads 1, bookings 1, contacts 1, messages 4, messages taken 1, diary appointments 1.
+Other numbers on her bookings: 1. If one is an old number of hers, erase again with it: what is left under it in other chats stays until then.
+exit 0
+  [search of 644 columns in 66 tables] after her new number: public.leads.customer_name 1, public.leads.phone 1, public.messages_taken.customer_name 1, public.messages_taken.phone 1
+$ retention.py erase --business f3e35325-5783-4f52-a9ad-befc857391df   # typed: +972541230045 / erase
+The customer's number: Hers in this salon: leads 1, messages taken 1.
+To erase it, type erase: Erased: leads 1, messages taken 1.
+exit 0
+  [search of 644 columns in 66 tables] after her old number too: NOTHING
+== 5. blocked; being answered now; no number; not the salon's customer
+$ retention.py erase --business f3e35325-5783-4f52-a9ad-befc857391df   # typed: +972541230055
+The customer's number: Stopped: Nothing was erased: she is blocked: unblock her first.
+exit 1
+$ retention.py erase --business f3e35325-5783-4f52-a9ad-befc857391df   # typed: +972541230055
+The customer's number: Stopped: Nothing was erased: she is being answered now. Try again in a minute.
+exit 1
+$ retention.py erase --business f3e35325-5783-4f52-a9ad-befc857391df   # typed: +972541230055 / erase
+The customer's number: Hers in this salon: chats 1, leads 1, contacts 1, messages 4, messages taken 1.
+To erase it, type erase: Erased: chats 1, leads 1, contacts 1, messages 4, messages taken 1.
+exit 0
+  [search of 644 columns in 66 tables] after: NOTHING
+$ retention.py erase --business f3e35325-5783-4f52-a9ad-befc857391df --contact 3e0ed533-cd53-4ffd-8f37-e8cee66238a7   # typed: 0541230066 / erase
+The customer's number: Hers in this salon: chats 1, leads 1, contacts 1, messages 4, messages taken 1.
+To erase it, type erase: Erased: chats 1, leads 1, contacts 1, messages 4, messages taken 1.
+exit 0
+  [search of 644 columns in 66 tables] after: NOTHING
+$ retention.py erase --business 38073e59-593a-4e87-815c-501c58d35a79   # typed: +972541230055
+The customer's number: Stopped: This salon has nothing of a customer with that number.
+exit 1
+$ retention.py erase --business f3e35325-5783-4f52-a9ad-befc857391df   # typed: abc
+The customer's number: Stopped: That is not a phone number.
+exit 1
+$ retention.py erase --business f3e35325-5783-4f52-a9ad-befc857391df 
+The customer's number: 
+Stopped: nothing was typed, so nothing was changed.
+exit 1
+AC7/others: the friend keeps her chats: 2 of 2; switch rows: 0

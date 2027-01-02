@@ -1,11 +1,11 @@
 """A blocked contact (T321, ADR-043): what the webhook, the worker's claim and the
 staff round read to hold a contact's messages without answering them.
 
-A block is a row of `contact_blocks` (one row per block period, never deleted): OPEN
-while `unblocked_at` is null. The owner places and lifts it from "שיחות" (the service is
-in `block_actions.py`: it needs `chat_state`, which imports the claim's readers, so it
-cannot live here); the webhook and the worker are the job role
-and only READ it.
+A block is a row of `contact_blocks` (one row per block period; a closed one is deleted
+only with its contact, T384): OPEN while `unblocked_at` is null. The owner places and
+lifts it from "שיחות" (the service is in `block_actions.py`: it needs `chat_state`,
+which imports the claim's readers, so it cannot live here); the webhook and the worker
+are the job role and only READ it.
 
 THE HOLD RULE, one place per reader, all through this file's reads:
 - the webhook stores every message of a blocked contact and queues no job (it asks under

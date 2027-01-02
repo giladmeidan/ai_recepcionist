@@ -1068,11 +1068,19 @@
       },
       "BookingView": {
         "additionalProperties": false,
+        "description": "`conversation_id` is None once the chat it was made in was deleted (T384).",
         "properties": {
           "conversation_id": {
-            "format": "uuid",
-            "title": "Conversation Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
           },
           "created_at": {
             "format": "date-time",
