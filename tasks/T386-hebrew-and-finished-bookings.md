@@ -215,4 +215,5 @@ Replay: `17 passed, 11 skipped in 41.88s`; 8 of the skipped are the recordings s
 - Added to `BEFORE_PILOT.md`: nothing.
 - Paid run 1 (787e60b8, 0.3016 USD): all right until booking stopped at chat 40 of 120 on a right sentence ("לפני השעה 19:00", the closing time). The owner chose "Fix 4 sentences, then go on" on the card (2 January 2027, 08:11 UTC), so criterion 7 has one approved exception: four right sentences `booking_evals.py` and `run_evals.py` no longer take for a mistake, each with tests.
 - `conversations.spec.ts` was red twice on a race of its own (the row is there before the handoff is saved): it now reloads until both are, same expectation.
+- Paid run 2 (1e943599, 0.3066 USD so far): booking 120 of 120 over both parts, 51 of 51 bookings. WhatsApp stopped at chat 89 of 108 on a right sentence (the cancellation deadline with its day said twice). The owner chose "Correct the checker and finish" (2 January 2027, 11:37 UTC): a second approved exception to criterion 7, with its test.
 - Open until the Mac: criterion 9, the paid half of criterion 1, eight recordings.
