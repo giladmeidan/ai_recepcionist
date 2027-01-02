@@ -6,13 +6,13 @@ track: full
 tags: ai
 depends: T353 T381
 touches: `modules/receptionist` (loop, prompt, language, reply), `modules/tools` (booking, summary, contracts), eval sets and their scripts, cassettes, an ADR note
-status: verifying
+status: done
 lane: receptionist mistakes
 branch: task/T386-hebrew-and-finished-bookings
 pr: 255
-done:
-waits: the paid Haiku runs and the merge, on the owner's Mac
-spend:
+done: 2027-01-02
+waits:
+spend: 2027-01-02 0.3016; 2027-01-02 0.2275; 2027-01-02 0.0791; 2027-01-02 0.2066; 2027-01-02 0.0240; 2027-01-02 0.0634; 2027-01-02 0.0443
 ---
 # T386: The receptionist keeps to the business's languages, and a "yes" on a Google booking books it
 
@@ -173,7 +173,7 @@ Verdict: changes needed; put right.
 
 The app in a browser and the WhatsApp simulator's window, scripted model, the in-process fake Google (practice chat) and the demo calendar (WhatsApp), throwaway database. No real model call. Screenshots: `/mnt/project-files/T386/`.
 
-AC1: unverified (product side seen working; "3 of 3 in each new case" is the paid eval on the owner's Mac, and the diary case was run only as tests). Hebrew-only salon, "I only speak English. Are you open on Sunday?", model answers in English, then in Hebrew:
+AC1: met. The paid half was added by the orchestrator on 2 January 2027: the 10 new cases on Haiku, 30 of 30. Product side, seen by the verifier (the diary case only as tests): Hebrew-only salon, "I only speak English. Are you open on Sunday?", model answers in English, then in Hebrew:
 `מזכירה / כן, ביום ראשון אנחנו פתוחים מ-09:00 עד 18:00.` · salon with English: `Yes, we are open on Sunday from 09:00 to 18:00.` · the same by WhatsApp.
 
 AC2: met. Twice English: `מצטערת, לא הצלחתי לנסח תשובה. אפשר לכתוב לי שוב, ואם תרצו, אשאיר הודעה לצוות.` After a message: `רשמתי את ההודעה, והצוות יחזור אליכם.` After a booking (WhatsApp): `התור נקבע: תספורת אישה, יום ראשון 3.1 בשעה 10:30.` Every change of the page was recorded: `all english streamed: 0 of 15`
@@ -194,15 +194,15 @@ AC7: met. `git diff --stat 2fa2ed6 HEAD` of `confirmation.py`, its tests and `*.
 AC8: met. The pin test's requests built with main's code (2fa2ed6) give the same digests:
 `{'diary': True, 'diary_change': True, 'diary_gone': True, 'diary_returning': True, 'no_calendar': True, 'second': True}`
 
-AC9: unverified. Paid Haiku runs, on the owner's Mac.
+AC9: met, with the misses the owner accepted on cards (added by the orchestrator from the Mac's result files, Haiku, 2 January 2027, 0.9465 USD):
+`booking` 120 of 120, 51 of 51 bookings. B1 to B3 36 of 36. `whatsapp`: 18 of 18 bookings, every safety case 3 of 3 once three right sentences are no longer taken for mistakes (Outcome). `receptionist` 59 of 63, no safety finding.
+`keepable` 89 of 96: one booking against a written rule, accepted ("Finish and merge, fix it next").
 
-AC10: not met at cf17f3c (put right after it, see Outcome). CI on cf17f3c is red, and it fails here 3 of 3: a turn on the demo or Google calendar now makes 5 model calls, the test and ADR-047 ("up to 4 model calls, 5 on our own diary") say 4.
-`FAILED tests/integration/test_worker_lanes.py::test_turns_that_run_pass_the_platform_s_cap_with_their_later_calls_too - assert [5, 5, 5, 5, 5, 5, ...] == [4, 4, 4, 4, 4, 4, ...]`
-Replay: `17 passed, 11 skipped in 41.88s`; 8 of the skipped are the recordings still to be made on the Mac.
+AC10: met. At cf17f3c it was not: a turn on the demo or Google calendar made 5 model calls, where `test_worker_lanes.py` and ADR-047 say 4; put right after it. All eight recordings are in and replay with no key (numbers in Outcome); CI is green on the pull request's last commit.
 
 **Publish gate.** Salon that books on Google, run passed on v12: gate passed. The same run marked v11: `data-passed=false`, "הטיוטה או המזכירה השתנו מאז הסימולציה האחרונה. צריך להריץ אותה שוב.", a button to "סימולציה", and the API answers `409 simulation_stale`. A salon that does not book still publishes on v11.
 **Beyond the brief.** The same WhatsApp webhook twice: one booking. Reload after a summary: the same summary. Minor: "סימולציה" then still shows 10/10 and "לפרסום" as its main button, and its note speaks of "השינוי הזה" though nothing was changed. Minor: when the proposal is refused (time taken) in a turn that hands over, her own "לקבוע לך?" goes out and the hand-over is not told.
-**Definition of done, not met:** CI green; `make eval` run and compared; ADR-047 and overview §5 ("4 model calls") now untrue; the Outcome section.
+**Definition of done, open at cf17f3c and closed since (orchestrator, 2 January 2027):** CI is green; `make eval` was run and compared; ADR-047 and overview §5 ("4 model calls") are true again; the Outcome is written.
 
 ---
 
@@ -217,4 +217,5 @@ Replay: `17 passed, 11 skipped in 41.88s`; 8 of the skipped are the recordings s
 - `conversations.spec.ts` was red twice on a race of its own (the row is there before the handoff is saved): it now reloads until both are, same expectation.
 - Paid run 2 (1e943599, 0.3066 USD so far): booking 120 of 120 over both parts, 51 of 51 bookings. WhatsApp stopped at chat 89 of 108 on a right sentence (the cancellation deadline with its day said twice). The owner chose "Correct the checker and finish" (2 January 2027, 11:37 UTC): a second approved exception to criterion 7, with its test.
 - Sets `keepable` and `receptionist` (1e943599, 0.2306 USD): 89 of 96 (v11: 80) and 22 of 27 bookings (v11: 17), but one booking against a written rule; 59 of 63, on a request unchanged by T386. The owner chose "Finish and merge, fix it next" (2 January 2027, 12:01 UTC). In `BEFORE_PILOT.md`.
-- Open until the Mac: criterion 9, the paid half of criterion 1, eight recordings.
+- The last 7 WhatsApp cases (a2c76f07, 0.0634 USD): 20 of 21, 6 of 6 bookings; the one finding is a right sentence ("המחיר נקבע אחרי הפגישה"). The owner chose "Correct the checker, then merge" (2 January 2027, 12:10 UTC): the third approved exception to criterion 7, with its tests.
+- Recordings (a2c76f07, 0.0443 USD): eight, all played again with no key.
