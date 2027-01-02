@@ -64,7 +64,8 @@ Needed? No. Asked for by the coordinator on 2 January 2027; the upload it first 
 - The step is its own, not a line of "Diagnostics", because that step must stay the same in `evals.yml`.
 - `test_page_at_failure.py` 5 passed, `test_ci_workflow.py` 69 passed; with typed values let through on purpose, the first fails. ruff and mypy are clean.
 - The refusal was run for real in a clone (stops, `.env` unchanged) and in this worktree (starts the second stack, and back on main).
-- Not verified: the step in a red run on GitHub. It starts only on a failure, and none was made on purpose.
+- On GitHub the step ran in a cancelled run (53287217900) in all five legs still going, printed nothing and ended green. Not verified: its output for a test
+  that really failed there, since none was made to fail on purpose.
 
 ---
 
