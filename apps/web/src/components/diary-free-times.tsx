@@ -100,6 +100,7 @@ export function TimeChoices({
   onRetry,
   error,
   firstRef,
+  startHere = false,
 }: {
   timeZone: string;
   free: FreeTimesState;
@@ -109,6 +110,8 @@ export function TimeChoices({
   error: string | null;
   // The first time, for the focus when a choice is missing.
   firstRef?: React.Ref<HTMLInputElement>;
+  // The dialog opens with the focus here, before the times are read.
+  startHere?: boolean;
 }) {
   const t = useTranslations("Diary.times");
   const id = useId();
@@ -127,6 +130,8 @@ export function TimeChoices({
       aria-describedby={error !== null ? `${id}-error` : undefined}
       aria-busy={free.status === "loading" || undefined}
       data-times={free.status}
+      tabIndex={startHere ? -1 : undefined}
+      data-autofocus={startHere ? "" : undefined}
     >
       <legend className="mb-1.5 text-small font-medium text-foreground">{t("title")}</legend>
       <p role="status" className={said === null ? "sr-only" : "text-sm text-muted-foreground"}>

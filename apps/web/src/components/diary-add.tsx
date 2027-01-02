@@ -96,6 +96,7 @@ export function AddAppointment({
   const [last, setLast] = useState<AppointmentState | null>(null);
   const [keyFor] = useState(() => keysOfForm(() => crypto.randomUUID()));
   const unanswered = useRef(false);
+  const form = useRef<HTMLFormElement>(null);
   const nameField = useRef<HTMLInputElement>(null);
   const phoneField = useRef<HTMLInputElement>(null);
   const serviceField = useRef<HTMLSelectElement>(null);
@@ -113,6 +114,21 @@ export function AddAppointment({
   const went = chose !== null && picked === null;
   const chosen = picked && staff.find((one) => one.id === picked.staffId);
   const noLength = services.some((service) => service.duration === null);
+
+  // From a row everything is filled in, and what is left is to look at the time and save: both are brought into view, and
+  // the focus, which waits at the times until they are read, goes to the chosen one. Only once, and not if it moved on.
+  const arrived = useRef(from === null);
+  useEffect(() => {
+    if (arrived.current || free.status === "idle" || free.status === "loading") return;
+    arrived.current = true;
+    const choices = form.current?.querySelector<HTMLElement>("[data-times]");
+    if (!choices || document.activeElement !== choices) return;
+    const time =
+      choices.querySelector<HTMLElement>("input:checked") ?? choices.querySelector("input");
+    const dialog = form.current?.closest("dialog");
+    if (dialog) dialog.scrollTop = dialog.scrollHeight;
+    time?.focus();
+  }, [free.status]);
 
   function focusFirst(found: Problems) {
     if (found.name) nameField.current?.focus();
@@ -208,13 +224,8 @@ export function AddAppointment({
         </>
       }
     >
-      <form id={`${id}-form`} noValidate onSubmit={submit} data-add>
+      <form id={`${id}-form`} ref={form} noValidate onSubmit={submit} data-add>
         <fieldset disabled={saving} className="flex min-w-0 flex-col gap-4">
-          {from !== null && (
-            <Alert tone="info" data-from-waitlist>
-              <p>{t("fromWaitlist")}</p>
-            </Alert>
-          )}
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${id}-name`}>{t("name")}</Label>
             <Input
@@ -326,6 +337,7 @@ export function AddAppointment({
               onRetry={() => setVersion((now) => now + 1)}
               error={problems.time ? t(`problems.${problems.time}`) : null}
               firstRef={firstTime}
+              startHere={from !== null}
             />
           )}
           {went && (
@@ -337,6 +349,12 @@ export function AddAppointment({
             <p role="status" className="text-sm font-medium text-foreground" data-chosen>
               {t("chosen", { name: chosen.name })}
             </p>
+          )}
+          {/* Beside the button that does it. */}
+          {from !== null && (
+            <Alert tone="info" data-from-waitlist>
+              <p>{t("fromWaitlist")}</p>
+            </Alert>
           )}
         </fieldset>
         <div className="mt-2 flex flex-col gap-2">
