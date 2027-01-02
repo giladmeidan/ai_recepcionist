@@ -6,7 +6,7 @@ track: full
 tags: schema, security, ui
 depends: T354, T373, T384
 touches: supabase/migrations/, apps/api/src/aibos_api/modules/diary/, apps/api/src/aibos_api/modules/audit/service.py, apps/api/src/aibos_api/core/, apps/workers/src/aibos_workers/retention.py, packages/api-contracts/, apps/web/, tests/, docs/
-status: planned
+status: building
 lane: project
 branch: task/T394-waitlist-list
 pr:
@@ -103,7 +103,7 @@ The desk writes down who wants a time that is not free. When one opens, the next
 Asked 2027-01-02 in the thread, one card each: T394-1 (an ended request is deleted at once), T394-2 (her bookings end a request: the worker's narrow right; **before step 2**), T394-3 (the product plan's line). The switch's meaning (point 13) is told to the owner as my reading. One number, same treatment, the second replaces the first: already in the plan the owner read.
 
 ### Owner approval
-Needed: yes (`schema`, `security`) · Given on: 2027-01-02 11:01 UTC, "Yes, build the first part now" on the card whose words are this scope: one table, matching up to a month ahead, the list, adding by hand and booking from a row, a line on "סקירה", a switch; no AI, no paid tests, nothing sent; not before T354. Open: T394-1 to T394-3.
+Needed: yes (`schema`, `security`) · Given on: 2027-01-02 11:01 UTC, "Yes, build the first part now" on the card whose words are this scope: one table, matching up to a month ahead, the list, adding by hand and booking from a row, a line on "סקירה", a switch; no AI, no paid tests, nothing sent; not before T354. T394-1 to T394-3: yes to all, 2027-01-02 11:12 UTC (inbox).
 
 ---
 
