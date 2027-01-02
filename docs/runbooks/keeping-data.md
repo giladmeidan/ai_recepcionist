@@ -60,6 +60,9 @@ It refuses, and changes nothing, when:
 - the salon went back from our diary to Google, and our diary still holds an appointment of hers to come (T354). It can
   only be read there, so `--calendar-cancelled` covers it too: cancel it in Google first. If the salon went back without
   copying, it is not in Google: tell her, then use the same option;
+- an appointment of hers was copied to Google, and was cancelled here after the salon came back to our diary (T354):
+  its event may still stand there, and nobody can remove it for you once she is erased. Delete it in Google, then use
+  the same option;
 - she is blocked: unblock her first (the block is kept so that it holds);
 - she is being answered at that moment: try again in a minute.
 

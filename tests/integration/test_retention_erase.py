@@ -310,6 +310,30 @@ def test_back_on_google_she_is_erased_once_it_was_cancelled_there(world: World) 
     assert world.count("public.diary_appointments") == 0
 
 
+def test_a_copy_in_google_of_what_was_cancelled_here_is_said_before_she_is_erased(
+    world: World,
+) -> None:
+    """T354: copied to Google, ours again, then cancelled here. Its link is the only way
+    to that event, and it goes with the appointment."""
+    salon = world.salon()
+    world.books_in(salon, "own")
+    customer = world.customer(salon, phone=PHONE)
+    chat = world.chat(salon, customer, days=3)
+    ours = world.booking(
+        salon, customer=customer, chat=chat, ended=-5, made=3, provider="diary"
+    )
+    row = world.diary(salon, phone=PHONE, ended=-5, made=3)
+    world.sql(
+        f"update public.diary_appointments set status = 'cancelled' where id = '{row}'"
+    )
+    world.same(salon, ours, row)
+    refused(world, salon, "55000")
+    with pytest.raises(AssertionError, match="outside calendar(.|\n)*--calendar-canc"):
+        erase(world, salon)
+    assert erase(world, salon, calendar_cancelled=True)["diary_appointments"] == 1
+    assert world.count("public.diary_copies") == 0
+
+
 def test_an_appointment_that_was_cancelled_in_an_outside_calendar_is_hers_to_say(
     world: World,
 ) -> None:

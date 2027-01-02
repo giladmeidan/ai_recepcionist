@@ -253,6 +253,13 @@ begin
     select from public.diary_appointments d
     where d.business_id = p_business and d.id = any (v_diary) and not v_own
       and d.status = 'booked' and d.ends_at > pg_catalog.now()
+  ) or exists (
+    -- ours again after a copy, and cancelled here: its event may still stand in Google, and
+    -- once the appointment goes, its link goes with it and nothing of ours can remove it
+    select from public.diary_appointments d
+    join public.diary_copies c on c.business_id = d.business_id and c.appointment_id = d.id
+    where d.business_id = p_business and d.id = any (v_diary)
+      and d.ends_at > pg_catalog.now()
   )) then
     raise exception 'she has an appointment to come in an outside calendar'
       using errcode = '55000',
