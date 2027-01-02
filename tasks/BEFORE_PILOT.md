@@ -761,6 +761,11 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Polish and tooling, when someone is in the area anyway
 
+- **T354** `ui` · *the next change to the page "חזרה ל-Google Calendar"*
+
+  After "כמו ביומן שלנו" is chosen for an event that was changed in Google, the summary says 12 appointments will be in Google and lists 11 that
+  are there already; the line about the twelfth goes away instead of saying that it will be moved back. What happens to the appointment is right.
+
 - **T326** `ai` · *when a turn often runs past 25 seconds*
 
   Meta's typing indicator ends after 25 s; a longer turn shows nothing until the reply. Refresh it once (a second

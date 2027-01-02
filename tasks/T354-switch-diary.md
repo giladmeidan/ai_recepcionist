@@ -6,13 +6,13 @@ track: full
 tags: schema, security, ui
 depends: T353, T386, T390
 touches: supabase/migrations/, apps/api/src/aibos_api/modules/diary/, apps/api/src/aibos_api/modules/integrations/, apps/api/src/aibos_api/modules/tools/contact_bookings.py, apps/api/src/aibos_api/modules/snapshots/gates.py, packages/api-contracts/, apps/web/, tests/, docs/
-status: verifying
+status: done
 lane: project
 branch: task/T354-switch-diary
 pr: 257
-done:
+done: 2027-01-02
 waits:
-spend:
+spend: 2027-01-02 0.0081
 ---
 # T354: Switch to our own diary, and back
 
@@ -245,7 +245,8 @@ At cd6ffcc (B again `5 passed (51.6s)`, its pictures at 390 looked at): the firs
 
 ## Outcome — written by the orchestrator
 
-- Pull request: #257. Panel at ba18f67: no blocker, 11 majors, all fixed; the read on the Mac found one more (R1), fixed. Model spend of the build: 0.
+- Pull request: #257. Panel at ba18f67: no blocker, 11 majors, all fixed; the read on the Mac found one more (R1), fixed. Model spend: 0 for the build, 0.0081 USD for the try on the Mac (18 Haiku calls).
 - Different from the brief: "צוות" and "הגדרת התורים" stay editable in Google mode (point 10), because the team must exist before the first move. On the way back, events of appointments cancelled here are removed from Google, each named on the page first. "Stop without Google" is closed while a working connection is there.
 - Limits: a copy under a new id reads "not confirmed" in a chat; the card shows "היומן שלנו, לקריאה" also to a salon that never used our diary; nothing locks erasing a customer against a switch in the same moment.
 - Not in it, and not approved: the running copy to Google (its own task). `allowed_here` stays local until T355.
+- Seen in the try, left for later (`BEFORE_PILOT.md`, T354): after "כמו ביומן שלנו" the summary's two numbers differ by the one event that will be moved back.
