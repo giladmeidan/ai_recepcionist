@@ -40,7 +40,10 @@ type Named = {
   service_name: string;
   starts_at: string;
   person?: string;
+  // What the last press changed about it.
+  mark?: Mark;
 };
+export type Mark = "fresh" | "moved" | null;
 
 // Appointments that only have to be read: when, who, what and, where it is known, with whom.
 export function NameList({
@@ -60,6 +63,7 @@ export function NameList({
             <bdi>{one.service_name}</bdi>
             {one.person ? <> {t("with", { person: one.person })}</> : null}
           </span>
+          <NewBadge kind={one.mark ?? null} />
         </li>
       ))}
     </ul>
@@ -87,20 +91,26 @@ export function NamedCard({
   );
 }
 
-// The work, and beside it (under it below `lg`) what is different afterwards.
+// What there is to read and choose, what is different afterwards, and then the part with the press, in this order for a
+// phone and a screen reader. From `lg` the middle one stands beside the two others. A page with nothing in the first part
+// has no gap in its place, and a long middle card does not push the two apart.
 export function WithAside({
   title,
   points,
+  action,
   children,
 }: {
   title: string;
   points: string[];
-  children: React.ReactNode;
+  action: React.ReactNode;
+  children?: React.ReactNode;
 }) {
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-      <div className="flex min-w-0 flex-col gap-4">{children}</div>
-      <Card className="flex flex-col gap-3" data-after>
+    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:gap-y-0">
+      <div className="flex min-w-0 flex-col gap-4 empty:hidden lg:col-start-1 lg:row-start-1 lg:pb-4">
+        {children}
+      </div>
+      <Card className="flex flex-col gap-3 lg:col-start-2 lg:row-span-2 lg:row-start-1" data-after>
         <h2 className="text-h3 text-foreground">{title}</h2>
         <ul className="flex list-disc flex-col gap-2 ps-5 text-sm">
           {points.map((point) => (
@@ -108,6 +118,9 @@ export function WithAside({
           ))}
         </ul>
       </Card>
+      <div className="flex min-w-0 flex-col gap-4 lg:col-start-1 lg:row-start-2" data-action>
+        {action}
+      </div>
     </div>
   );
 }
@@ -129,7 +142,7 @@ export function LinkButton({
   );
 }
 
-export function NewBadge({ kind }: { kind: "fresh" | "moved" | null }) {
+export function NewBadge({ kind }: { kind: Mark }) {
   const t = useTranslations("Diary.switch");
   return kind === null ? null : <Badge tone="brand">{t(kind)}</Badge>;
 }
@@ -145,11 +158,14 @@ export function SwitchNotice({
   businessId,
   notice,
   listed = [],
+  googleRead = true,
 }: {
   businessId: string;
   notice: Notice;
   // The ids on the page: an appointment that is refused and not among them is in our diary already.
   listed?: string[];
+  // False: no Google is connected, so nothing is said of booking there.
+  googleRead?: boolean;
 }) {
   const t = useTranslations("Diary.switch.problems");
   const item = useTranslations("Diary.draft");
@@ -169,7 +185,11 @@ export function SwitchNotice({
       {text}
     </a>
   );
-  if (notice.kind === "lost") return box(t(`lost.${notice.about}`));
+  if (notice.kind === "lost") {
+    return box(
+      t(notice.about === "own" && !googleRead ? "lost.ownNoGoogle" : `lost.${notice.about}`),
+    );
+  }
   if (notice.kind === "elsewhere") return box(t("elsewhere"));
   const { problem } = notice;
   switch (problem.status) {

@@ -20,7 +20,7 @@ vi.mock("@aibos/ui", async (original) => ({
   },
 }));
 
-import { SwitchView, type View } from "./diary-switch-screen";
+import { focusSaid, mustSee, SwitchView, type View } from "./diary-switch-screen";
 
 const ZONE = "Asia/Jerusalem";
 const row = (id: string, customer_name: string, over: Partial<SwitchRow> = {}): SwitchRow => ({
@@ -95,10 +95,13 @@ const back = (view: Partial<BackView> = {}, over: Partial<Back> = {}): Back => (
     to_move: 0,
     removals: [],
     conflicts: [],
+    time_off: 0,
+    can_leave: false,
     ...view,
   },
   keeps: {},
   failed: [],
+  fresh: [],
   notice: null,
   ...over,
 });
@@ -139,6 +142,33 @@ describe.each(["he", "en"] as const)("the switch of diaries in %s", (locale) => 
     const out = draw({ at: "loading" });
     expect(out).toContain(`role="status"`);
     expect(out).toContain(esc(m.loading.own));
+  });
+
+  it("says politely that the wait is over, in a region that was in the page before", () => {
+    const said = (view: View) =>
+      /<p role="status"[^>]*data-ready[^>]*>([^<]*)</.exec(draw(view))![1];
+    expect(said({ at: "loading" })).toBe("");
+    expect(said(own(seenWith()))).toBe(esc(m.listReady));
+    expect(said(back())).toBe(esc(m.checked));
+    // These are said by the heading that takes the focus.
+    expect(said(own(seenWith(), { changed: true }))).toBe("");
+    expect(said(back({ paused_at: PAUSED }))).toBe("");
+  });
+
+  it("what is different afterwards stands before the press, and after what there is to read, both ways", () => {
+    const seen = seenWith({ gone: [row("g", "גילה")] });
+    const removals = [copied("r")];
+    for (const [out, list, press] of [
+      [draw(own(seen)), 'data-group="gone"', m.own.press],
+      [draw(back({ removals })), 'data-group="removals"', m.back.press],
+      [draw(back({ removals, paused_at: PAUSED })), 'data-group="removals"', m.back.stopped.goOn],
+    ] as const) {
+      const order = [list, "data-after", button(out, press)!].map((one) => out.indexOf(one));
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+      expect(order).not.toContain(-1);
+    }
+    const none = draw(back({ google: "none", can_leave: true }));
+    expect(none.indexOf("data-after")).toBeLessThan(none.indexOf(button(none, m.back.leave)!));
   });
 
   it("says that it could not check, and offers to check again", () => {
@@ -274,6 +304,34 @@ describe.each(["he", "en"] as const)("the switch of diaries in %s", (locale) => 
       expect(moved!.slice(0, moved!.indexOf("<select"))).toContain(esc(m.moved));
     });
 
+    it("marks what changed in the lists that are only read too, and counts all of it", () => {
+      const seen = seenWith({
+        appointments: [row("a", "רותם", { staff_id: "dana" })],
+        removed: [row("r", "רינה")],
+        gone: [row("g", "גילה"), row("same", "אורית")],
+        not_read: [row("n", "ניצה")],
+      });
+      const difference = { fresh: ["n"], changed: ["r", "g"], left: 0 };
+      const out = draw(own(seen, { changed: true, difference }));
+      const list = (group: string) =>
+        out.split(`data-group="${group}"`)[1]!.split("</ul>")[0]!.split("<li").slice(1);
+      expect(list("removed")[0]).toContain(`>${esc(m.moved)}<`);
+      expect(list("gone")[0]).toContain(`>${esc(m.moved)}<`);
+      expect(list("gone")[1]).not.toContain(`>${esc(m.moved)}<`);
+      expect(list("not_read")[0]).toContain(`>${esc(m.fresh)}<`);
+      expect(out.split("data-changed")[1]!.split("</div>")[0]).toContain("3");
+      // The press is on, and would accept all of this.
+      expect(off(out, m.own.press)).toBe(false);
+    });
+
+    it("after a lost answer with no Google: nothing is said of booking in Google", () => {
+      const notice = { kind: "lost", about: "own" } as const;
+      const out = draw(own(seenWith({ google_read: false }), { notice }));
+      expect(out).toContain(esc(m.problems.lost.ownNoGoogle));
+      expect(out).not.toContain(esc(m.problems.lost.own));
+      expect(draw(own(seenWith(), { notice }))).toContain(esc(m.problems.lost.own));
+    });
+
     it("a refusal stands on the rows it is about", () => {
       const seen = seenWith({ appointments: [row("a", "רותם"), row("b", "מיכל")] });
       const notice = refused("same_hour", ["a", "b"]);
@@ -284,6 +342,10 @@ describe.each(["he", "en"] as const)("the switch of diaries in %s", (locale) => 
       const here = draw(own(seen, { notice: refused("same_hour", ["a", "elsewhere"]) }));
       expect(here).toContain(esc(m.problems.reason.same_hour_here));
       expect(rows(here, "appointments")[1]).not.toContain(esc(m.own.row.same_hour));
+      // One that comes back is marked for a screen reader as well.
+      const again = seenWith({ cancelled_here: [row("c", "יעל")] });
+      const back = draw(own(again, { notice: refused("same_hour", ["c"]) }));
+      expect(rows(back, "cancelled_here")[0]).toContain('aria-invalid="true"');
     });
 
     it("leads to the team, the draft or the connection where that is what is missing", () => {
@@ -378,11 +440,87 @@ describe.each(["he", "en"] as const)("the switch of diaries in %s", (locale) => 
       expect(off(draw(back({ conflicts }, { keeps })), m.back.press)).toBe(false);
     });
 
+    it("shows first what the owner had not seen before the press, and marks it", () => {
+      const removals = [copied("old", { customer_name: "רינה" }), copied("new")];
+      const out = draw(back({ paused_at: PAUSED, removals }, { fresh: ["event-new"] }));
+      expect(out.indexOf("data-unseen")).toBeLessThan(out.indexOf('data-group="removals"'));
+      expect(out).toContain(esc(m.back.unseenTitle));
+      const [known, unseen] = out.split('data-group="removals"')[1]!.split("<li").slice(1);
+      expect(known).not.toContain(`>${esc(m.fresh)}<`);
+      expect(unseen).toContain(`>${esc(m.fresh)}<`);
+      // It may be pressed again: nothing is left to choose.
+      expect(off(out, m.back.stopped.goOn)).toBe(false);
+      const asked = draw(back({ conflicts: [copied("a")] }, { fresh: ["event-a|1"] }));
+      expect(asked.split("data-conflict")[1]).toContain(`>${esc(m.fresh)}<`);
+      expect(draw(back({ removals }))).not.toContain("data-unseen");
+    });
+
     it("shows how far the copy is, and that the page may be closed", () => {
       const out = draw({ at: "copying", progress: { copied: 9, total: 12 } });
       expect(out).toMatch(/role="progressbar"[^>]*aria-valuemax="12"[^>]*aria-valuenow="9"/);
       expect(out).toContain(esc(m.back.running.close));
       expect(draw({ at: "copying", progress: null })).toContain(esc(m.back.running.starting));
+    });
+
+    it("names the bar by what it shows: a copy that runs, or one that stopped", () => {
+      const bar = (out: string) => /role="progressbar" aria-label="([^"]*)"/.exec(out)![1];
+      const runs = draw({ at: "copying", progress: { copied: 1, total: 12 } });
+      expect(bar(runs)).toBe(esc(m.back.running.title));
+      const stopped = draw(back({ paused_at: PAUSED, copied: 1, to_add: 11 }));
+      expect(bar(stopped)).toBe(esc(m.back.stopped.title));
+    });
+
+    it.each([null, PAUSED])(
+      "says before the press that blocked time of our diary does not go to Google (paused: %s)",
+      (paused_at) => {
+        const out = draw(back({ paused_at, time_off: 3 }));
+        const note = out.split('data-time-off="3"')[1]!;
+        expect(note.slice(0, note.indexOf("</p>"))).toContain("3");
+        expect(note).toContain(
+          `>${esc(paused_at === null ? m.back.press : m.back.stopped.goOn)}</button>`,
+        );
+        expect(draw(back({ paused_at }))).not.toContain("data-time-off");
+      },
+    );
+
+    it("says of every appointment what happens to it: added, moved, waits for a choice, removed", () => {
+      const view = {
+        total: 10,
+        copied: 1,
+        to_add: 2,
+        to_move: 3,
+        conflicts: [
+          copied("a"),
+          copied("b"),
+          copied("c"),
+          copied("d"),
+          copied("e", { booked: false }),
+        ],
+        removals: [5, 6, 7, 8, 9].map((one) => copied(`r${one}`)),
+      };
+      const items = (out: string, card: string) =>
+        out
+          .split(card)[1]!
+          .split("list-disc")[1]!
+          .split("</ul>")[0]!
+          .split("<li>")
+          .slice(1)
+          .map((one) => one.replace(/<.*/s, ""));
+      const plan = items(draw(back(view)), "data-plan");
+      expect(plan).toHaveLength(5);
+      // Two, one, three, four and five; Hebrew has words for one and two.
+      for (const [line, count] of [
+        [plan[2], "3"],
+        [plan[3], "4"],
+        [plan[4], "5"],
+      ]) {
+        expect(line).toContain(count);
+      }
+      const stopped = draw(back({ ...view, paused_at: PAUSED }));
+      expect(items(stopped, "data-stopped")).toEqual(plan.slice(2));
+      // One the owner has decided on does not wait any more.
+      const keeps = { "event-a|1": "google", "event-b|1": "ours" } as const;
+      expect(items(draw(back(view, { keeps })), "data-plan")[3]).not.toContain("4");
     });
 
     it("names the one that was not copied, with 'try again' and 'stay'", () => {
@@ -407,7 +545,7 @@ describe.each(["he", "en"] as const)("the switch of diaries in %s", (locale) => 
     });
 
     it("without Google: connect it, stop without it after a yes of its own, or stay", () => {
-      const out = draw(back({ google: "none", to_add: 0 }));
+      const out = draw(back({ google: "none", to_add: 0, can_leave: true }));
       expect(out).toContain(esc(m.back.none.title));
       expect(out).toContain(href("integrations"));
       expect(button(out, m.back.leave)).toBeDefined();
@@ -421,14 +559,63 @@ describe.each(["he", "en"] as const)("the switch of diaries in %s", (locale) => 
       expect(button(unreadable, m.again)).toBeDefined();
       expect(button(unreadable, m.back.stay)).toBeDefined();
     });
+
+    it("does not offer to stop without a Google that is connected and only did not answer", () => {
+      const slow = { google: "unreadable", paused_at: PAUSED, copied: 2, to_add: 0 } as const;
+      const out = draw(back({ ...slow, can_leave: false }));
+      expect(button(out, m.back.leave)).toBeUndefined();
+      expect(out).not.toContain(esc(m.back.leaveNote));
+      expect(out).toContain(esc(m.back.unreadable.connected));
+      expect(button(out, m.again)).toBeDefined();
+      expect(out).toContain(href("integrations"));
+      expect(button(out, m.back.stay)).toBeDefined();
+      // The connection itself is gone: to stop without it is open.
+      const gone = draw(back({ ...slow, can_leave: true }));
+      expect(button(gone, m.back.leave)).toBeDefined();
+      expect(gone).not.toContain(esc(m.back.unreadable.connected));
+    });
+
+    it("the question before stopping counts those that are not in Google, and says that the others stay", () => {
+      const asked = (view: Partial<BackView>) => {
+        dialog.props = null;
+        draw(back({ google: "none", to_add: 0, can_leave: true, ...view }));
+        return html(locale, <p>{dialog.props!.description as React.ReactNode}</p>);
+      };
+      const some = asked({ total: 12, copied: 5, paused_at: PAUSED });
+      expect(some).toMatch(/7[^0-9]*5/);
+      expect(some).not.toContain("12");
+      const all = asked({ total: 5, copied: 5, paused_at: PAUSED });
+      expect(all).not.toContain(esc(m.back.leaveDialog.none));
+      expect(asked({ total: 0 })).toContain(esc(m.back.leaveDialog.none));
+    });
   });
 
   it("says each end, and where to go from there", () => {
-    expect(draw({ at: "done", to: "own", left: false })).toContain(esc(m.own.done.text));
-    expect(draw({ at: "done", to: "google", left: false })).toContain(esc(m.back.done.text));
-    const left = draw({ at: "done", to: "google", left: true });
+    expect(draw({ at: "done", to: "own", left: false, behind: null })).toContain(
+      esc(m.own.done.text),
+    );
+    expect(draw({ at: "done", to: "google", left: false, behind: null })).toContain(
+      esc(m.back.done.text),
+    );
+    const left = draw({ at: "done", to: "google", left: true, behind: null });
     expect(left).toContain(esc(m.back.done.leftText));
     expect(left).not.toContain(esc(m.back.done.text));
+  });
+
+  it("in our diary: names what did not move, from the list that was pressed", () => {
+    const behind = { gone: [row("g", "גילה")], not_read: [row("n", "ניצה")] };
+    const out = draw({ at: "done", to: "own", left: false, behind });
+    for (const [group, name, text] of [
+      ["gone", "גילה", m.own.done.goneText],
+      ["not_read", "ניצה", m.own.done.notReadText],
+    ] as const) {
+      const part = out.split(`data-group="${group}"`)[1]!;
+      const list = part.slice(0, part.indexOf("</ul>"));
+      for (const one of [name, "פן", "10:00", esc(text)]) expect(list).toContain(one);
+    }
+    expect(out).toContain(esc(m.own.done.keep));
+    const none = draw({ at: "done", to: "own", left: false, behind: { gone: [], not_read: [] } });
+    expect(none).not.toContain(esc(m.own.done.keep));
   });
 
   it("says what 'stay' left in Google, by name", () => {
@@ -447,10 +634,49 @@ describe.each(["he", "en"] as const)("the switch of diaries in %s", (locale) => 
       expect(part.slice(0, part.indexOf("</ul>"))).toContain(name);
     }
     expect(button(out, m.back.stayed.again)).toBeDefined();
+    expect(out).toContain(esc(m.back.stayed.moved));
     const empty = { left: [], edited: [], unknown: [] };
     const clean = draw({ at: "stayed", stay: empty, notice: null });
     expect(clean).toContain(esc(m.back.stayed.clean));
     expect(button(clean, m.back.stayed.again)).toBeUndefined();
     expect(draw({ at: "stayed", stay: null, notice: null })).toContain(esc(m.back.stayed.unsure));
+  });
+});
+
+// No DOM in these tests: what the effect after each answer does is called with stand-ins. The browser suite has the rest.
+describe("where the focus goes after an answer", () => {
+  const element = () => ({ focus: vi.fn(), scrollIntoView: vi.fn() });
+  const page = (said: ReturnType<typeof element> | null, title = element()) => ({
+    said,
+    title,
+    main: {
+      querySelector: (what: string) => (what === "h1" ? title : said),
+    } as unknown as HTMLElement,
+  });
+  const at = (tagName: string) => ({ tagName }) as Element;
+
+  it("a list that changed is seen first, also when the button is on again and has the focus", () => {
+    const { main, said } = page(element());
+    focusSaid(main, at("BUTTON"), true);
+    expect(said!.focus).toHaveBeenCalledTimes(1);
+    expect(said!.scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it("anything else takes the focus only when it has no place, and the title when nothing is said", () => {
+    const { main, said } = page(element());
+    focusSaid(main, at("BUTTON"), false);
+    expect(said!.focus).not.toHaveBeenCalled();
+    focusSaid(main, at("BODY"), false);
+    expect(said!.focus).toHaveBeenCalledTimes(1);
+    const empty = page(null);
+    focusSaid(empty.main, at("BODY"), false);
+    expect(empty.title.focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("is a must for what the owner had not seen, both ways", () => {
+    expect(mustSee(own(seenWith(), { changed: true }))).toBe(true);
+    expect(mustSee(own(seenWith()))).toBe(false);
+    expect(mustSee(back({}, { fresh: ["event-r"] }))).toBe(true);
+    expect(mustSee(back())).toBe(false);
   });
 });

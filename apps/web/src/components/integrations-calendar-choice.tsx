@@ -141,6 +141,13 @@ export function CalendarChoice({
                 <a href={href(diaryPath(businessId))}>{t("openDiary")}</a>
               </Button>
             )}
+            {/* After going back to Google the appointments of our diary stay in it to read (T354). Whether any are ahead,
+                or there ever were, is not known here; the page itself says so when there are none. */}
+            {mode === "google" && (
+              <a href={href(diaryPath(businessId))} className={LINK} data-read-diary>
+                {t("readDiary")}
+              </a>
+            )}
             <a href={href(staffPath(businessId))} className={LINK}>
               {t("staff")}
             </a>

@@ -18,6 +18,7 @@ export type BackAppointment = Schemas["BackAppointment"];
 export type BackChoice = Schemas["BackChoice"];
 export type BackStep = Schemas["BackStep"];
 export type BackStay = Schemas["BackStay"];
+export type BackFinish = Schemas["BackFinishRequest"];
 
 // Every call may read Google (20 seconds), wait for a booking that is being made (10) and read again, or copy one batch
 // (about 35). Shorter than this, and the answer of work that was done would be lost.
@@ -39,6 +40,7 @@ const REASONS = [
   "no_google",
   "not_paused",
   "not_confirmed",
+  "google_connected",
 ] as const;
 export type SwitchReason = (typeof REASONS)[number];
 
@@ -105,7 +107,11 @@ const list = (body: Record<string, unknown>) =>
     : null;
 
 const back = (body: Record<string, unknown>) =>
-  typeof body.total === "number" && Array.isArray(body.conflicts) && Array.isArray(body.removals)
+  typeof body.total === "number" &&
+  typeof body.time_off === "number" &&
+  typeof body.can_leave === "boolean" &&
+  Array.isArray(body.conflicts) &&
+  Array.isArray(body.removals)
     ? (body as BackView)
     : null;
 
@@ -148,7 +154,7 @@ export const startBack = (accessToken: string, businessId: string, options: Opti
 export const copyBack = (
   accessToken: string,
   businessId: string,
-  request: Schemas["BackCopyRequest"],
+  request: Pick<Schemas["BackCopyRequest"], "after" | "choices">,
   options: Options = {},
 ) =>
   call(
@@ -164,11 +170,12 @@ export const copyBack = (
     request,
   );
 
-// Null: it changed. A view: what is still missing in Google, and the mode is as it was.
+// Null: it changed. A view: what is still missing in Google, or would be removed there and is not in `removals`; the
+// mode is as it was.
 export async function finishBack(
   accessToken: string,
   businessId: string,
-  choices: BackChoice[],
+  request: BackFinish,
   options: Options = {},
 ): Promise<{ status: "ok"; incomplete: BackView | null } | SwitchFailure> {
   const result = await call(
@@ -182,7 +189,7 @@ export async function finishBack(
       const incomplete = isRecord(body.view) ? back(body.view) : null;
       return incomplete && { incomplete };
     },
-    { choices },
+    request,
   );
   return result.status === "ok" ? { status: "ok", ...result.value } : result;
 }

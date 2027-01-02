@@ -92,18 +92,21 @@ export function choicesFor(seen: Seen, people: Person[], before?: Choices): Choi
 // many are no longer there.
 export type Difference = { fresh: string[]; changed: string[]; left: number };
 
+export const isDifferent = ({ fresh, changed, left }: Difference) =>
+  fresh.length + changed.length + left > 0;
+
 const entries = (seen: Seen) =>
   new Map<string, string>([
     ...(["appointments", "removed", "cancelled_here", "gone", "not_read"] as const).flatMap(
       (name) =>
         seen[name].map((one): [string, string] => [
           one.id,
-          [name, one.starts_at, one.ends_at].join("|"),
+          [name, one.starts_at, one.ends_at, one.too_long].join("|"),
         ]),
     ),
     ...seen.events.map((one: SwitchEvent): [string, string] => [
       one.key,
-      [one.title, one.starts_at, one.ends_at, one.times].join("|"),
+      [one.title, one.starts_at, one.ends_at, one.all_day, one.times].join("|"),
     ]),
   ]);
 
@@ -174,6 +177,21 @@ export const decisions = (conflicts: BackAppointment[], keeps: Keeps): BackChoic
       : [];
   });
 
+// What the page has to show before the next press: removals and questions that the owner was not shown. By event for a
+// removal, by version for a question. A view without Google showed no list, so the first one after it is not "new".
+type Asked = Pick<BackView, "google" | "removals" | "conflicts">;
+export const removalKeys = ({ removals }: Pick<BackView, "removals">) =>
+  removals.flatMap(({ event_id }) => (event_id ? [event_id] : []));
+const askedKeys = (view: Pick<BackView, "removals" | "conflicts">) => [
+  ...removalKeys(view),
+  ...view.conflicts.map(keepKey),
+];
+export const unseenIn = (shown: Asked, now: Asked) => {
+  if (shown.google !== "read") return [];
+  const old = new Set(askedKeys(shown));
+  return askedKeys(now).filter((key) => !old.has(key));
+};
+
 export type Progress = { copied: number; total: number };
 export type CopyEnd =
   | { status: "switched" }
@@ -192,15 +210,20 @@ export type CopyCalls = {
 };
 
 // The whole way back: the pause, batch after batch, and the change itself only when nothing was left behind. Each part
-// is safe to ask for again, so "try again" and a page opened anew run the same.
+// is safe to ask for again, so "try again" and a page opened anew run the same. `shown`: what the owner pressed on. When
+// something else would be removed or has to be asked by now, it stops and says so before anything is copied.
 export async function copyToGoogle(
   calls: CopyCalls,
+  shown: Asked,
   keeps: Keeps,
   here: () => boolean,
   onProgress: (progress: Progress) => void,
 ): Promise<CopyEnd> {
   const started = await calls.start();
   if (started.status !== "started") return { status: "problem", problem: started };
+  if (unseenIn(shown, started.view).length > 0) {
+    return { status: "stopped", failed: [], view: started.view };
+  }
   const failed: BackAppointment[] = [];
   let open = undecided(started.view.conflicts, keeps).length;
   let kept = 0;

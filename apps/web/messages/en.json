@@ -3325,7 +3325,7 @@
       "mode_refused": "Our diary cannot be switched on here.",
       "error": "Something went wrong. Try again.",
       "unblocked": "The block was removed.",
-      "paused": "The diary is paused while its appointments are copied to Google, so nothing was saved. Finish or stop the switch on the connections screen."
+      "paused": "Nothing was saved, because the diary is paused: the copy of its appointments to Google started and has not finished. It goes on only from the page of the switch, opened from the connections screen, and the business owner or an administrator has to finish it."
     },
     "mode": {
       "title": "The calendar for appointments",
@@ -3361,14 +3361,15 @@
       "openDiary": "Open the diary",
       "canUnknown": "What the receptionist does in this calendar when it is in use",
       "goOn": "Go on with going back to Google",
-      "toDraft": "Check the draft"
+      "toDraft": "Check the draft",
+      "readDiary": "Our diary, to read"
     },
     "day": {
       "pageTitle": "Diary – AI Business OS",
       "title": "Diary",
       "lead": "Each day's appointments, by person.",
       "loadError": "We couldn't load the diary.",
-      "google": "This business books through Google Calendar, so there is no diary here.",
+      "google": "This business books through Google Calendar, and our diary has no appointments ahead to read.",
       "readOnly": "You can only view the diary.",
       "previous": "Previous day",
       "next": "Next day",
@@ -3404,9 +3405,10 @@
       "timeOff": "Blocked time and time off on this day",
       "when": "{day}, {from} to {to}",
       "gift": "Gift",
-      "paused": "The diary is paused: its appointments are being copied to Google. Until that ends, appointments cannot be booked or changed here, and the receptionist takes messages.",
+      "paused": "The diary is paused. The copy of its appointments to Google started and has not finished, and it goes on only from the page of the switch. Until then appointments cannot be booked or changed here, and the receptionist takes messages.",
       "toSwitch": "To finish the switch",
-      "before": "Appointments are booked in Google Calendar now. These are the ones that were in our diary, to read only. What changed in Google since is not shown here."
+      "before": "Appointments are booked in Google Calendar now. These are the ones that were in our diary, to read only. What changed in Google since is not shown here.",
+      "pausedOthers": "The diary is paused. The copy of its appointments to Google started and has not finished, and only the business owner or an administrator can finish it. Until then appointments cannot be booked or changed here, and the receptionist takes messages."
     },
     "appointment": {
       "title": "Appointment",
@@ -3997,12 +3999,12 @@
           "tooLong": "It cannot be brought back: in Google it is now a whole day or more than 24 hours."
         },
         "removed": {
-          "title": "Deleted in Google ({count})",
-          "text": "These are in our diary, and their event was deleted in Google. The switch cancels them here too."
+          "title": "Not found in Google, and will be cancelled here ({count})",
+          "text": "These are in our diary, and their event is no longer in the Google Calendar that is connected now. Usually that means you deleted it. The switch cancels them here too. If you changed the Google account, connect the earlier one first."
         },
         "gone": {
           "title": "No longer in Google ({count})",
-          "text": "The receptionist booked these, but the event was deleted from Google. They will not move. If one still stands, add it to our diary after the switch."
+          "text": "The receptionist booked these, but their event is not in the Google Calendar that is connected now: it was deleted, or it is in another account. They will not move. If one still stands, add it to our diary after the switch."
         },
         "notRead": {
           "title": "We could not check these in Google ({count})",
@@ -4024,7 +4026,7 @@
         "tooLong": "{count, plural, one {One appointment is too long. Fix its hours in Google, then press \"Check again\".} other {# appointments are too long. Fix their hours in Google, then press \"Check again\".}}",
         "ready": "Everything is ready for the switch.",
         "changedTitle": "Something changed, so you have not switched yet.",
-        "changedText": "This is the list as it is now. What you chose before is kept. Check what is marked and press again.",
+        "changedText": "This is the list as it is now. What you chose before is kept. Check it and press again.",
         "changedLeft": "{count, plural, one {One thing is no longer on the list.} other {# things are no longer on the list.}}",
         "row": {
           "event_too_long": "In Google this event is a whole day, or more than 24 hours. An appointment cannot be that long.",
@@ -4035,8 +4037,14 @@
         "done": {
           "title": "You switched to our diary",
           "text": "The receptionist books in it from now on. Write the appointments you make yourselves there too.",
-          "open": "Open the diary"
-        }
+          "open": "Open the diary",
+          "gone": "{count, plural, one {One appointment did not move, because we did not find it in Google} other {# appointments did not move, because we did not find them in Google}}",
+          "goneText": "If one on the list still stands, add it to the diary by hand.",
+          "notRead": "{count, plural, one {One appointment we could not check} other {# appointments we could not check}}",
+          "notReadText": "Look for each one in the diary. One that is not there did not move, and has to be added to the diary by hand.",
+          "keep": "This list is shown only here. Go through it before you close the page."
+        },
+        "changedMarked": "{count, plural, one {One thing is new or different, and it is marked on the list.} other {# things are new or different, and they are marked on the list.}}"
       },
       "back": {
         "lead": "First the appointments ahead are copied to Google, and only when all are there you switch.",
@@ -4073,7 +4081,7 @@
         "after": {
           "one": "The receptionist books one appointment at a time, not one for each team member",
           "alone": "Customers cannot move or cancel by themselves",
-          "kept": "The diary, the team and the rules stay here to read",
+          "kept": "The diary stays here to read. The team and the rules are kept, and you can go on editing them",
           "safe": "No customer gets a message about the switch"
         },
         "press": "Copy and go back to Google",
@@ -4094,15 +4102,16 @@
           "messages": "The receptionist takes messages until you choose. No appointment was lost.",
           "again": "Try again",
           "goOn": "Go on with the copy",
-          "stayNote": "If you stay, the receptionist books here again, and we remove from Google the copies we just made."
+          "stayNote": "If you stay, the receptionist books here again, and we remove from Google the copies we just made. An event that was already there and that we moved stays at its new time, as in our diary."
         },
         "none": {
           "title": "Google Calendar is not connected.",
-          "text": "{count, plural, =0 {There are no appointments ahead to copy. Without a connection the receptionist cannot book in Google.} one {Without a connection there is nowhere to copy the appointment ahead.} other {Without a connection there is nowhere to copy the # appointments ahead.}}"
+          "text": "{count, plural, =0 {There are no appointments ahead left to copy. Without a connection the receptionist cannot book in Google.} one {Without a connection there is nowhere to copy one appointment ahead.} other {Without a connection there is nowhere to copy # appointments ahead.}}"
         },
         "unreadable": {
           "title": "We could not read your Google Calendar.",
-          "text": "Google may not have answered just now, or it has to be reconnected. Until then no appointment can be copied."
+          "text": "Google may not have answered just now, or it has to be reconnected. Until then no appointment can be copied.",
+          "connected": "You cannot stop without Google while it is connected: the receptionist would book there without knowing of the appointments that are only here. Check again in a moment, or stay in our diary."
         },
         "connect": "Connect Google Calendar",
         "reconnect": "Check the connection",
@@ -4110,12 +4119,14 @@
         "leaveNote": "If you stop without Google, the receptionist takes messages and does not book. The diary and its appointments stay here to read.",
         "leaveDialog": {
           "title": "Stop without Google?",
-          "copied": "{count, plural, =0 {There are no appointments ahead in our diary.} one {The appointment ahead in our diary will not be copied to Google.} other {The # appointments ahead in our diary will not be copied to Google.}}",
+          "copied": "{count, plural, one {One appointment ahead in our diary will not be copied to Google.} other {# appointments ahead in our diary will not be copied to Google.}}",
           "messages": "The receptionist will take messages and not book.",
           "old": "Appointments you moved or cancelled in our diary stay in Google at their old time.",
-          "later": "When Google is connected again, she will book in it without knowing of appointments that are only here.",
+          "later": "When Google is connected again, she will book in it without knowing of appointments and blocked times that are only here.",
           "confirm": "Stop without Google",
-          "cancel": "Cancel"
+          "cancel": "Cancel",
+          "none": "There are no appointments ahead in our diary.",
+          "already": "{count, plural, one {One appointment was already copied, and stays in Google.} other {# appointments were already copied, and stay in Google.}}"
         },
         "done": {
           "title": "You are back in Google Calendar",
@@ -4141,14 +4152,21 @@
             "title": "May still show up in Google ({count})",
             "text": "Google did not answer the request to copy. Check again in a few minutes."
           },
-          "again": "Remove and check again"
-        }
+          "again": "Remove and check again",
+          "moved": "If we moved an event that was already in Google, it stays there at its new time, as in our diary."
+        },
+        "unseenTitle": "There are things here you have not seen yet, so you have not switched.",
+        "unseenText": "{count, plural, one {One new thing is marked on the list.} other {# new things are marked on the list.}} Check what will happen in Google and press again.",
+        "timeOff": "{count, plural, one {One blocked time in our diary does not go to Google, and the receptionist may book in it. Write it in Google first.} other {# blocked times in our diary do not go to Google, and the receptionist may book in them. Write them in Google first.}}",
+        "toRemove": "{count, plural, one {One event of a cancelled appointment will be removed from Google at the end, after all the appointments were copied.} other {# events of cancelled appointments will be removed from Google at the end, after all the appointments were copied.}}",
+        "waiting": "{count, plural, one {One was changed in Google, and waits for your choice.} other {# were changed in Google, and wait for your choice.}}"
       },
       "problems": {
         "lost": {
           "own": "There was no answer, so we checked: you have not switched, and the receptionist books in Google. You can try again.",
           "google": "There was no answer, so we checked: you have not switched, and you are still in our diary. You can try again.",
-          "stay": "There was no answer, so we checked: the copy is still paused, and the receptionist takes messages. You can try again."
+          "stay": "There was no answer, so we checked: the copy is still paused, and the receptionist takes messages. You can try again.",
+          "ownNoGoogle": "There was no answer, so we checked: you have not switched. You can try again."
         },
         "lostUnknown": "There was no answer, and we still do not know if you switched. Press \"Check again\".",
         "elsewhere": "Things changed meanwhile, maybe from another window. This is how it stands now.",
@@ -4176,10 +4194,13 @@
           "same_hour_here": "Our diary already has an appointment with the same person at this time. The one that clashes is marked on the list.",
           "no_google": "Google Calendar is no longer connected.",
           "not_paused": "The copy was stopped meanwhile, maybe from another window.",
-          "not_confirmed": "Stopping without Google needs your confirmation."
+          "not_confirmed": "Stopping without Google needs your confirmation.",
+          "google_connected": "Google Calendar is connected, so you cannot stop without it: the receptionist would book there without knowing of the appointments that are only here. Nothing was changed."
         },
         "toIntegrations": "To the connections screen"
-      }
+      },
+      "listReady": "The check is done, and the list is ready.",
+      "checked": "The check is done."
     }
   }
 }

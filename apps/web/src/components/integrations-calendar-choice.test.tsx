@@ -75,6 +75,10 @@ describe.each(["he", "en"] as const)("the choice of a calendar in %s", (locale) 
     expect(switches(google.google)).toEqual([]);
     expect(switches(google.own)).toEqual(["own"]);
     expect(google.own).not.toContain(esc(m.openDiary));
+    // What was in our diary before going back to Google is read there.
+    expect(google.own).toMatch(
+      new RegExp(`href="[^"]*/businesses/${ID}/diary"[^>]*>${esc(m.readDiary)}<`),
+    );
 
     const own = draw("own");
     expect(uses(own.google)).toEqual(["other"]);
@@ -82,6 +86,7 @@ describe.each(["he", "en"] as const)("the choice of a calendar in %s", (locale) 
     expect(switches(own.google)).toEqual(["google"]);
     expect(switches(own.own)).toEqual([]);
     expect(own.own).toContain(esc(m.openDiary));
+    expect(own.out).not.toContain(esc(m.readDiary));
   });
 
   it.each([

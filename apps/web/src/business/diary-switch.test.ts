@@ -13,6 +13,7 @@ import {
   pressOf,
   seenOf,
   undecided,
+  unseenIn,
   type CopyCalls,
   type Keeps,
 } from "./diary-switch";
@@ -139,6 +140,15 @@ describe("to our diary", () => {
       left: 1,
     });
   });
+
+  it("an appointment or an event that became a whole day is a change, at the same hours too", () => {
+    const before = seen({ appointments: [appointment("a")], events: [event("e")] });
+    const after = seen({
+      appointments: [appointment("a", { too_long: true })],
+      events: [event("e", { all_day: true })],
+    });
+    expect(differenceOf(before, after)).toEqual({ fresh: [], changed: ["a", "e"], left: 0 });
+  });
 });
 
 describe("back to Google", () => {
@@ -167,6 +177,8 @@ describe("back to Google", () => {
     to_move: 0,
     removals: [],
     conflicts: [],
+    time_off: 0,
+    can_leave: false,
     ...over,
   });
   const step = (over: Partial<BackStep> = {}): BackStep => ({
@@ -210,7 +222,7 @@ describe("back to Google", () => {
   it("copies batch after batch, and changes only after the last one", async () => {
     const run = calls([step({ after: "x", copied: 1 }), step()]);
     const shown = vi.fn();
-    expect(await copyToGoogle(run, {}, always, shown)).toEqual({ status: "switched" });
+    expect(await copyToGoogle(run, view(), {}, always, shown)).toEqual({ status: "switched" });
     expect(run.copy.mock.calls).toEqual([[null], ["x"]]);
     expect(shown.mock.calls.map(([one]) => one.copied)).toEqual([1, 2]);
     expect(run.finish).toHaveBeenCalledTimes(1);
@@ -219,7 +231,7 @@ describe("back to Google", () => {
   it("goes on after a failed one, names it, and does not change", async () => {
     const failed = row("a");
     const run = calls([step({ after: "x", copied: 0, failed: [failed] }), step({ copied: 1 })]);
-    expect(await copyToGoogle(run, {}, always, vi.fn())).toEqual({
+    expect(await copyToGoogle(run, view(), {}, always, vi.fn())).toEqual({
       status: "stopped",
       failed: [failed],
       view: null,
@@ -231,20 +243,23 @@ describe("back to Google", () => {
   it("does not change while something was changed in Google and the owner has not said", async () => {
     const changed = row("a");
     const open = calls([step({ copied: 1, conflicts: [changed] })]);
-    expect(await copyToGoogle(open, {}, always, vi.fn())).toMatchObject({ status: "stopped" });
+    expect(await copyToGoogle(open, view(), {}, always, vi.fn())).toMatchObject({
+      status: "stopped",
+    });
     expect(open.finish).not.toHaveBeenCalled();
 
     const shown = vi.fn();
     const said = calls([step({ copied: 1, conflicts: [changed] })]);
     const keeps: Keeps = { [keepKey(changed)]: "google" };
-    expect(await copyToGoogle(said, keeps, always, shown)).toEqual({ status: "switched" });
+    const asked = view({ conflicts: [changed] });
+    expect(await copyToGoogle(said, asked, keeps, always, shown)).toEqual({ status: "switched" });
     expect(shown).toHaveBeenLastCalledWith({ copied: 2, total: 2 });
   });
 
   it("stops when nobody looks at the page any more", async () => {
     const run = calls([step({ after: "x", copied: 1 }), step()]);
     const here = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
-    expect(await copyToGoogle(run, {}, here, vi.fn())).toEqual({ status: "left" });
+    expect(await copyToGoogle(run, view(), {}, here, vi.fn())).toEqual({ status: "left" });
     expect(run.copy).toHaveBeenCalledTimes(1);
     expect(run.finish).not.toHaveBeenCalled();
   });
@@ -252,7 +267,10 @@ describe("back to Google", () => {
   it.each(["start", "copy", "finish"] as const)("says what went wrong in %s", async (part) => {
     const problem = { status: "unavailable" } as const;
     const run = { ...calls([step()]), [part]: vi.fn(async () => problem) };
-    expect(await copyToGoogle(run, {}, always, vi.fn())).toEqual({ status: "problem", problem });
+    expect(await copyToGoogle(run, view(), {}, always, vi.fn())).toEqual({
+      status: "problem",
+      problem,
+    });
   });
 
   it("is not over when the API says that something is missing", async () => {
@@ -261,10 +279,46 @@ describe("back to Google", () => {
       ...calls([step()]),
       finish: vi.fn(async () => ({ status: "incomplete", view: missing }) as const),
     };
-    expect(await copyToGoogle(run, {}, always, vi.fn())).toEqual({
+    expect(await copyToGoogle(run, view(), {}, always, vi.fn())).toEqual({
       status: "stopped",
       failed: [],
       view: missing,
     });
   });
+
+  it("says which removals and questions the owner was not shown", () => {
+    const series = row("s", { booked: false, google_series: true });
+    const before = view({ removals: [row("r")], conflicts: [row("a"), row("b")] });
+    const now = {
+      google: "read" as const,
+      // A removal is known by its event; a question is about one version of it.
+      removals: [row("r", { version: "9" }), row("new")],
+      conflicts: [row("a"), row("b", { version: "2" }), series],
+    };
+    expect(unseenIn(before, before)).toEqual([]);
+    expect(unseenIn(before, now)).toEqual(["event-new", "event-b|2", "event-s|1"]);
+    // Google could not be read before: this is the first list, and not a change of one.
+    expect(unseenIn(view({ google: "unreadable" }), now)).toEqual([]);
+  });
+
+  it.each([
+    ["a removal", { removals: [row("new")] }],
+    ["a change in Google", { conflicts: [row("new")] }],
+  ])(
+    "stops before anything is copied when the pause shows %s the owner has not seen",
+    async (_, over) => {
+      const now = view({ paused_at: "2027-01-05T08:00:00Z", ...over });
+      const run = {
+        ...calls([step()]),
+        start: vi.fn<CopyCalls["start"]>(async () => ({ status: "started", view: now })),
+      };
+      expect(await copyToGoogle(run, view(), {}, always, vi.fn())).toEqual({
+        status: "stopped",
+        failed: [],
+        view: now,
+      });
+      expect(run.copy).not.toHaveBeenCalled();
+      expect(run.finish).not.toHaveBeenCalled();
+    },
+  );
 });

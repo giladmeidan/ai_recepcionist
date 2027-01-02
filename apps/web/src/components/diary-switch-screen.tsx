@@ -12,8 +12,10 @@ import {
   decisions,
   differenceOf,
   inGoogle,
+  isDifferent,
   nothingLeft,
   pressOf,
+  removalKeys,
   type Choices,
   type Difference,
   type Keeps,
@@ -23,6 +25,7 @@ import {
   type Seen,
   type Stayed,
   type SwitchProblem,
+  unseenIn,
 } from "../business/diary-switch";
 import {
   copyBackAction,
@@ -45,6 +48,7 @@ import { LinkButton, NameList, SwitchNotice, type Notice } from "./diary-switch-
 // that things changed, the state is read again before anything is said. Nothing chosen here is kept in the address.
 
 type Target = "own" | "google";
+type Behind = Pick<Seen, "gone" | "not_read">;
 
 export type View =
   | { at: "loading" }
@@ -64,10 +68,13 @@ export type View =
       view: BackView;
       keeps: Keeps;
       failed: BackAppointment[];
+      // What the owner was not shown before the last press (`unseenIn`): marked, and it has to be pressed again.
+      fresh: string[];
       notice: Notice | null;
     }
   | { at: "copying"; progress: Progress | null }
-  | { at: "done"; to: Target; left: boolean }
+  // `behind`: what the list that was pressed named and the move did not bring.
+  | { at: "done"; to: Target; left: boolean; behind: Behind | null }
   // Null: no answer said what became of the copies.
   | { at: "stayed"; stay: Stayed | null; notice: Notice | null };
 
@@ -81,10 +88,19 @@ const STALE = [
   "no_google",
   "not_paused",
   "google_unreadable",
+  "google_connected",
 ];
 const isStale = (problem: SwitchProblem) =>
   problem.status === "unavailable" ||
   (problem.status === "refused" && STALE.includes(problem.reason));
+
+// In our diary now, with what the list that was pressed said will not move.
+const doneFrom = (before: View): View => ({
+  at: "done",
+  to: "own",
+  left: false,
+  behind: before.at === "own" ? before.seen : null,
+});
 
 // An action's answer. Null: the browser is on its way elsewhere (sign-in), and there is nothing to do here.
 async function answerOf<T>(call: Promise<T>): Promise<T | { status: "unavailable" } | null> {
@@ -98,6 +114,19 @@ async function answerOf<T>(call: Promise<T>): Promise<T | { status: "unavailable
     }
     return { status: "unavailable" };
   }
+}
+
+// What is not as the owner saw it when they pressed. It is the first thing to read, for the next press accepts it.
+export const mustSee = (view: View) =>
+  (view.at === "own" && view.changed) || (view.at === "back" && view.fresh.length > 0);
+
+// To what is said now (`data-said`), or to the title. Where the focus still has a place it stays, unless this must be
+// seen: a button that is on again takes the focus back (`useFocusBack`) and can be far below the notice.
+export function focusSaid(main: HTMLElement, active: Element, must: boolean) {
+  if (!must && active.tagName !== "BODY") return;
+  const said = main.querySelector<HTMLElement>("[data-said]") ?? main.querySelector("h1");
+  said?.focus({ preventScroll: must });
+  if (must) said?.scrollIntoView({ block: "center" });
 }
 
 export function DiarySwitchScreen({
@@ -117,18 +146,18 @@ export function DiarySwitchScreen({
   const here = useStillHere();
   const [view, setView] = useState<View>({ at: "loading" });
   const [busy, setBusy] = useState<Busy>(null);
-  // When what the owner pressed is gone or off, the focus goes to what took its place (`data-said`), or to the title.
-  const [told, setTold] = useState(0);
+  // When what the owner pressed is gone or off, the focus goes to what took its place. Each answer is told once.
+  const [told, setTold] = useState<{ must: boolean } | null>(null);
   const main = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (told === 0 || (document.activeElement ?? document.body) !== document.body) return;
-    const said = main.current?.querySelector<HTMLElement>("[data-said]");
-    (said ?? main.current?.querySelector("h1"))?.focus();
+    if (told !== null && main.current !== null) {
+      focusSaid(main.current, document.activeElement ?? document.body, told.must);
+    }
   }, [told]);
   const show = (next: View) => {
     setView(next);
     setBusy(null);
-    setTold((now) => now + 1);
+    setTold({ must: mustSee(next) });
   };
 
   // What stands now, as a view. `pressed`: what was asked for before, if anything was.
@@ -141,21 +170,25 @@ export function DiarySwitchScreen({
     if (now === null) return null;
     const notice = pressed?.notice ?? null;
     if (now.status === "to_own") {
-      if (pressed?.want === "google") return { at: "done", to: "google", left: !!pressed.left };
+      if (pressed?.want === "google") {
+        return { at: "done", to: "google", left: !!pressed.left, behind: null };
+      }
       const old = before.at === "own" ? before : null;
       const { seen, people } = now;
+      const difference = old ? differenceOf(old.seen, seen) : null;
       return {
         at: "own",
         seen,
         people,
         choices: choicesFor(seen, people, old?.choices),
-        difference: old ? differenceOf(old.seen, seen) : null,
-        changed: false,
+        difference,
+        // After a press that did nothing, what is new since then must not be accepted unseen by the next one.
+        changed: pressed !== null && difference !== null && isDifferent(difference),
         notice,
       };
     }
     if (now.status === "back") {
-      if (pressed?.want === "own") return { at: "done", to: "own", left: false };
+      if (pressed?.want === "own") return doneFrom(before);
       if (pressed?.stay && now.view.paused_at === null) {
         return { at: "stayed", stay: null, notice: null };
       }
@@ -164,6 +197,7 @@ export function DiarySwitchScreen({
         view: now.view,
         keeps: before.at === "back" ? before.keeps : {},
         failed,
+        fresh: before.at === "back" ? unseenIn(before.view, now.view) : [],
         notice,
       };
     }
@@ -221,7 +255,7 @@ export function DiarySwitchScreen({
       pressSwitchAction(form({ press: JSON.stringify(pressOf(view.seen, view.choices)) })),
     );
     if (done === null) return;
-    if (done.status === "switched") return show({ at: "done", to: "own", left: false });
+    if (done.status === "switched") return show(doneFrom(view));
     if (done.status === "changed") {
       const { seen, people } = done;
       return show({
@@ -250,14 +284,16 @@ export function DiarySwitchScreen({
       return answer ?? lost;
     };
     const choices = JSON.stringify(decisions(before.view.conflicts, keeps));
+    const removals = JSON.stringify(removalKeys(before.view));
     setView({ at: "copying", progress: null });
-    setTold((now) => now + 1);
+    setTold({ must: false });
     const end = await copyToGoogle(
       {
         start: () => call(startBackAction(form())),
         copy: (after) => call(copyBackAction(form({ after: after ?? "", choices }))),
-        finish: () => call(finishBackAction(form({ choices }))),
+        finish: () => call(finishBackAction(form({ choices, removals }))),
       },
+      before.view,
       keeps,
       here,
       (progress) => {
@@ -270,12 +306,21 @@ export function DiarySwitchScreen({
       },
     );
     if (leaving || end.status === "left") return;
-    if (end.status === "switched") return show({ at: "done", to: "google", left: false });
+    if (end.status === "switched") {
+      return show({ at: "done", to: "google", left: false, behind: null });
+    }
     if (end.status === "stopped") {
       const next: View | null =
         end.view === null
           ? await load(before, null, end.failed)
-          : { at: "back", view: end.view, keeps, failed: end.failed, notice: null };
+          : {
+              at: "back",
+              view: end.view,
+              keeps,
+              failed: end.failed,
+              fresh: unseenIn(before.view, end.view),
+              notice: null,
+            };
       if (next !== null) show(next);
       return;
     }
@@ -294,7 +339,9 @@ export function DiarySwitchScreen({
     setBusy("leave");
     const done = await answerOf(leaveAction(form()));
     if (done === null) return;
-    if (done.status === "switched") return show({ at: "done", to: "google", left: true });
+    if (done.status === "switched") {
+      return show({ at: "done", to: "google", left: true, behind: null });
+    }
     await settle(view, done, "google", "google", { left: true });
   };
 
@@ -375,6 +422,17 @@ export function SwitchView({
   return (
     <main ref={main} className="flex min-w-0 flex-col gap-6" data-switch={view.at}>
       <PageHeader title={t(`title.${to}`)} description={lead} titleProps={{ tabIndex: -1 }} />
+      {/* Always in the page, so a screen reader hears that the wait is over. What has words or the focus of its own is
+          not said twice. */}
+      <p role="status" className="sr-only" data-ready>
+        {busy === "again"
+          ? null
+          : view.at === "own" && !closed && !view.changed
+            ? t("listReady")
+            : view.at === "back" && view.view.paused_at === null && view.fresh.length === 0
+              ? t("checked")
+              : null}
+      </p>
       <div className="flex flex-col gap-4">
         {view.at === "loading" && (
           <Card className="flex flex-col gap-3" aria-busy="true">
@@ -436,6 +494,7 @@ export function SwitchView({
             timeZone={timeZone}
             view={view.view}
             failed={view.failed}
+            fresh={view.fresh}
             keeps={view.keeps}
             notice={view.notice}
             busy={busy === "press" ? null : busy}
@@ -447,7 +506,15 @@ export function SwitchView({
           />
         )}
         {view.at === "copying" && <CopyRunning progress={view.progress} />}
-        {view.at === "done" && <Done businessId={businessId} to={view.to} left={view.left} />}
+        {view.at === "done" && (
+          <Done
+            businessId={businessId}
+            timeZone={timeZone}
+            to={view.to}
+            left={view.left}
+            behind={view.behind}
+          />
+        )}
         {view.at === "stayed" && (
           <StayedHere
             businessId={businessId}
@@ -465,12 +532,14 @@ export function SwitchView({
 
 function Changed({ difference }: { difference: Difference | null }) {
   const t = useTranslations("Diary.switch.own");
+  const marked = difference === null ? 0 : difference.fresh.length + difference.changed.length;
   return (
     <Card className="flex flex-col gap-1 border-warning/50 bg-warning-soft text-sm" data-changed>
       <h2 tabIndex={-1} className="self-start font-semibold text-warning" data-said>
         {t("changedTitle")}
       </h2>
       <p>{t("changedText")}</p>
+      {marked > 0 && <p>{t("changedMarked", { count: marked })}</p>}
       {difference !== null && difference.left > 0 && (
         <p>{t("changedLeft", { count: difference.left })}</p>
       )}
@@ -478,7 +547,20 @@ function Changed({ difference }: { difference: Difference | null }) {
   );
 }
 
-function Done({ businessId, to, left }: { businessId: string; to: Target; left: boolean }) {
+function Done({
+  businessId,
+  timeZone,
+  to,
+  left,
+  behind,
+}: {
+  businessId: string;
+  timeZone: string;
+  to: Target;
+  left: boolean;
+  behind: Behind | null;
+}) {
+  const own = useTranslations("Diary.switch.own.done");
   const t = useTranslations(to === "own" ? "Diary.switch.own.done" : "Diary.switch.back.done");
   const words = useTranslations("Diary.switch");
   return (
@@ -487,6 +569,29 @@ function Done({ businessId, to, left }: { businessId: string; to: Target; left: 
         {left ? words("back.done.leftTitle") : t("title")}
       </h2>
       <p className="text-sm">{left ? words("back.done.leftText") : t("text")}</p>
+      {behind !== null &&
+        (
+          [
+            ["gone", "gone", "goneText"],
+            ["not_read", "notRead", "notReadText"],
+          ] as const
+        ).map(([group, title, text]) =>
+          behind[group].length === 0 ? null : (
+            <div key={group} className="flex flex-col gap-2 border-t pt-3" data-group={group}>
+              <h3 className="text-sm font-semibold">
+                {own(title, { count: behind[group].length })}
+              </h3>
+              <p className="text-sm text-muted-foreground">{own(text)}</p>
+              <NameList
+                rows={behind[group].map((one) => ({ ...one, key: one.id }))}
+                timeZone={timeZone}
+              />
+            </div>
+          ),
+        )}
+      {behind !== null && behind.gone.length + behind.not_read.length > 0 && (
+        <p className="text-sm font-medium">{own("keep")}</p>
+      )}
       <div className="flex flex-wrap gap-2">
         <LinkButton path={diaryPath(businessId)} variant={to === "own" ? "primary" : "secondary"}>
           {t("open")}
@@ -524,6 +629,7 @@ function StayedHere({
         {t("title")}
       </h2>
       <p className="text-sm">{t("text")}</p>
+      <p className="text-sm">{t("moved")}</p>
       {(stay === null || clean) && <p className="text-sm">{t(clean ? "clean" : "unsure")}</p>}
       {stay !== null &&
         (["left", "unknown", "edited"] as const).map((group) =>
