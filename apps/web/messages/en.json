@@ -4244,13 +4244,13 @@
       "inactive": "(not active)",
       "noService": "A treatment that no longer exists",
       "noFitEver": "The treatment has no length or no longer exists, so no time will be found.",
-      "there": "Has an appointment on {when}",
+      "there": "Booked for {when}",
       "freeNow": "Free now:",
       "call": "Call {name}, {phone}",
       "called": "I called",
-      "calledAbout": "About {when} to {until}",
-      "calledToday": "You called today, {time}",
-      "calledOn": "You called on {day}, {time}",
+      "calledAbout": "You called about {when} to {until}",
+      "calledToday": "Last call: today, {time}",
+      "calledOn": "Last call: {day}, {time}",
       "undoCall": "Undo",
       "book": "Book",
       "move": "Move",
@@ -4307,7 +4307,6 @@
         "from": "Starts from",
         "until": "Starts before",
         "weekdays": "Days of the week",
-        "weekday": "{day}",
         "weekdaysHint": "With none marked, every day suits.",
         "problems": {
           "nameRequired": "A name is needed.",
@@ -4336,7 +4335,14 @@
         "off": "When it is off, requests are kept until their last day, and show again if you turn it on before then.",
         "open": "To the waiting list",
         "kinds": "A request is for any time that opens or for certain days, up to a month ahead, and then it is deleted by itself."
-      }
+      },
+      "rowLabel": "{press}: {name}",
+      "undoLabel": "{press}: {name}, {when}",
+      "weekdayName": "{day, select, 0 {Sunday} 1 {Monday} 2 {Tuesday} 3 {Wednesday} 4 {Thursday} 5 {Friday} other {Saturday}}",
+      "calledNext": "Marked that you called {name}. Another free time fits: {when}.",
+      "calledNone": "Marked that you called {name}. No other free time fits right now, and the row moved to \"Still waiting\".",
+      "uncalledNext": "The mark of {name} was undone. The row is in \"Fit a free time now\": {when}.",
+      "uncalledNone": "The mark of {name} was undone. No free time fits right now, and the row is in \"Still waiting\"."
     }
   }
 }

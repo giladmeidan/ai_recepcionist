@@ -129,6 +129,21 @@ describe.each(["he", "en"] as const)("the waiting list in %s", (locale) => {
     expect(has(waiting, m.undoCall)).toBe(true);
   });
 
+  it("names the customer on every button of her row", () => {
+    const called = [{ starts_at: "2027-01-09T15:00:00Z", ends_at: "2027-01-09T16:00:00Z" }];
+    const out = part(draw([row("טל", { fit: FIT, appointment: THERE, called })]), "fits");
+    const buttons = [...out.matchAll(/<(?:button|a)\b[^>]*>/g)].map(([tag]) => tag);
+    // Call, called, move, another, undo, and remove twice: one for each width.
+    expect(buttons).toHaveLength(7);
+    for (const tag of buttons) expect(tag).toMatch(/aria-label="[^"]*טל/);
+  });
+
+  it("writes weekdays with the word for a day once", () => {
+    const out = draw([row("טל", { weekdays: [0, 1] }), row("דנה", { weekdays: [6] })]);
+    expect(out).toContain(locale === "he" ? "רק בימים ראשון ושני" : "only on Sunday and Monday");
+    expect(out).toContain(locale === "he" ? "רק ביום שבת" : "only on Saturday");
+  });
+
   it("says that nothing will fit a treatment that is gone", () => {
     expect(draw([row("טל", { service_id: NOA })])).toContain(esc(m.noFitEver));
   });
