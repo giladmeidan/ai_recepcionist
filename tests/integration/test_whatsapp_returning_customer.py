@@ -299,8 +299,9 @@ async def test_a_contact_who_types_anothers_phone_learns_nothing_of_her_bookings
         "conversation_id",
         "contact_id",
         "now",
+        "in_diary",  # T354: a yes or no of the turn's calendar, no text
     ]
-    assert "phone" not in contact_bookings.UPCOMING_SQL
+    assert "phone" not in contact_bookings.UPCOMING_SQL + contact_bookings.HERE_SQL
 
 
 # --- criterion 7: several bookings ----------------------------------------------------
