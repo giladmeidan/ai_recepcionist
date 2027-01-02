@@ -291,6 +291,7 @@ def create_app(
     # else the local demo calendar, a separate one per business, when `CALENDAR_DEMO` is
     # on (`Settings` already refused it outside an explicit `APP_ENV=local`), else none:
     # booking is off and she takes a message.
+    app.state.diaries = OwnDiaries(as_job=False)  # the publish gate asks it too (T354)
     app.state.calendars = (
         calendars
         if calendars is not None
@@ -301,7 +302,7 @@ def create_app(
                 settings,
                 app.state.clock,
                 google=app.state.google,
-                diaries=OwnDiaries(as_job=False),
+                diaries=app.state.diaries,
             )
         )
     )

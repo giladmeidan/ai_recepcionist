@@ -29,7 +29,9 @@ one check and one line of `GATES`.
   off, no connection (she takes a message, and the settings line says so) or a healthy
   one: passed. Its item is `calendar_needs_reconnect`. The connection is live state,
   not the draft's: the service reads it with the rest (`integrations.connections`). A
-  rollback is never gated.
+  business that books in our own diary (T354) is as one with no connection: nothing she
+  books goes to Google. That is read through a `DiaryReader`, as below. A rollback is
+  never gated.
 - `simulation` (T306 D7, owner Q3): the scenarios the owner ran on this very draft
   passed. What the runs say is read through a `SimulationReader` (a Protocol defined
   here and implemented by the `simulation` module, so `snapshots` never imports it) and
@@ -92,7 +94,8 @@ SIMULATION_SHORT_FAILED = "simulation_short_failed"
 # The share of a run's scenarios that must have passed (the product plan's 90%).
 SIMULATION_MARK = 0.90
 
-# The business's Google Calendar connection, as `GateInputs` carries it (None: none).
+# The business's Google Calendar connection, as `GateInputs` carries it (None: none, or
+# she books in our own diary).
 type CalendarStatus = Literal["connected", "needs_reconnect"]
 # The business's own WhatsApp number, as `GateInputs` carries it (None: none, or only
 # the simulator's).
@@ -161,6 +164,14 @@ class WhatsappReader(Protocol):
     async def read(
         self, session: AsyncSession, business_id: uuid.UUID
     ) -> WhatsappStatus | None: ...
+
+
+class DiaryReader(Protocol):
+    """Read whether the business books in our own diary, in the caller's session
+    (Row-Level Security applies). Implemented by the `diary` module; `snapshots` only
+    knows this shape."""
+
+    async def in_use(self, session: AsyncSession, business_id: uuid.UUID) -> bool: ...
 
 
 @dataclass(frozen=True)

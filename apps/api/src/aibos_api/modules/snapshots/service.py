@@ -83,6 +83,7 @@ from aibos_api.modules.snapshots.document import (
     publish_blockers,
 )
 from aibos_api.modules.snapshots.gates import (
+    DiaryReader,
     GateId,
     GateInputs,
     GateResult,
@@ -568,12 +569,16 @@ async def _draft(
     business_id: uuid.UUID,
     simulation: SimulationReader | None,
     whatsapp: WhatsappReader | None = None,
+    diary: DiaryReader | None = None,
 ) -> _Draft:
     """The compiled Brain and every gate over it, from what the database says now. The
     view and the publish both call this, so they cannot differ. `simulation` says what
     the runs on this draft found (T306 D7). None is for `store_draft` alone, which looks
     at the `document` gate only: the `simulation` gate is then not meaningful.
-    `whatsapp` says what the business's own number is (T318); None reads no number."""
+    `whatsapp` says what the business's own number is (T318); None reads no number.
+    `diary` says whether she books in our own diary, where a Google connection stops
+    nothing (T354); None: as if she does not."""
+    in_diary = diary is not None and await diary.in_use(session, business_id)
     view = await get_business(session, business_id)
     brain = await read_brain(session, business_id)
     compiled = compile_document(
@@ -598,7 +603,9 @@ async def _draft(
                 if simulation is None
                 else await simulation.read(session, business_id, compiled.content_hash)
             ),
-            calendar=await connection_status(session, business_id),
+            calendar=(
+                None if in_diary else await connection_status(session, business_id)
+            ),
             whatsapp=(
                 None if whatsapp is None else await whatsapp.read(session, business_id)
             ),
@@ -639,13 +646,14 @@ async def publish_view(
     business_id: uuid.UUID,
     simulation: SimulationReader,
     whatsapp: WhatsappReader | None = None,
+    diary: DiaryReader | None = None,
 ) -> PublishView:
     """What the owner is shown before publishing: the draft's hash, each gate, what
     changes from the live version, and the history. Any member (a stranger gets
     `not_found`); nothing is written and no lock is taken, so the answer is the draft at
     the moment of the read, which `publish` checks again."""
     await require_role(session, business_id, READERS)
-    draft = await _draft(session, business_id, simulation, whatsapp)
+    draft = await _draft(session, business_id, simulation, whatsapp, diary)
     live = await _full(session, business_id, "a.snapshot_id is not null")
     history, truncated, newest = await _history(session, business_id)
     return PublishView(
@@ -675,6 +683,7 @@ async def publish(
     approved_hash: str,
     simulation: SimulationReader,
     whatsapp: WhatsappReader | None = None,
+    diary: DiaryReader | None = None,
 ) -> PublishResult:
     """Compile the Brain and, unless it equals the live version, store it as the next
     version, make it live and write `snapshot.published`.
@@ -686,7 +695,9 @@ async def publish(
     the mark since the view refuses the publish. Nothing is written either way. The
     document that equals the live one is not published again: `created` is False and
     nothing is written."""
-    return await _publish(session, business_id, approved_hash, simulation, whatsapp)
+    return await _publish(
+        session, business_id, approved_hash, simulation, whatsapp, diary
+    )
 
 
 class LocalToolRefused(RuntimeError):
@@ -720,11 +731,12 @@ async def _publish(
     approved_hash: str,
     simulation: SimulationReader | None,
     whatsapp: WhatsappReader | None = None,
+    diary: DiaryReader | None = None,
 ) -> PublishResult:
     """`publish`, or (`simulation` None) the local tool's publish without that gate."""
     await require_role(session, business_id, PUBLISHERS)
     await take_publish_lock(session, business_id)
-    draft = await _draft(session, business_id, simulation, whatsapp)
+    draft = await _draft(session, business_id, simulation, whatsapp, diary)
     compiled = draft.compiled
     if compiled.content_hash != approved_hash:
         raise PublishRefused.draft_changed()
