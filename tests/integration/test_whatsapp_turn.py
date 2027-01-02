@@ -94,6 +94,7 @@ from tests.support.booking_world import (
     FAR_TUESDAY,
     HAIRCUT,
     MONDAY_MORNING,
+    NO_RULE,
     TUESDAY,
     at,
     document,
@@ -977,7 +978,9 @@ def summing(
     buttons are the yes and the no."""
     given = {"service_id": str(HAIRCUT), "start": start, "name": name, "phone": phone}
     call = ToolCall(
-        id=f"toolu_{uuid.uuid4().hex[:8]}", name="propose_booking", input=given
+        id=f"toolu_{uuid.uuid4().hex[:8]}",
+        name="propose_booking",
+        input=NO_RULE | given,
     )
     return [asking(call), said("תודה.")]
 

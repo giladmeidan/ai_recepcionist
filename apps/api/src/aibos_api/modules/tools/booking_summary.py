@@ -18,18 +18,34 @@ be told of a booking this chat already has. All other checks of `create_booking`
 key, the claim, the live calendar, the limits, the customer's other bookings, the
 opening hours, the permission) are `booking.py`'s, unchanged.
 
+WHAT THE SALON WROTE COMES BEFORE THE SUMMARY (T395). Its rules and its team's days are
+free text, so only she can weigh them, and in the paid runs she did so after the yes, or
+told the rule and booked. So the call itself asks for it: `team_line`, the line she
+booked by, and `against`, the salon's line that speaks against this booking, or null.
+With a line that stands in the pinned data code shows no summary (`rule_against`), and
+without a summary no yes books; for the rest of that turn the booking is neither shown
+nor made, also when its summary was shown before. Words that stand nowhere there are
+sent back once to look again (`rule_not_found`), then she answers without a summary
+(`rule_unclear`): a turn has four model calls. `team_line` is only there to make her
+read the team first; no code reads it.
+
 The second receptionist has its own two steps (`booking_proposal.py`), our own diary its
 own (`diary_summary.py`); neither uses this file."""
 
-from collections.abc import Mapping
+import re
+import uuid
+from collections.abc import Iterator, Mapping
 from dataclasses import replace
+from datetime import datetime
 from typing import Annotated, Any
 
-from pydantic import Field
+from pydantic import BeforeValidator, Field, GetJsonSchemaHandler
+from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import CoreSchema
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.modules.integrations.calendar_port import knows_people
-from aibos_api.modules.snapshots.document import Service
+from aibos_api.modules.snapshots.document import Service, SnapshotDocument
 from aibos_api.modules.tools.booking import (
     CALENDAR_TOOLS,
     CHECK_AVAILABILITY,
@@ -81,9 +97,54 @@ __all__ = [
 ]
 
 
-class SummedProposeBookingInput(CreateBookingInput):
-    """The input of `propose_booking` here. Field descriptions are prompt text."""
+MAX_LINE_CHARS = 500  # read of a line she copied; the rest is cut, not refused
+FOUND_SHARE = 0.8  # of the quoted words, in one line of the salon's
+MIN_WORDS = 3  # fewer count only when they are all the salon wrote there
+# "Nothing", as she may write it in place of null.
+_NOTHING = frozenset(
+    ("", "none", "null", "no", "nothing", "n/a", "אין", "לא", "ללא", "כלום")
+)
 
+
+def _copied(value: object) -> object:
+    if not isinstance(value, str):
+        return value
+    if value.strip(" \t\n-.\"'").casefold() in _NOTHING:
+        return None
+    return value[:MAX_LINE_CHARS]
+
+
+class SummedProposeBookingInput(CreateBookingInput):
+    """The input of `propose_booking` here. Field descriptions are prompt text, and she
+    writes the fields in this order: what the salon wrote first."""
+
+    team_line: Annotated[
+        Text | None,
+        BeforeValidator(_copied),
+        Field(
+            description=(
+                "First copy from <salon_data> the team line of who does this "
+                "treatment, with the days; if several do, of one who works that day. "
+                "null only when no line covers the treatment, or there is no team."
+            ),
+        ),
+    ]
+    against: Annotated[
+        Text | None,
+        BeforeValidator(_copied),
+        Field(
+            description=(
+                "Then check this booking against the policies, the FAQs, the notes and "
+                "the team lines: this treatment, this day and time, and what the "
+                "customer told you about themselves. If one of them says the salon "
+                "does not do it for this customer, or not then, or that the only one "
+                "who does it is away, copy that line word for word. null when none "
+                "does. Advice, a line about another treatment, and what the customer "
+                "only has to know, bring or pay break nothing: write null, and say it "
+                "in your reply."
+            ),
+        ),
+    ]
     name: Annotated[
         Text,
         Field(
@@ -96,10 +157,25 @@ class SummedProposeBookingInput(CreateBookingInput):
         ),
     ]
 
+    @classmethod
+    def __get_pydantic_json_schema__(
+        cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler
+    ) -> JsonSchemaValue:
+        """The two lines first: she writes them before the booking itself."""
+        schema = handler.resolve_ref_schema(handler(core_schema))
+        fields = schema["properties"]
+        first = ("team_line", "against")
+        schema["properties"] = {
+            **{name: fields[name] for name in first},
+            **{name: f for name, f in fields.items() if name not in first},
+        }
+        schema["required"] = list(schema["properties"])
+        return schema
+
 
 SUMMED_PROPOSE_BOOKING = CalendarTool(
     name="propose_booking",
-    version=3,  # 1 is the second receptionist's, 2 our own diary's
+    version=4,  # 1 is the second receptionist's, 2 our own diary's, 3 was T386's
     description=(
         "Show the customer the summary of one booking and ask whether to book it. The "
         "system writes the summary and its question under your reply: never write them "
@@ -109,8 +185,10 @@ SUMMED_PROPOSE_BOOKING = CalendarTool(
         "it instead. Before calling, find in the team lines who does this treatment "
         "that day (rule 11): if the one who does it is off or away, or a note closes "
         "that time, do not call it, even if the customer insists: say so and offer "
-        "another day. It books nothing: only create_booking does, after the customer's "
-        "next message says yes. Call it again when the customer changes something, or "
+        "another day. The same if this booking would break a policy or an FAQ: telling "
+        "the customer the rule is not enough. It books nothing: only create_booking "
+        "does, after the customer's next message says yes. Call it again when the "
+        "customer changes something, or "
         "answers the summary with something that is neither a yes nor a no."
     ),
     input_model=SummedProposeBookingInput,
@@ -185,6 +263,26 @@ SUMMED_HINTS: Mapping[str, str] = {
         "A booking was just made in this answer. Tell the customer it is booked, and "
         "ask whether to go on with the next one."
     ),
+    "rule_against": (
+        "No summary was shown and this cannot be booked: a line of the salon's speaks "
+        "against it. Do not call propose_booking or create_booking for this time "
+        "again, even if the customer insists, unless they later tell you something "
+        "that means the line is not about them. Answer now: say in one sentence what "
+        "the salon asks for, and ask which other day or time suits them, or offer to "
+        "take a message."
+    ),
+    "rule_not_found": (
+        "No summary was shown: what you wrote in against is not a line of "
+        "<salon_data>. Read the policies, the FAQs and the team lines again. If one "
+        "of them speaks against this booking, call propose_booking again with its "
+        "words copied; if none does, call it again with null."
+    ),
+    "rule_unclear": (
+        "No summary was shown: again what you wrote in against is not a line of "
+        "<salon_data>. Do not call propose_booking again in this message. Answer now: "
+        "tell the customer what the salon's own data says about this, and offer "
+        "another day or time, or to take a message."
+    ),
     "summary_not_readable": (
         "This booking cannot be summed up here. Do not try again: say that you "
         "cannot book it in this chat and offer to take a message."
@@ -249,6 +347,8 @@ def _require_yes(context: ToolContext) -> CreateBookingInput:
         service = pinned_service(document, proposal.service_id)
     if proposal is None or document is None or service is None:
         raise ToolRefusal("not_confirmed")
+    if (proposal.service_id, proposal.start) in context.ruled_out:
+        raise ToolRefusal("rule_against")  # named in this turn, after the summary
     # The create path books the channel's number: one the summary did not say (learned
     # or lost since) asks for a new summary.
     known = context.contact_phone
@@ -321,6 +421,82 @@ async def execute_summed_tool(
     )
 
 
+_WORD = re.compile(r"\w+")
+# A new entry, and a new field of one: "[policies/2] topic: ... | statement: ...".
+_ENTRY = re.compile(r"\n|\[\w+(?:/\w+)?\]")
+# What <salon_data> writes around the salon's own words. Dropped on both sides.
+_LABELS = frozenset(
+    ("name", "role", "specialties", "notes", "note", "topic", "statement")
+    + ("question", "answer", "description", "not", "known")
+)
+
+
+def _words(text: str) -> list[str]:
+    found = (w.casefold() for w in _WORD.findall(text))
+    return [w for w in found if w not in _LABELS]
+
+
+def _lines(document: SnapshotDocument) -> Iterator[str]:
+    """Each thing the salon wrote that can speak against a booking."""
+    for member in document.employees:
+        said = (member.name, member.role, member.specialties, member.notes)
+        yield " ".join(filter(None, said))
+    for policy in document.policies:
+        yield f"{policy.topic.value} {policy.statement}"
+    for faq in document.faqs:
+        yield f"{faq.question} {faq.answer}"
+    for service in document.services:
+        yield f"{service.name} {service.description or ''}"
+    if document.location is not None and document.location.arrival_notes:
+        yield document.location.arrival_notes
+    if document.preferences is not None and document.preferences.handoff_rules:
+        yield document.preferences.handoff_rules
+
+
+def _notes(document: SnapshotDocument) -> Iterator[str]:
+    """What the salon wrote in a field of its own, each alone."""
+    days = (*document.hours.weekly, *document.hours.dates)
+    yield from (d.note for d in days if d.note)
+    yield from (m.notes for m in document.employees if m.notes)
+    yield from (p.statement for p in document.policies)
+    yield from (f.answer for f in document.faqs)
+
+
+def _is_the_salon_s(document: SnapshotDocument, quote: str) -> bool:
+    """`quote` is a line of the salon's own, as she copies one: with or without its key
+    and labels, or a part of it. Nearly all its words stand in one line; a word or two
+    ("לא", a name, a treatment) are one only when they are a whole note."""
+    lines = [set(_words(line)) for line in (*_lines(document), *_notes(document))]
+    whole = [_words(note) for note in _notes(document)]
+    entries = _ENTRY.split(quote)
+    for part in (*entries, *(field for e in entries for field in e.split("|"))):
+        words = _words(part)
+        if len(words) < MIN_WORDS:
+            if words and words in whole:
+                return True
+        elif any(
+            sum(w in line for w in words) >= FOUND_SHARE * len(words) for line in lines
+        ):
+            return True
+    return False
+
+
+def _rule_against(
+    context: ToolContext,
+    given: SummedProposeBookingInput,
+    about: tuple[uuid.UUID, datetime],
+) -> str | None:
+    """The code of the refusal when a line of the salon's speaks against this booking,
+    or she says so in words that are nobody's. Once named, it holds for the turn."""
+    if about in context.ruled_out:
+        return "rule_against"
+    if given.against is None or context.document is None:
+        return None
+    if _is_the_salon_s(context.document, given.against):
+        return "rule_against"
+    return "rule_unclear" if context.rule_asked else "rule_not_found"
+
+
 def _summary(
     context: ToolContext, proposal: Proposal, service: Service
 ) -> BookingSummary | None:
@@ -374,11 +550,17 @@ async def _propose(
         parsed, refused = await _gate(session, context, tool, given)
         if refused is not None:
             return refused
-        assert isinstance(parsed, CreateBookingInput)
+        assert isinstance(parsed, SummedProposeBookingInput)
         try:
             plan = _plan(context, tool, parsed, _NOT_ASKED)
         except ToolRefusal as refusal:
             return await no(session, refusal.code, refusal.extra)
+        assert plan.start is not None
+        about = (plan.service.id, plan.start)
+        rule = _rule_against(context, parsed, about)
+        if rule is not None:
+            outcome = await no(session, rule)
+            return replace(outcome, ruled_out=about if rule == "rule_against" else None)
         if await _existing_booking(session, context, plan) is not None:
             return await no(session, "already_booked")
         if await succeeded_count(session, context, CREATE_BOOKING.name, this_turn=True):

@@ -60,7 +60,7 @@ from tests.integration.test_whatsapp_diary import (
     wrote,
 )
 from tests.integration.test_whatsapp_turn import api_engine, said
-from tests.support.booking_world import HAIRCUT, MONDAY_MORNING, TUESDAY, at
+from tests.support.booking_world import HAIRCUT, MONDAY_MORNING, NO_RULE, TUESDAY, at
 from tests.support.publishable import READER, publish_draft, run_on_draft
 from tests.support.throwaway_db import JobPrincipal
 
@@ -389,7 +389,9 @@ async def test_an_owner_s_draft_chat_books_for_a_business_that_never_published(
         details = {"name": "דנה כהן", "phone": phone}
         chosen = {"service_id": str(HAIRCUT), "start": start, **details}
         model.queue += [
-            asking(ToolCall(id="toolu_0", name="propose_booking", input=chosen)),
+            asking(
+                ToolCall(id="toolu_0", name="propose_booking", input=NO_RULE | chosen)
+            ),
             said("תודה."),
             asking(ToolCall(id="toolu_1", name="create_booking", input=chosen)),
             booked(),

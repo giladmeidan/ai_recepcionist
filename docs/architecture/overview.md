@@ -289,7 +289,8 @@ happened (the card, "booked", "not booked yet") from the stored events.
 3. The customer picks a slot; the model calls for the summary (`propose_booking`), code writes it with its
    one question under her reply, and after the customer's yes the model requests `create_booking`, which it is
    shown only once a summary was shown. On our diary that is T352's (`tools/diary_summary.py`). On any other
-   calendar (T386, `tools/booking_summary.py`) the proposal is kept in the chat's events, the stored reply names
+   calendar (T386, `tools/booking_summary.py`) she first names the salon's line that speaks against the booking, and then
+   no summary is shown (T395); the proposal is kept in the chat's events, the stored reply names
    it, and the yes books the stored values, never what the model types again. Code makes the idempotency key
    from (conversation, service, start), never the model, and no database transaction is open
    while the calendar is called (steps 4 and 5; ADR-030).

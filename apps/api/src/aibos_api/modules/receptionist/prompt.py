@@ -123,6 +123,10 @@ lone "ok" or a name (`language.spoken_language`) and the booking line of the per
 block are others, `propose_booking` is shown, and `create_booking` only once a summary
 was shown in the chat: the one change of the saved prefix within a chat. A turn that
 cannot book still sends v11.
+
+`receptionist-v13` (T395) is v12 and one step: `propose_booking` first asks for the team
+line she books by and for the line of the salon's that speaks against the booking, and
+6(b) says a policy or an FAQ can forbid one. With such a line code shows no summary.
 """
 
 import json

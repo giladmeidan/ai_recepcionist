@@ -66,7 +66,14 @@ from tests.integration.test_receptionist_turn import (
     throwaway_db,
 )
 from tests.integration.test_snapshots import CUT, fill, set_price
-from tests.support.booking_world import HAIRCUT, MONDAY_MORNING, TUESDAY, at, document
+from tests.support.booking_world import (
+    HAIRCUT,
+    MONDAY_MORNING,
+    NO_RULE,
+    TUESDAY,
+    at,
+    document,
+)
 from tests.support.publishable import (
     complete_critical_facts,
     publish_draft,
@@ -340,7 +347,7 @@ async def test_a_booking_over_the_route_uses_the_apps_calendar_and_clock_and_str
     # The summary code writes is her previous reply: the guard of `create_booking`
     # reads it (ADR-030, decision 15).
     rig.model.queue += [
-        asking(ToolCall(id="toolu_0", name="propose_booking", input=booking)),
+        asking(ToolCall(id="toolu_0", name="propose_booking", input=NO_RULE | booking)),
         scripted_reply(answer("תודה.", outcome="clarify", facts=())),
     ]
     await rig.send(conversation, "אפשר תספורת בשלישי בעשר? דנה כהן, 050-1234567")

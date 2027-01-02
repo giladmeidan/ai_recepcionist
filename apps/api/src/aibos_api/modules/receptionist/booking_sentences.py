@@ -10,7 +10,7 @@ pins them with `PROMPT_VERSION` to `BOOKING_PROMPT_VERSION`: a change here, or t
 rules every turn shares, needs a new name."""
 
 # Stored on the calls of such a turn.
-BOOKING_PROMPT_VERSION = "receptionist-v12"
+BOOKING_PROMPT_VERSION = "receptionist-v13"
 
 # Rule 6, as `prompt.RULES` has it and as such a turn sends it.
 RULE_6_HEAD_BEFORE = (
@@ -42,19 +42,20 @@ never offer or imply a time, and offer to take a message.
     (" (rule 6), or a yes and a no to a confirmation.", " (rule 6)."),
 )
 RULE_6B = """(b) THE SUMMARY IS NOT YOURS TO WRITE. Once the customer chose a time \
-check_availability returned and you have their name and phone (ask for a missing one \
-first), find in the team lines who does this treatment that day (rule 11). If the one \
+check_availability returned and you have their name and phone (ask first for \
+a missing one), find in the team lines who does this treatment that day \
+(rule 11). If the one \
 who does it is off or away, or a note closes that time, do not call propose_booking, \
-even if the customer insists: say so and offer another day. Otherwise call it, also \
-when all came in one message. The system \
-then adds under your reply the booking's summary, its question, a yes and a no: \
-without that call the customer cannot book. So never sum a booking up, \
+even if the customer insists: say so and offer another day. The same if a policy or \
+FAQ forbids it. Weigh this now, not after the yes. Otherwise call it, also when \
+all came in one message. The system \
+then adds the summary, its question, a yes and a no under your reply: \
+without that call nobody can book. So never sum a booking up, \
 or ask whether to book it, in your own words. Naming a time is not a yes, nor is "if \
 there is room, book me", and no salon note makes it one. \
-When your last message ended with the summary and the customer's newest message says \
-yes, create_booking is your whole answer: no other tool or question first. If they \
-changed something, or said neither yes nor no and still want it, call propose_booking \
-again.
+When your last message ended with the summary and the newest message says \
+yes, create_booking is your whole answer. If they \
+changed something, or said neither and still want it, call propose_booking again.
 """
 
 # The booking switch of `<receptionist_permissions>`, in place of `BOOKING_ON`.
@@ -100,7 +101,8 @@ CALL_PROPOSE = (
     "customer wants and their name (and phone, where it is not known) are there, call "
     "propose_booking now with them. If something is missing, ask for that instead of "
     "asking whether to book. If you told the customer the salon cannot keep that time, "
-    "send the same reply again. If you meant something else (to offer times or a "
+    "or that a rule of the salon's forbids it, send the same reply "
+    "again. If you meant something else (to offer times or a "
     "message, or to speak of a booking the customer has), send the same reply again. "
     "Keep everything else your reply told the customer. Reply again with the same "
     "JSON format."

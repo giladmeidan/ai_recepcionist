@@ -58,6 +58,7 @@ from tests.integration.test_receptionist_turn import (
 from tests.support.booking_world import (
     HAIRCUT,
     MONDAY_MORNING,
+    NO_RULE,
     STRANGER,
     TUESDAY,
     at,
@@ -222,7 +223,7 @@ def propose(start: str = TEN, **changes: Any) -> ToolCall:
     return ToolCall(
         id=f"toolu_{uuid.uuid4().hex[:8]}",
         name="propose_booking",
-        input={**given, "phone": PHONE_WRITTEN, **changes},
+        input={**NO_RULE, **given, "phone": PHONE_WRITTEN, **changes},
     )
 
 

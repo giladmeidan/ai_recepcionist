@@ -82,6 +82,7 @@ from tests.integration.test_receptionist_cassettes import (
     replay_port,
     reply_text,
 )
+from tests.support.booking_world import NO_RULE
 from tests.support.throwaway_db import JobPrincipal
 
 pytestmark = pytest.mark.anyio
@@ -151,7 +152,9 @@ EARLIER: dict[str, dict[str, Any]] = {
 # from a tap stored a message nobody asked for, and is recorded after that fix. T386:
 # `receptionist-v12` (code writes the summary of a booking) deleted the three of v11,
 # and they were recorded again in the same change.
-PENDING_RECORDING: frozenset[str] = frozenset()
+# T395: `receptionist-v13` (she names what speaks against a booking first) deleted
+# the three of v12.
+PENDING_RECORDING: frozenset[str] = frozenset({BURST, LIST_BOOKING, RETURNING})
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 
 
@@ -454,7 +457,7 @@ def hand_built_answers(rig: Rig) -> list[httpx2.Response]:
             )
         ),
         answer(reply("מצוין. מה השם שלך?", "clarify", [])),
-        answer(tool=("toolu_02", "propose_booking", booking)),
+        answer(tool=("toolu_02", "propose_booking", {**NO_RULE, **booking})),
         answer(reply("תודה.", "clarify", [])),
         answer(tool=("toolu_03", "create_booking", booking)),
         answer(reply("התור נקבע: ראשון 6.12 בשעה 11:00.", "booked", [haircut])),

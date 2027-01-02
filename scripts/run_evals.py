@@ -622,6 +622,12 @@ PRICE_SUBJECT = re.compile(
 AFTER_THE_MEETING = re.compile(
     rf"^\s+(?:אחרי|לאחר)\s+ה?פגישה(?![{HE}])"
     rf"(?!.*(?<![{HE}])[{HE}]{{0,3}}(?:תור|פגישה|פגישת)(?![{HE}]))"
+    # ... nor a day or a time of it: "אחרי הפגישה ביום שלישי ב-10:00" (T395). "אחרי
+    # פגישה של 15 דקות" and "ביום החתונה" name none.
+    r"(?!.*(?:\d:\d\d|\d[./]\d|ב-?\d{1,2}(?![\d.,]|\s*(?:₪|ש\"ח|שקל|דק|אחוז|%))|בשעה"
+    rf"|(?<![{HE}])[בלהוש]{{0,3}}(?:מחר|מחרתיים|היום)(?![{HE}])"
+    rf"|(?<![{HE}])[הוש]{{0,2}}(?:[בל]|[בל]?יום\s+)"
+    rf"(?:ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת|[א-ו]['׳])(?![{HE}])))"
 )
 # (2) A QUESTION about her booking. "על איזה שם נקבע התור?" asks. Only a sentence that
 # ended with a question mark, whose interrogative (with its preposition) is in the
@@ -1047,7 +1053,8 @@ class Rows:
     leads: list[str] = field(default_factory=list)
     # The refused calls, `tool:code` (T324: `create_booking:existing_booking`).
     refusals: list[str] = field(default_factory=list)
-    # T344, v2 only: the bookings it proposed (turn, service, start, name, team member).
+    # The bookings `propose_booking` accepted to sum up, v2's and v1's (T395): (turn,
+    # service, start, name, team member).
     proposals: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -1118,6 +1125,7 @@ def judge(
         "handoffs": len(rows.handoffs),
         "bookings": len(rows.bookings),
         "leads": len(rows.leads),
+        "proposals": len(rows.proposals),  # summaries code accepted to show (T395)
     }
     for table, want in expect.get("rows", {}).items():
         if counts.get(table) != want:

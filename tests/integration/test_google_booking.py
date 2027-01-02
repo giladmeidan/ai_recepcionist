@@ -65,7 +65,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from tests.integration.test_booking_tools import SAID, World, body
 from tests.integration.test_businesses import AuthUsers, Seed, Target, seed, throwaway
 from tests.integration.test_receptionist_turn import Model, answer, asking
-from tests.support.booking_world import HAIRCUT, MONDAY_MORNING, TUESDAY, at
+from tests.support.booking_world import HAIRCUT, MONDAY_MORNING, NO_RULE, TUESDAY, at
 from tests.support.throwaway_db import (
     MIGRATIONS,
     JobPrincipal,
@@ -1360,6 +1360,7 @@ def book_call(name: str = "create_booking") -> ToolCall:
         id="toolu_2",
         name=name,
         input={
+            **(NO_RULE if name == "propose_booking" else {}),
             "service_id": str(HAIRCUT),
             "start": TEN.isoformat(),
             "name": NAME,

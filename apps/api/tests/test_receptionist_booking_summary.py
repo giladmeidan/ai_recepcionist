@@ -43,11 +43,20 @@ from aibos_api.modules.tools.booking_summary import (
     _ACCEPTED,
     NOT_CHECKED_RULE,
     SUMMED_HINTS,
+    _is_the_salon_s,
 )
 from aibos_api.modules.tools.diary_summary import readable
 
 from apps.api.tests.test_tools_diary_summary import CASES, made
-from tests.support.booking_world import HAIRCUT, MONDAY_MORNING, TUESDAY, at, document
+from tests.support.booking_world import (
+    HAIRCUT,
+    MONDAY_MORNING,
+    TUESDAY,
+    at,
+    document,
+    employee,
+)
+from tests.support.demo_document import demo_document
 
 TEN = at(TUESDAY, 10)
 CALENDAR = FakeCalendar()
@@ -64,8 +73,8 @@ def sent(**given: Any) -> prompt.Prompt:
 # Change a sentence of this way of booking, or what every turn shares
 # (`PROMPT_VERSION`), bump `BOOKING_PROMPT_VERSION` and put the new digest here.
 SENTENCES_OF = {
-    "receptionist-v12": (
-        "e89847e08118c23077c707f6edc1ab3d02a4db32cf1f9b00b9381cbb78b252fa"
+    "receptionist-v13": (
+        "2bcafa5f4bc1912c1947d329acfa6969323b3f85c5d30c838955373e104a98aa"
     )
 }
 
@@ -74,6 +83,12 @@ def test_a_changed_sentence_needs_a_new_version_name() -> None:
     parts = [prompt.PROMPT_VERSION, RULE_6_HEAD, RULE_6B, BOOKING_ON_SUMMED]
     shown = describe_summed_booking_tools(summary_shown=True)
     parts += [f"{t.name} {t.description}" for t in shown]
+    parts += [
+        f"{name} {field.get('description', '')}"
+        for t in shown
+        if t.name == "propose_booking"
+        for name, field in t.input_schema["properties"].items()
+    ]
     parts += [BOOK_IT_NOW, CALL_PROPOSE, SHOW_IT_AGAIN, _ACCEPTED, NOT_CHECKED_RULE]
     parts += [after for _, after in booking_sentences._PLACES]
     parts += [EARLIER_ASK, NO_BOOKING_YET, CORRECTION_CLAIM_NO_YES]
@@ -129,10 +144,89 @@ def test_every_place_says_to_read_the_team_s_lines_before_the_summary() -> None:
         assert "find in the team lines who does this treatment that day" in flat
         assert "off or away, or a note closes that time, do not call" in flat
         assert "even if the customer insists" in flat
-    assert "cannot keep that time, send the same reply again" in CALL_PROPOSE
+    assert (
+        "cannot keep that time, or that a rule of the salon's forbids it, send the "
+        "same reply again" in CALL_PROPOSE
+    )
     look = NOT_CHECKED_RULE
     assert look.index("is off or away") < look.index("no reason to refuse")
     assert "Only if no line covers it, or there is no team" in look
+
+
+def test_she_writes_what_speaks_against_it_before_the_booking() -> None:
+    """T395: the order of the fields is the order she writes them in."""
+    (tool,) = [
+        t
+        for t in describe_summed_booking_tools(summary_shown=False)
+        if t.name == "propose_booking"
+    ]
+    assert list(tool.input_schema["properties"])[:2] == ["team_line", "against"]
+    assert {"team_line", "against"} <= set(tool.input_schema["required"])
+    for text in (RULE_6B, tool.description):
+        assert "policy or" in text and "FAQ" in text
+
+
+SALON = document(
+    employees=[employee(1, "נועה", "גוונים", "לא עובדת ביום שלישי אחרי 14:00")],
+    faqs=[
+        {
+            "id": str(uuid.UUID(int=2)),
+            "source": "owner",
+            "question": "אפשר צבע בהיריון?",
+            "answer": "רק באישור בכתב מהרופא, ולא לפני החודש הרביעי.",
+        }
+    ],
+)
+
+
+@pytest.mark.parametrize(
+    ("quote", "found"),
+    [
+        ("לא עובדת ביום שלישי אחרי 14:00", True),
+        ("נועה: לא עובדת ביום שלישי אחרי 14:00", True),
+        ("נועה, צבעית, לא עובדת ביום שלישי אחרי 14:00.", True),
+        ("רק באישור בכתב מהרופא", True),
+        ("אפשר צבע בהיריון? רק באישור בכתב מהרופא, ולא לפני החודש הרביעי", True),
+        # nobody's line, words of two lines, nothing
+        ("הלקוחה ביקשה שלא נקבע לה ביום שלישי", False),
+        ("נועה לא עובדת בהיריון באישור הרופא הרביעי", False),
+        # as <salon_data> shows it, with its key and labels
+        (
+            (
+                "[employees/1] name: נועה | role: not known | specialties: גוונים | "
+                "notes: לא עובדת ביום שלישי אחרי 14:00"
+            ),
+            True,
+        ),
+        ("נועה לא עובדת ביום שלישי אחרי 15:00 בערב", False),  # 7 of 9 words
+        ("לא עובדת אחרי חג", False),  # 3 of 4
+        ("לא עובדת אחרי שלישי חג", True),  # 4 of 5
+        # a word or two are no line, unless the salon wrote no more
+        ("אין", False),
+        ("לא", False),
+        ("נועה", False),
+        ("none", False),
+        ("null", False),
+        (" - ", False),
+        ("", False),
+    ],
+)
+def test_only_a_line_of_the_salon_s_is_one(quote: str, found: bool) -> None:
+    assert _is_the_salon_s(SALON, quote) is found
+
+
+def test_every_line_as_the_prompt_shows_it_is_the_salon_s() -> None:
+    """Whatever she copies from <salon_data> that can speak against a booking."""
+    salon, _ = demo_document()
+    checked = 0
+    for entry in prompt.entries(salon):
+        if entry.section in ("employees", "policies", "faqs") or (
+            entry.section == "hours" and dict(entry.fields).get("note")
+        ):
+            assert _is_the_salon_s(salon, entry.line()), entry.line()
+            checked += 1
+    assert checked > 20
+    assert _is_the_salon_s(salon, "סגור בשבת")  # two words, and a whole note
 
 
 def test_the_summary_asks_about_another_booking_and_she_does_not() -> None:

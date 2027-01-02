@@ -55,6 +55,7 @@ from tests.integration.test_businesses import (
 from tests.integration.test_channel_tables import built, throwaway
 from tests.integration.test_receptionist_turn import Model, answer, asking
 from tests.integration.test_snapshots import fill
+from tests.support.booking_world import NO_RULE
 from tests.support.throwaway_db import JobPrincipal
 
 __all__ = ["built", "throwaway"]
@@ -753,6 +754,7 @@ def _booking_call(scenario: Any, name: str = "create_booking") -> ToolCall:
         id="toolu_1",
         name=name,
         input={
+            **(NO_RULE if name == "propose_booking" else {}),
             "service_id": scenario.service_id,
             "start": scenario.start.isoformat(),
             "name": "דנה כהן",

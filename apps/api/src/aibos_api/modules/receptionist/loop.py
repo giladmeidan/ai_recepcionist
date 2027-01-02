@@ -703,6 +703,9 @@ class Surroundings:
     salon_approves: bool = False
     # T386: the booking the customer said yes to was refused in this turn.
     yes_refused: bool = False
+    # T395: what she named a salon's line against in this turn (`ToolContext`).
+    ruled_out: frozenset[tuple[uuid.UUID, datetime]] = frozenset()
+    rule_asked: bool = False
     # T353: the customer's appointments this turn's list showed, which `propose_change`
     # names by number; empty where the tool is not shown.
     appointments: tuple[PresentAppointment, ...] = ()
@@ -934,6 +937,8 @@ def _context(
         else (),
         salon_approves=world is not None and world.salon_approves,
         yes_refused=world is not None and world.yes_refused,
+        ruled_out=frozenset() if world is None else world.ruled_out,
+        rule_asked=world is not None and world.rule_asked,
     )
     if not simple:
         if _sums_up_here(world):
@@ -1729,8 +1734,13 @@ async def _run_tools(
             around = world
             if looks is not None and looks.approval:
                 around = replace(looks.world, salon_approves=True)
-            if sums is not None and sums.refused and world is not None:
-                around = replace(world, yes_refused=True)
+            if sums is not None and world is not None:
+                around = replace(
+                    world,
+                    yes_refused=sums.refused,
+                    ruled_out=frozenset(sums.ruled_out),
+                    rule_asked=sums.rule_asked,
+                )
             if (
                 call.name == _HANDOFF_TOOL
                 and looks is not None

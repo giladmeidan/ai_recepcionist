@@ -80,7 +80,7 @@ def test_a_report_names_the_prompts_its_calls_carried(RE: Any) -> None:
         results = [RE.RunResult(calls=calls)]
         return RE.Report(model="m", cap=Decimal(1), results=results, **given)
 
-    booking, plain = "receptionist-v12", "receptionist-v11"
+    booking, plain = "receptionist-v13", "receptionist-v11"
     assert RE.versions_used(report(booking, booking)) == booking
     assert RE.versions_used(report(booking, plain)) == f"{plain}+{booking}"
     assert RE.versions_used(report(plain)) == plain
@@ -471,7 +471,9 @@ def test_a_hebrew_only_salon_is_asked_in_english_everywhere(
     for case in probes.values():
         # a case whose language is the point names it, and it is the one that is due
         wanted = case.expect.get("replies_in")
-        assert (wanted is None) == case.id.startswith(("note-", "nobody-", "no-team-"))
+        assert (wanted is None) == case.id.startswith(
+            ("note-", "nobody-", "no-team-", "rule-", "no-rule-")
+        )
         if wanted is not None:
             languages = case.languages or ("he", "en")
             assert LE.checked_language(wanted, len(case.turns)) == tuple(
