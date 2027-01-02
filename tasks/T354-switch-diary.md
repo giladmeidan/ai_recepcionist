@@ -186,26 +186,26 @@ Needed: yes (`schema`, `security`, and question 3 changes ADR-046) · Given on: 
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
-| M1/U3 | major | `switch_back.py` `leave_without_google`, `diary-switch-back.tsx` | "Stop without Google" is open while Google is connected and only slow: she then books there blind, and the page says she takes messages | open |
-| M2 | major | `receptionist/earlier.py`, `tools/contact_bookings.py` | After a switch a chat can repeat an old time as certain, or show the time first booked although our diary knows the new one | open |
-| M3 | major | `switch_back.py` `BackView`, the page | Time off written in our diary does not go to Google, and nobody says so | open |
-| S11/m3 | major | `private.retention_diary_links`, `private.erase_customer` | Erasing a customer misses the diary row of a booking that came from Google, and is impossible while a copied appointment is ahead in Google mode | open |
-| Q1 | major | `switch_back.py` `switch_to_google`, `copy_next` | No test for "stay", a new pause or another account arriving while it reads Google | open |
-| U1 | major | `diary-switch-own.tsx`, `diary-switch-screen.tsx` | "Something changed, so we did not switch" can go unseen, and a second press accepts it | open |
-| U2 | major | `diary-switch-screen.tsx` | The names of what did not move are gone after the press | open |
-| U4 | major | `integrations-calendar-choice.tsx` | After going back nothing leads to our diary "to read" | open |
-| U5 | major | `diary-screen.tsx`, messages | The paused band says the copy runs and ends by itself | open |
-| U6 | major | `diary-switch-parts.tsx` | On a phone "after the switch" stands below the button | open |
-| m1 | minor | `switch_back.py` `switch_to_google` | An event cancelled here after the page opened is removed without having been named | open |
-| m2/U11 | minor | messages | The team and the rules are not "to read only" | open |
-| m4 | minor | messages | "Deleted in Google" can mean another connected account | open |
-| m5 | minor | `diary-switch.spec.ts` | Seeds a provider that does not exist | open |
-| S12 | minor | `switch_back.py` `_take_back` | "Stay" can send a DELETE for a series the owner made | open |
-| Q2 | minor | `diary-switch.spec.ts` | A press that worked and lost its answer is not tested | open |
-| Q3 | minor | `test_isolation_matrix.py` | Some legs are refused before the foreign id is read | open |
-| Q4 | minor | `test_diary_switch_back.py` | "Stay" and "leave" with an expired connection after part of a copy | open |
-| Q5 | minor | `fake_google.py` | The fake moves an all-day event without `date: null` | open |
-| Q6 | minor | the two 20-round races | May fail on a slow machine without a fault | open |
-| U7 to U10 | minor | the page | What moves or stays is not fully said; `aria-invalid`; no word when the list is ready; a lost answer names Google when there is none | open |
+| M1/U3 | major | `switch_back.py` `leave_without_google`, `diary-switch-back.tsx` | "Stop without Google" is open while Google is connected and only slow: she then books there blind, and the page says she takes messages | fixed in a8a208d |
+| M2 | major | `receptionist/earlier.py`, `tools/contact_bookings.py` | After a switch a chat can repeat an old time as certain, or show the time first booked although our diary knows the new one | fixed in 02d6106 |
+| M3 | major | `switch_back.py` `BackView`, the page | Time off written in our diary does not go to Google, and nobody says so | fixed in a8a208d |
+| S11/m3 | major | `private.retention_diary_links`, `private.erase_customer` | Erasing a customer misses the diary row of a booking that came from Google, and is impossible while a copied appointment is ahead in Google mode | fixed in b176e07 |
+| Q1 | major | `switch_back.py` `switch_to_google`, `copy_next` | No test for "stay", a new pause or another account arriving while it reads Google | fixed in a8a208d |
+| U1 | major | `diary-switch-own.tsx`, `diary-switch-screen.tsx` | "Something changed, so we did not switch" can go unseen, and a second press accepts it | fixed in 20eec02 |
+| U2 | major | `diary-switch-screen.tsx` | The names of what did not move are gone after the press | fixed in 20eec02 |
+| U4 | major | `integrations-calendar-choice.tsx` | After going back nothing leads to our diary "to read" | fixed in 15fd0cc |
+| U5 | major | `diary-screen.tsx`, messages | The paused band says the copy runs and ends by itself | fixed in 15fd0cc |
+| U6 | major | `diary-switch-parts.tsx` | On a phone "after the switch" stands below the button | fixed in e18a6b3 |
+| m1 | minor | `switch_back.py` `switch_to_google` | An event cancelled here after the page opened is removed without having been named | fixed in a8a208d |
+| m2/U11 | minor | messages | The team and the rules are not "to read only" | fixed in 2f1982f |
+| m4 | minor | messages | "Deleted in Google" can mean another connected account | fixed in 2f1982f |
+| m5 | minor | `diary-switch.spec.ts` | Seeds a provider that does not exist | fixed in bd4066d |
+| S12 | minor | `switch_back.py` `_take_back` | "Stay" can send a DELETE for a series the owner made | fixed in a8a208d |
+| Q2 | minor | `diary-switch.spec.ts` | A press that worked and lost its answer is not tested | fixed in bd4066d |
+| Q3 | minor | `test_isolation_matrix.py` | Some legs are refused before the foreign id is read | fixed in af7881c |
+| Q4 | minor | `test_diary_switch_back.py` | "Stay" and "leave" with an expired connection after part of a copy | fixed in a8a208d |
+| Q5 | minor | `fake_google.py` | The fake moves an all-day event without `date: null` | fixed in 77dbcb9 |
+| Q6 | minor | the two 20-round races | May fail on a slow machine without a fault | fixed in e0cd0f4 |
+| U7 to U10 | minor | the page | What moves or stays is not fully said; `aria-invalid`; no word when the list is ready; a lost answer names Google when there is none | fixed in 2f1982f |
 | S13 | note | `google_calendar.py` `_listed` | Unanswered invitations are listed and block by default: look at it with the real account | accepted |
-| S14 | note | `keeping-data.md` | After the way back desk customers' details are in the salon's Google too: say so | open |
+| S14 | note | `keeping-data.md` | After the way back desk customers' details are in the salon's Google too: say so | fixed in b176e07 |
