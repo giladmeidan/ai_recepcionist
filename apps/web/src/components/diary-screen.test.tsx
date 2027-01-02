@@ -128,7 +128,9 @@ describe.each(["he", "en"] as const)("the diary in %s", (locale) => {
       // The way on is for who may take it.
       const way = `/businesses/${ID}/diary/switch"`;
       expect(out.includes(way)).toBe(locked === "paused");
-      expect(draw({ locked, manage: false })).not.toContain(way);
+      const operator = draw({ locked, manage: false });
+      expect(operator).not.toContain(way);
+      expect(operator).toContain(esc(locked === "paused" ? m.day.pausedOthers : m.day.before));
     },
   );
 

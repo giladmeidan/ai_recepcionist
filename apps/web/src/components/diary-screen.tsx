@@ -215,7 +215,7 @@ export function DiaryScreen({
           }
           data-locked={locked}
         >
-          <p>{t(locked)}</p>
+          <p>{t(locked === "paused" && !edits ? "pausedOthers" : locked)}</p>
         </Alert>
       )}
       {!books && (

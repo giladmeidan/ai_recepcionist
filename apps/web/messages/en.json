@@ -3325,7 +3325,7 @@
       "mode_refused": "Our diary cannot be switched on here.",
       "error": "Something went wrong. Try again.",
       "unblocked": "The block was removed.",
-      "paused": "The diary is paused while its appointments are copied to Google, so nothing was saved. Finish or stop the switch on the connections screen."
+      "paused": "Nothing was saved, because the diary is paused: the copy of its appointments to Google started and has not finished. It goes on only from the page of the switch, opened from the connections screen, and the business owner or an administrator has to finish it."
     },
     "mode": {
       "title": "The calendar for appointments",
@@ -3361,14 +3361,15 @@
       "openDiary": "Open the diary",
       "canUnknown": "What the receptionist does in this calendar when it is in use",
       "goOn": "Go on with going back to Google",
-      "toDraft": "Check the draft"
+      "toDraft": "Check the draft",
+      "readDiary": "Our diary, to read"
     },
     "day": {
       "pageTitle": "Diary – AI Business OS",
       "title": "Diary",
       "lead": "Each day's appointments, by person.",
       "loadError": "We couldn't load the diary.",
-      "google": "This business books through Google Calendar, so there is no diary here.",
+      "google": "This business books through Google Calendar, and our diary has no appointments ahead to read.",
       "readOnly": "You can only view the diary.",
       "previous": "Previous day",
       "next": "Next day",
@@ -3404,9 +3405,10 @@
       "timeOff": "Blocked time and time off on this day",
       "when": "{day}, {from} to {to}",
       "gift": "Gift",
-      "paused": "The diary is paused: its appointments are being copied to Google. Until that ends, appointments cannot be booked or changed here, and the receptionist takes messages.",
+      "paused": "The diary is paused. The copy of its appointments to Google started and has not finished, and it goes on only from the page of the switch. Until then appointments cannot be booked or changed here, and the receptionist takes messages.",
       "toSwitch": "To finish the switch",
-      "before": "Appointments are booked in Google Calendar now. These are the ones that were in our diary, to read only. What changed in Google since is not shown here."
+      "before": "Appointments are booked in Google Calendar now. These are the ones that were in our diary, to read only. What changed in Google since is not shown here.",
+      "pausedOthers": "The diary is paused. The copy of its appointments to Google started and has not finished, and only the business owner or an administrator can finish it. Until then appointments cannot be booked or changed here, and the receptionist takes messages."
     },
     "appointment": {
       "title": "Appointment",
