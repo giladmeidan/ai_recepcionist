@@ -17,6 +17,7 @@ Step-by-step scripts a person follows.
 - `local-stack.md` — the local Supabase stack: per-machine secrets, Studio on and off, rotating, recovering, restarting.
 - `evals-on-github.md` — the real-model evals started by hand on GitHub (T339): the key and where it goes, start, read and book a run, the money rule, the lock.
 - `cloud-sessions.md` — the project on a Claude Code cloud machine (T336): the setup script, and a go or no-go for every stage.
+- `switch-diary.md` — the one try of the switch to our diary and back on a real Google Calendar (T354): what keeps the calendar safe, the owner's steps, the Mac's checks and the clean-up.
 - `google-sign-in.md` — "Continue with Google" (T215): the owner's Google client, the two values in `.env`, the try, and what each error means.
 - `alerts.md` — being told when something stops (T381): each alert and what to do, the fixed log names, the mail settings, trying it on the laptop, and what an outside monitor must cover.
 - `job-queue.md` — the queue's migrations on the shared local database, a Procrastinate upgrade, reading a job's status.
