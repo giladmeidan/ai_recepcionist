@@ -46,6 +46,10 @@ const panel = (page: Page) => page.getByTestId("answer-panel");
 const composer = (page: Page, locale: Locale = "he") =>
   page.getByLabel(s("composerLabel", undefined, locale));
 const owner = (page: Page) => page.getByRole("region", { name: s("chatLabel") });
+// Her sentence shows at once, before the agent answers. Moving the session on before that turn has ended lets its late
+// reply put its own question back, and the panel of the next step never comes.
+const turnEnded = (page: Page) =>
+  expect(owner(page).locator('li[aria-busy="true"]')).toHaveCount(0);
 
 test("setup panels: the week, the services, a deposit, payment and a yes or no, by keyboard, sent as sentences", async ({
   page,
@@ -79,6 +83,7 @@ test("setup panels: the week, the services, a deposit, payment and a yes or no, 
   await times.nth(0).focus();
   await page.keyboard.press("Enter");
   await expect(owner(page)).toContainText("ראשון עד שישי 09:00 עד 18:00, שבת סגור");
+  await turnEnded(page);
 
   // The services: a name, a price and a length; a second row with no price names the row and sends nothing.
   await open(page, id, "hours", "services", "services.any");
@@ -100,6 +105,7 @@ test("setup panels: the week, the services, a deposit, payment and a yes or no, 
   await page.keyboard.press("Enter");
   await expect(owner(page)).toContainText("תספורת נשים 120 ₪, 45 דקות");
   await expect(owner(page)).toContainText("פן 80 ₪");
+  await turnEnded(page);
 
   // A deposit: the arrow key moves to "יש מקדמה" (in Hebrew the left arrow goes on), Enter opens the field, a number and
   // Enter send it.
@@ -115,6 +121,7 @@ test("setup panels: the week, the services, a deposit, payment and a yes or no, 
   await page.keyboard.type("50");
   await page.keyboard.press("Enter");
   await expect(owner(page)).toContainText("מקדמה 50 ₪");
+  await turnEnded(page);
 
   // Payment methods: Space ticks, Tab goes on, "אישור" with Enter.
   await open(page, id, "policies", "policies", "policies.payment_methods");
@@ -129,6 +136,7 @@ test("setup panels: the week, the services, a deposit, payment and a yes or no, 
   await confirm.focus();
   await page.keyboard.press("Enter");
   await expect(owner(page)).toContainText("אמצעי תשלום: מזומן, אשראי");
+  await turnEnded(page);
 
   // A yes or no is one press: "רק בתור" after the arrow key, Enter, and the sentence goes.
   await open(page, id, "policies", "policies", "policies.walk_ins");
