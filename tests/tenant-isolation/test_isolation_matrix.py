@@ -74,6 +74,7 @@ from aibos_api.core.settings import Settings
 from aibos_api.core.storage import FakeStorage
 from aibos_api.modules.brain.models import EntryKind
 from aibos_api.modules.channels.jobs import WHATSAPP_TURN
+from aibos_api.modules.identity.limits import diary_write_limit
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.integrations.connections import GoogleCalendars
 from aibos_api.modules.integrations.fake_google import FakeEvent, FakeGoogle
@@ -3230,6 +3231,9 @@ async def test_b_naming_a_s_ids_in_a_connected_switch_is_answered_as_a_random_id
     fake = FakeGoogle(redirect_uri=redirect)
     settings = target.settings.model_copy(update={"app_env": "local"})
     app = create_app(settings)
+    # More presses than an owner makes in a minute; the limit has tests of its own, and
+    # the next test's user is this one.
+    app.dependency_overrides[diary_write_limit] = lambda: None
     engine = create_engine(settings)
     sessions = app.state.session_factory = create_session_factory(engine)
     google = app.state.google = GoogleCalendars(

@@ -1246,7 +1246,7 @@ async def test_a_batch_never_writes_to_an_account_connected_just_now(
     salon.fake.fail("insert", "timeout", times=5)
     assert len((await salon.copy()).failed) == 1
     links = salon.target.sql("select account, version from public.diary_copies")
-    reach = switch_back_module.connected_google
+    reach = switch_module.connected_google
 
     async def another(*way: Any) -> Any:
         monkeypatch.setattr(switch_back_module, "connected_google", reach)

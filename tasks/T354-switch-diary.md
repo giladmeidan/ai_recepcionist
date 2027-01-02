@@ -158,6 +158,12 @@ Needed: yes (`schema`, `security`, and question 3 changes ADR-046) · Given on: 
 
 ### Fix pass, API (2027-01-02)
 - **The migration `20270101200000` is final** with S11/m3 (and S14 in the runbook): first commit of this pass, reapplied on this machine; owner and grants of the two T384 functions compared, the same.
+- Commits: S11, m3, S14 `b176e07`; Q5, S12 (adapter) `77dbcb9`; M1, M3, m1, S12, Q1, Q4 `a8a208d`; M2 `02d6106`; Q3 `af7881c`; Q6 `e0cd0f4`; the corrections the whole stages asked for: the commit with these lines.
+- **For the owner:** S11 makes the migration Red for `land` ("deletes rows": it replaces T384's erase function, and running it deletes nothing). Listed with its reason in `test_flow.py`; that is not a yes.
+- Also fixed on the way: the last step deleted events and answered "incomplete" after the attempt had ended, and a batch could write to an account connected meanwhile.
+- Changed tests to judge: "leave" tests now set `needs_reconnect`; an erase test sets the salon to `own`; the race tests fix the order of their first rounds and accept "a booking is under way" where she was booked.
+- Checks: lint, imports (27 kept), contract-check, llm-replay (35) green; mypy green, `tsc` red in 4 places until the page sends the new fields; unit 10,968 passed and 1 failed, then `test_flow.py` 148 passed; integration receptionist 1,440 and rest 2,686 passed; isolation 2,399 passed.
+- Not verified: a real Google account, the browser suite, `make build`, the other integration groups. Left: no lock between erasing a customer and a switch at the same moment.
 
 ## Review
 
