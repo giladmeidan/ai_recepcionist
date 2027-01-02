@@ -1624,6 +1624,7 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         ),
         touch="updated_at",
         grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
+        key_updatable=False,  # since T384 (review S2)
     ),
     IsolationEntry(
         "public.documents",

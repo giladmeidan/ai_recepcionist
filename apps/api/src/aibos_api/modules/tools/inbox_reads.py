@@ -183,7 +183,7 @@ class LeadRecord:
 @dataclass(frozen=True)
 class BookingRecord:
     id: uuid.UUID
-    conversation_id: uuid.UUID
+    conversation_id: uuid.UUID | None  # None: that chat was deleted as old (T384)
     service_name: str
     starts_at: datetime
     ends_at: datetime

@@ -66,6 +66,7 @@ from aibos_api.modules.snapshots.service import (
     get_pinned_snapshot,
     get_snapshot,
     get_snapshot_for_job,
+    hold_snapshots,
     list_snapshots,
     store_draft,
 )
@@ -194,6 +195,7 @@ async def start_conversation(
                 ErrorCode.NOT_PUBLISHED, 409, "The salon has not published a version."
             )
     else:
+        await hold_snapshots(session, business_id)  # an old one may be due to go
         named = next(
             (
                 s

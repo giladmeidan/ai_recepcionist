@@ -1,0 +1,10 @@
+T384 criterion 9: uv run --all-packages python -m tests.load.large_index, 2027-01-01, cloud machine, 4 CPUs
+300,000 rows seeded in 9.0 s, 195 MB
+create index, run 1: build 171 ms, longest write 171 ms, 1 writes stored during the build
+create index, run 2: build 191 ms, longest write 191 ms, 0 writes stored during the build
+create index, run 3: build 151 ms, longest write 154 ms, 0 writes stored during the build
+create index concurrently, run 1: build 204 ms, longest write 4 ms, 256 writes stored during the build
+create index concurrently, run 2: build 223 ms, longest write 14 ms, 318 writes stored during the build
+create index concurrently, run 3: build 244 ms, longest write 14 ms, 269 writes stored during the build
+worst of 3: a write waited 191 ms beside a plain build of up to 191 ms, and 14 ms beside a concurrent one of up to 244 ms
+exit=0

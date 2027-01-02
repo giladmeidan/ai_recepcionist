@@ -18,6 +18,11 @@ the lock every statement sees what the other publish committed: with the same Br
 second publish returns the first one's version, with a changed Brain it gets the next
 number.
 
+OLD ROWS GO (T384, ADR-053): a draft nothing uses after 90 days, a version replaced more
+than 12 months ago that no kept chat uses; never the live one nor the highest number. A
+caller that picks a row to pin takes `hold_snapshots` first, and the clean-up deletes
+none while it is held.
+
 "NOTHING CHANGED" compares the new document's hash with the LIVE version's, not with
 the newest one: after a rollback to v1 with a Brain equal to v2's, publishing creates
 v3. A version number is `max + 1` and is never reused; a rollback moves the pointer
@@ -308,6 +313,19 @@ async def take_publish_lock(session: AsyncSession, business_id: uuid.UUID) -> No
     await session.execute(
         text(
             "select pg_advisory_xact_lock(hashtext('snapshots.publish'), hashtext(:b))"
+        ),
+        {"b": str(business_id)},
+    )
+
+
+async def hold_snapshots(session: AsyncSession, business_id: uuid.UUID) -> None:
+    """No old draft or version of the business is deleted until the transaction ends
+    (T384), so the row found after this can be pinned in it. Shared: callers never wait
+    for each other, only for a deletion of a few rows."""
+    await session.execute(
+        text(
+            "select pg_advisory_xact_lock_shared("
+            "hashtext('snapshots.drafts'), hashtext(:b))"
         ),
         {"b": str(business_id)},
     )
@@ -784,11 +802,11 @@ async def store_draft(session: AsyncSession, business_id: uuid.UUID) -> StoredDr
 
     Owner or administrator (a simulation costs money); `not_found` for anyone else who
     is not a member of the business. Raises `DraftNotReady` with nothing written when
-    the `document` gate is not passed. No lock: a draft takes no number, and two callers
-    that store the same hash at once end with one row (the partial unique index; the
-    loser reads the winner's). Writes no audit event: a simulation run writes one of
-    its own, and a practice chat writes none (the row's `published_by` and the chat's
-    own row say who)."""
+    the `document` gate is not passed. Callers do not take turns (`hold_snapshots` is
+    shared): a draft takes no number, and two callers that store the same hash at once
+    end with one row (the partial unique index; the loser reads the winner's). Writes no
+    audit event: a simulation run writes one of its own, and a practice chat writes none
+    (the row's `published_by` and the chat's own row say who)."""
     await require_role(session, business_id, DRAFT_WRITERS)
     draft = await _draft(session, business_id, None)
     blocked = next(
@@ -797,6 +815,7 @@ async def store_draft(session: AsyncSession, business_id: uuid.UUID) -> StoredDr
     if blocked is not None:
         raise DraftNotReady(blocked.items)
     compiled = draft.compiled
+    await hold_snapshots(session, business_id)
     existing = await _row_of_hash(session, business_id, compiled.content_hash)
     if existing is not None:
         return StoredDraft(existing[0], compiled.content_hash, existing[1], False)
@@ -822,7 +841,7 @@ async def store_draft(session: AsyncSession, business_id: uuid.UUID) -> StoredDr
         return StoredDraft(made, compiled.content_hash, None, True)
     # Another caller stored this hash between our read and our insert: theirs it is.
     winner = await _row_of_hash(session, business_id, compiled.content_hash)
-    if winner is None:  # nothing deletes a snapshot: never answer a guess
+    if winner is None:  # nothing deletes one while we hold: never answer a guess
         raise RuntimeError("a stored draft is not visible to its writer")
     return StoredDraft(winner[0], compiled.content_hash, winner[1], False)
 

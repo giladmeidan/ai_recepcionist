@@ -50,6 +50,8 @@ class AuditAction(StrEnum):
 
     BUSINESS_CREATED = "business.created"
     BUSINESS_MEMBER_ADDED = "business_member.added"
+    # T384: written by `private.erase_customer` (SQL, no actor), never through `record`.
+    CUSTOMER_ERASED = "customer.erased"
     BRAIN_ENTRY_CREATED = "brain_entry.created"
     BRAIN_ENTRY_UPDATED = "brain_entry.updated"
     BRAIN_ENTRY_DELETED = "brain_entry.deleted"
