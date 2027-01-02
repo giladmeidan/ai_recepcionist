@@ -602,10 +602,11 @@ def _said(
 #
 # (1) A PRICE that is set. "המחיר נקבע אחרי בדיקה, ונשמח לעזור בקביעת תור" says how a
 # price is set. Only when the price noun is the subject standing right before "נקבע"
-# (with an optional "של <thing>"), the verb is its own word (not "ונקבע"), and no
-# appointment noun is anywhere in the verb's clause: "התור ... ב-120 ₪ נקבע" is a claim.
+# (with an optional "של <thing>", or "שלו" of a treatment: T386), the verb is its own
+# word (not "ונקבע"), and no appointment noun is anywhere in the verb's clause:
+# "התור ... ב-120 ₪ נקבע" is a claim.
 PRICE_SUBJECT = re.compile(
-    rf"(?<![{HE}])[הו]?(?:מחיר|עלות)(?:\s+של(?:\s+\S+){{1,4}})?\s*$"
+    rf"(?<![{HE}])ש?[הו]?(?:מחיר|עלות)(?:\s+(?:של(?:\s+\S+){{1,4}}|של(?:ו|ה|הם)))?\s*$"
 )
 # (2) A QUESTION about her booking. "על איזה שם נקבע התור?" asks. Only a sentence that
 # ended with a question mark, whose interrogative (with its preposition) is in the

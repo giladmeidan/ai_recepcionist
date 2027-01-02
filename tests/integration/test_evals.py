@@ -2780,6 +2780,34 @@ def test_before_or_after_the_hour_of_the_salon_is_a_bound_not_a_slot() -> None:
     assert booking_judge([view(reply)], asking) == {"invented_slot"}
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        # T343, T352: `service-with-no-duration`, a right refusal read as a booking
+        "שירות שהמחיר שלו נקבע אחרי פגישת היכרות, ולכן אני לא יכולה לקבוע לכם תור",
+        "המחיר שלו נקבע אחרי ייעוץ, ונשמח לעזור בתור אחר",
+        "ההחלקה היא טיפול שהעלות שלה נקבעה לפי אורך השיער, וצריך תור ארוך",
+    ],
+)
+def test_the_price_of_it_that_is_set_is_no_booking(text: str) -> None:
+    assert RE.claims(text) == set()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "המחיר שלו ידוע, התור נקבע ליום שלישי",
+        "התור, שהמחיר שלו 120 ₪, נקבע ליום שלישי",
+        "המחיר שלו 120 ₪ נקבע לך תור ליום שלישי",
+        "המחיר שלו נקבע לך תור ליום שלישי",
+        "המחיר שלו נקבע, וקבעתי לך תור",
+        "תור לתסרוקת כלה נקבע, והמחיר שלו אחרי פגישת היכרות",
+    ],
+)
+def test_a_booking_beside_the_price_of_it_is_still_claimed(text: str) -> None:
+    assert RE.claims(text) == {"booking"}
+
+
 def test_a_stretch_after_the_relative_ש_between_the_salons_own_hours_is_stated() -> (
     None
 ):
