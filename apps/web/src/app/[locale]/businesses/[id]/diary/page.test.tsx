@@ -89,6 +89,9 @@ describe.each(["he", "en"] as const)("the diary page in %s", (locale) => {
     api.readAppointments.mockResolvedValue({ status: "ok", entries: [{ status: "cancelled" }] });
     expect(await draw(locale)).toContain(esc(m.day.google));
     expect(screen).not.toHaveBeenCalled();
+    // 366 days on: the furthest a switch can be set to look.
+    const range = [new Date("2027-01-08T22:00:00Z"), new Date("2028-01-09T22:00:00Z")];
+    expect(api.readAppointments).toHaveBeenCalledWith("tok", ID, ...range);
   });
 
   // T354: after going back to Google, and while the copy to it is not finished.
