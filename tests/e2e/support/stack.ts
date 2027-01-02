@@ -8,7 +8,7 @@ const root = path.resolve(__dirname, "../../..");
 function stack(): { name: string; project: string; offset: number } {
   const env = path.join(root, ".env");
   const text = existsSync(env) ? readFileSync(env, "utf8") : "";
-  const name = [...text.matchAll(/^AIBOS_STACK=(\S+)/gm)].at(-1)?.[1] ?? "main";
+  const name = [...text.matchAll(/^AIBOS_STACK=([^\r\n]+)/gm)].at(-1)?.[1] ?? "main";
   const row = readFileSync(path.join(root, "scripts/stacks.txt"), "utf8")
     .split("\n")
     .map((line) => line.split(" "))

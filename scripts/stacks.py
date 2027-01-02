@@ -31,7 +31,7 @@ def chosen(root: Path = REPO_ROOT) -> str:
         text = (root / ".env").read_text(encoding="utf-8")
     except FileNotFoundError:
         return MAIN
-    names = re.findall(r"^AIBOS_STACK=(\S+)", text, re.MULTILINE)
+    names = re.findall(r"^AIBOS_STACK=([^\r\n]+)", text, re.MULTILINE)
     return names[-1] if names else MAIN
 
 
@@ -45,6 +45,15 @@ def project_id(root: Path = REPO_ROOT) -> str:
     if found is None:
         raise ValueError("supabase/config.jsonc has no project_id")
     return found[1]
+
+
+def db_port(root: Path = REPO_ROOT) -> int:
+    """The host port `DATABASE_URL` must have on this checkout's stack."""
+    config = (root / "supabase/config.jsonc").read_text(encoding="utf-8")
+    found = re.search(r'(?m)^  "db"\s*:\s*\{[^}]*?"port"\s*:\s*(\d+)', config)
+    if found is None:
+        raise ValueError("supabase/config.jsonc has no db.port")
+    return int(found[1]) + known(root)[chosen(root)][1]
 
 
 def db_container(root: Path = REPO_ROOT) -> str:

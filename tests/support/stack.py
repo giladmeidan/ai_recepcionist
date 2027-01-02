@@ -5,6 +5,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-from stacks import MAIN, chosen, db_container, project_id
+from stacks import MAIN, chosen, db_container, db_port, project_id
 
-__all__ = ["MAIN", "chosen", "db_container", "project_id"]
+__all__ = ["MAIN", "chosen", "db_container", "db_port", "project_id"]

@@ -34,6 +34,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
+import stacks
 from flow_files import (
     GITHUB_ACTIONS_APP,
     INBOX_KEYS,
@@ -287,6 +288,17 @@ def take_slot(root: Path, name: str, task: str) -> None:
         raise FlowError(f"the {name} slot is {held(root, name)}") from None
     finally:
         os.unlink(temporary)
+
+
+def on_main_stack(start: Path) -> None:
+    """The migration slot is the main stack's: on the second one (T391) the migration
+    and the whole suite would pass there, and the main database would get neither."""
+    top = next((p for p in (start, *start.parents) if (p / ".git").exists()), start)
+    if stacks.chosen(top) != stacks.MAIN:
+        raise FlowError(
+            f"this worktree uses the {stacks.chosen(top)} stack; a migration goes to "
+            "the main one. Run: make up STACK=main, then take the slot"
+        )
 
 
 def release_slot(root: Path, name: str, task: str) -> None:
@@ -692,6 +704,8 @@ def dispatch(args: argparse.Namespace) -> int:
         if args.action != "show":
             if not re.fullmatch(r"T\d{3,}", args.task or ""):
                 raise FlowError("--task T### says who takes or releases")
+            if args.action == "take" and args.name == "migration":
+                on_main_stack(Path.cwd())
             act = take_slot if args.action == "take" else release_slot
             act(root, args.name, args.task)
         print(f"{args.name} slot: {held(root, args.name)}")

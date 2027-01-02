@@ -75,8 +75,9 @@ esac
 # The stack this checkout uses (T391). A name that is not in the list stops everything: falling back to main could
 # point a test, or a `down`, at the wrong database.
 STACKS_FILE=scripts/stacks.txt
-STACK_NAME=${AIBOS_STACK:-$([ -f "$ENV_FILE" ] && sed -n 's/^AIBOS_STACK=//p' "$ENV_FILE" | tr -d '\r' | grep -v '^$' | tail -1)}
-STACK_NAME=${STACK_NAME:-main}
+ENV_STACK=$([ -f "$ENV_FILE" ] && sed -n 's/^AIBOS_STACK=//p' "$ENV_FILE" | tr -d '\r' | grep -v '^$' | tail -1)
+ENV_STACK=${ENV_STACK:-main} # the stack $ENV_FILE is for
+STACK_NAME=${AIBOS_STACK:-$ENV_STACK}
 STACK_LINE=$(awk -v n="$STACK_NAME" '$1 == n && NF == 3' "$STACKS_FILE" 2>/dev/null)
 if [ -z "$STACK_LINE" ]; then
   echo "STACK: fail - there is no stack called '$STACK_NAME' in $STACKS_FILE (use main or second; AIBOS_STACK in $ENV_FILE)"
@@ -1208,6 +1209,9 @@ cmd_status() {
 cmd_up() {
   check_app_role_name
   check_worker_role_name
+  if [ "$STACK_NAME" != "$ENV_STACK" ] && [ -L "$ENV_FILE" ]; then
+    fail "$ENV_FILE is a symlink, so every checkout that shares it would move to the $STACK_NAME stack too." "Give this worktree a .env of its own (remove the link), then run: make up STACK=$STACK_NAME. Nothing was changed."
+  fi
   require_docker up
   require_cli
   take_lock
@@ -1270,6 +1274,12 @@ cmd_up() {
     # The tests and the evals read this line to find the same stack's container (T391). Main needs none.
     if [ "$STACK_NAME" != main ] || grep -q '^AIBOS_STACK=' "$ENV_FILE"; then
       put_env_value AIBOS_STACK "$STACK_NAME" stack-env
+    fi
+    # Moved: the two writers below skip a value they do not have, and the other stack's must not stay in its place.
+    if [ "$STACK_NAME" != "$ENV_STACK" ]; then
+      for _v in "$WORKER_URL_VAR" STORAGE_ENDPOINT_URL $STORAGE_KEY_NAMES; do
+        case $_v in STORAGE_ROOT_*) ;; *) put_env_value "$_v" "" moved >/dev/null ;; esac
+      done
     fi
     write_credentials_env
     write_worker_env

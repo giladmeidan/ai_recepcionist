@@ -75,10 +75,11 @@ def test_the_line_in_env_moves_the_script_and_the_tests_together(
     assert stacks.db_container(checkout) == "supabase_db_aibos_second"
 
 
-def test_an_unknown_name_stops_and_never_means_main(checkout: Path) -> None:
-    (checkout / ".env").write_text("AIBOS_STACK=secnod\n")
+@pytest.mark.parametrize("name", ["secnod", " second", "second # mine"])
+def test_an_unknown_name_stops_and_never_means_main(checkout: Path, name: str) -> None:
+    (checkout / ".env").write_text(f"AIBOS_STACK={name}\n")
     done = head(checkout, SHOW)
-    assert done.returncode == 1 and "no stack called 'secnod'" in done.stdout
+    assert done.returncode == 1 and f"no stack called '{name}'" in done.stdout
     with pytest.raises(KeyError):
         stacks.db_container(checkout)
 
@@ -141,6 +142,28 @@ def test_main_that_was_never_elsewhere_sets_no_override(checkout: Path) -> None:
     assert cli_env(checkout, "main", "KEEP=1\n").splitlines()[0] == "cli="
 
 
+def test_a_shared_env_file_is_not_moved(checkout: Path) -> None:
+    shared = checkout / "shared.env"
+    shared.write_text("KEEP=1\n")
+    (checkout / ".env").symlink_to(shared)
+    up = function("cmd_up").split("  require_docker up\n")[0] + "  echo went on\n}\n"
+    stubs = """
+fail() { echo "FAIL $*"; exit 1; }
+check_app_role_name() { :; }
+check_worker_role_name() { :; }
+"""
+    tail = stubs + up + "cmd_up"
+    moved = head(checkout, tail, AIBOS_STACK="second")
+    assert moved.returncode == 1 and "is a symlink" in moved.stdout
+    assert head(checkout, tail).stdout == "went on\n"  # staying is as before
+
+
+def test_the_address_and_the_container_are_the_same_stack(checkout: Path) -> None:
+    assert stacks.db_port(checkout) == 54322
+    (checkout / ".env").write_text("AIBOS_STACK=second\n")
+    assert stacks.db_port(checkout) == 56322
+
+
 def test_make_takes_the_stack_from_its_command_line_only() -> None:
     def dry(*args: str, **extra: str) -> str:
         env = {k: v for k, v in os.environ.items() if k not in ("STACK", "MAKEFLAGS")}
@@ -156,3 +179,5 @@ def test_make_takes_the_stack_from_its_command_line_only() -> None:
 
     assert "AIBOS_STACK='second' sh scripts/stack.sh up" in dry("STACK=second")
     assert "AIBOS_STACK" not in dry(STACK="second")
+    with pytest.raises(subprocess.CalledProcessError):  # not silently on main
+        dry("STACK=second", "e2e")

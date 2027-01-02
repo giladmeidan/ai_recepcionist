@@ -1841,7 +1841,8 @@ async def execute(cases: Sequence[Case], ctx: Ctx) -> None:
 
 def db_container() -> str:
     """The database container of the local stack this checkout uses (T391)."""
-    return stacks.db_container(REPO_ROOT)
+    container: str = stacks.db_container(REPO_ROOT)
+    return container
 
 
 def admin_sql(sql: str, database: str = "postgres") -> list[str]:

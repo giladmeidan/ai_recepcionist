@@ -35,7 +35,7 @@ from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.pool import Pool
 
-from tests.support.stack import db_container
+from tests.support.stack import chosen, db_container, db_port
 from tests.support.throwaway_db import OPEN_DATABASES, psql
 
 CONNECT_SECONDS = 3
@@ -88,6 +88,14 @@ def stack_is_up() -> None:
             returncode=1,
         )
     url = settings.engine_url
+    if url.port != db_port():
+        # The admin SQL goes to the container .env names, so the two must agree (T391).
+        pytest.exit(
+            f"integration: DATABASE_URL has port {url.port}, but this checkout uses "
+            f"the {chosen()} stack (port {db_port()}). Unset DATABASE_URL, or "
+            "run make up.",
+            returncode=1,
+        )
     try:
         with psycopg.connect(
             host=url.host,
