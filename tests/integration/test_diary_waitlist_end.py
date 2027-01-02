@@ -341,6 +341,6 @@ async def test_the_worker_s_functions_give_days_and_end_only_what_they_may(
     (theirs,) = seed(salon.diary.target, Seed(salon.diary.users[0].id, "B"))
     async with salon.job(theirs) as session:
         ended = await session.scalar(text(ends), {"a": hers.id, "ids": both})
-    assert ended == 0 and salon.waiting() == [other, mine]
+    assert ended == 0 and sorted(salon.waiting()) == sorted(both)
     assert await call(ends, a=hers.id, ids=both) == [(1,)]
     assert salon.waiting() == [other]

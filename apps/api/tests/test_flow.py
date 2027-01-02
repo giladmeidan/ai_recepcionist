@@ -1385,6 +1385,9 @@ RED_MIGRATIONS = {
     # also knows a salon that moved between Google and our diary; running the migration
     # deletes nothing
     "20270101200000_diary_switch.sql": ["deletes rows"],
+    # T394: inside three functions (a waiting request that ended, and `erase_customer`
+    # once more); applying it deletes nothing
+    "20270102120000_diary_waitlist.sql": ["deletes rows"],
 }
 
 
