@@ -693,13 +693,21 @@ async def test_a_move_with_no_answer_is_never_a_success(
     assert error.value.code is code
 
 
-async def test_a_move_with_no_version_is_refused_before_any_request(rig: Rig) -> None:
+@pytest.mark.parametrize("version", ["", "kept"])
+async def test_a_change_with_no_version_of_google_s_is_refused_before_any_request(
+    rig: Rig, version: str
+) -> None:
     start = local(2027, 6, 1, 10, 0)
-    with pytest.raises(CalendarError) as error:
-        await rig.calendar().move_event(
-            EVENT, start=start, end=start + timedelta(hours=1), version=""
-        )
-    assert error.value.code is CalendarCode.BAD_REQUEST and rig.fake.calls == []
+    for change in (
+        rig.calendar().move_event(
+            EVENT, start=start, end=start + timedelta(hours=1), version=version
+        ),
+        rig.calendar().delete_event(EVENT, version=version),
+    ):
+        with pytest.raises(CalendarError) as error:
+            await change
+        assert error.value.code is CalendarCode.BAD_REQUEST
+    assert rig.fake.calls == []
 
 
 # --- the list of what is ahead, for the switch to our diary (T354 step 1) ---

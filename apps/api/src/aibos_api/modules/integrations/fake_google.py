@@ -57,7 +57,9 @@ series is expanded into instances at the same wall-clock time in its zone (an
 leaves out an event marked free (`transparent`).
 
 THE MOVE (T354): `events.patch` takes new times and nothing else, with `If-Match` as a
-delete does; the event gets a new version and is a timed one from then on.
+delete does; the event gets a new version and is a timed one from then on. An all-day
+event whose `date` the patch does not clear (`null`) is a 400: a patch is merged, and an
+event with both a date and a time is refused.
 """
 
 import json
@@ -537,6 +539,11 @@ class FakeGoogle:
             return _calendar_error(404, "notFound")
         if match != event.etag:
             return _calendar_error(412, "conditionNotMet")
+        if event.all_day and any(
+            body[edge].get("date", "") is not None for edge in ("start", "end")
+        ):  # the patch is merged: the event would have a date and a time
+            self.problems.append("date")
+            return _calendar_error(400, "invalid")
         event.edit(
             start=times[0].astimezone(UTC), end=times[1].astimezone(UTC), all_day=False
         )

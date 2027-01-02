@@ -331,7 +331,7 @@ class GoogleCalendar:
         return state
 
     async def delete_event(self, event_id: str, *, version: str) -> bool:
-        if not valid_event_id(event_id) or not version:
+        if not valid_event_id(event_id) or not _is_etag(version):
             raise CalendarError(CalendarCode.BAD_REQUEST)
         answer = await self._send(
             "DELETE",
@@ -395,7 +395,7 @@ class GoogleCalendar:
     async def move_event(
         self, event_id: str, *, start: datetime, end: datetime, version: str
     ) -> EventState:
-        if not valid_event_id(event_id) or not version:
+        if not valid_event_id(event_id) or not _is_etag(version):
             raise CalendarError(CalendarCode.BAD_REQUEST)
         _require_range(start, end)
 
@@ -546,6 +546,12 @@ def _rate_limited(answer: httpx.Response) -> bool:
     return isinstance(errors, list) and any(
         isinstance(e, dict) and e.get("reason") in _RATE_LIMITS for e in errors
     )
+
+
+def _is_etag(version: str) -> bool:
+    """An entity tag is a quoted string, as Google answers it. A mark of our own is no
+    version: `If-Match` with one must never be sent."""
+    return version.startswith(('"', 'W/"')) and version.endswith('"')
 
 
 def _require_range(start: datetime, end: datetime) -> None:
