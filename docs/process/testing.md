@@ -444,6 +444,9 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   prints it: a failing navigation is caught and rethrown without the URL, and URL assertions compare the
   path only. A failed run's trace (under the git-ignored `test-results/`) does hold the link; CI uploads
   nothing.
+- **A test that failed only on GitHub (T393).** The leg's last step prints the page at the moment of the failure as text, after the
+  line `the page when this test failed: <test>` (`scripts/page_at_failure.py`). What was typed into a box and the query of every address are
+  left out, because the log is public. The trace stays on the machine and is lost with it.
 - **Copy.** Tests read every user-facing string from `apps/web/messages/{he,en}.json`
   (`tests/e2e/support/messages.ts`) and invent none. Business names and emails are test data.
 - **Debugging.** A failing test keeps a trace under `tests/e2e/test-results/`:

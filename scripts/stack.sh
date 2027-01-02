@@ -1209,6 +1209,10 @@ cmd_status() {
 cmd_up() {
   check_app_role_name
   check_worker_role_name
+  # In a worktree `.git` is a file. The owner's app runs in the main checkout, where it is a folder (T393).
+  if [ "$STACK_NAME" != main ] && [ -d .git ]; then
+    fail "this is the main checkout, where the app runs: on the $STACK_NAME stack it would show an empty database." "Use a worktree (git worktree add), or stay on the main stack: make up STACK=main. Nothing was changed."
+  fi
   if [ "$STACK_NAME" != "$ENV_STACK" ] && [ -L "$ENV_FILE" ]; then
     fail "$ENV_FILE is a symlink, so every checkout that shares it would move to the $STACK_NAME stack too." "Give this worktree a .env of its own (remove the link), then run: make up STACK=$STACK_NAME. Nothing was changed."
   fi
