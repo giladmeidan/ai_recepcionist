@@ -6,7 +6,7 @@ track: full
 tags: schema, security, ui
 depends: T354, T373, T384
 touches: supabase/migrations/, apps/api/src/aibos_api/modules/diary/, apps/api/src/aibos_api/modules/audit/service.py, apps/api/src/aibos_api/core/, apps/workers/src/aibos_workers/retention.py, packages/api-contracts/, apps/web/, tests/, docs/
-status: building
+status: review
 lane: project
 branch: task/T394-waitlist-list
 pr:
