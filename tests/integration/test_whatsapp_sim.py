@@ -62,6 +62,7 @@ from tests.integration.test_whatsapp_turn import (  # noqa: F401
     booking,
     engine,
     said,
+    summing,
 )
 from tests.integration.test_whatsapp_webhook import SECRET, TOKEN, webhook_settings
 from tests.support.booking_world import MONDAY_MORNING
@@ -223,7 +224,7 @@ async def test_a_scripted_conversation_runs_through_webhook_worker_adapter_and_w
         offering("שלום! כאן הקבלה של מספרת דנה. במה אפשר לעזור?", SERVICES),
         said("בשמחה. איזה יום נוח לך?"),
         offering("יש לי כמה שעות פנויות ביום שלישי:", HOURS),
-        said("לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, דנה כהן?"),
+        *summing(),
         asking(booking()),
         said("התור נקבע: שלישי 1.6 בשעה 10:00.", outcome="booked"),
         said("סבבה, אני על זה."),  # the burst
@@ -251,7 +252,9 @@ async def test_a_scripted_conversation_runs_through_webhook_worker_adapter_and_w
         timing=sim.Timing(
             status_gap=0.15,
             reply_timeout=20,
-            settle=0.8,
+            # Over a second after "read" (0.45): the provider's times are whole seconds,
+            # and only a yes written after the summary was sent books (T386 M2).
+            settle=1.6,
             silent_wait=1.5,
             burst_gap=0.02,
         ),
@@ -282,13 +285,13 @@ async def test_a_scripted_conversation_runs_through_webhook_worker_adapter_and_w
     # /dup and /late got no reply, and /voice got the fixed text, with no model call.
     assert out.count("# no reply, as expected") == 2
     assert out.count(f"  │ {texts.NON_TEXT['he']}") == 1
-    # greeting, tap, list, read-back, booking (two calls), burst, swap
-    assert chat.asked() == 8
+    # greeting, tap, list, summary (two calls), booking (two), burst, swap
+    assert chat.asked() == 9
     # A burst is one turn; the swap was read in the order it was SENT.
     assert "היי\nרציתי עוד תור\nתספורת" in str(
-        chat.model.requests[6].messages[-1].content
+        chat.model.requests[7].messages[-1].content
     )
-    assert "ראשונה\nשנייה" in str(chat.model.requests[7].messages[-1].content)
+    assert "ראשונה\nשנייה" in str(chat.model.requests[8].messages[-1].content)
     # The message older than the window was recorded once, not answered, though this
     # worker polls and runs the turn many times after it.
     assert chat.audited() == ["window_closed"]

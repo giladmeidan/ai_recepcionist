@@ -231,6 +231,8 @@ from aibos_api.modules.receptionist.conversations import (
     greeting_to_send,
     lock_conversation,
     message_of,
+    salon_languages,
+    shows_a_summary,
     without_retried,
 )
 from aibos_api.modules.receptionist.models import MAX_LOGGED_TURNS, MAX_TURNS, TextPart
@@ -489,7 +491,9 @@ async def _reply_in_flight(
             ending,
             turn,
             deps.messaging.capabilities,
-            _chat_texts(rows),
+            await _line_language(
+                session, business_id, conversation_id, _chat_texts(rows)
+            ),
             deps.limits.reply_max_parts,
             greeting=greeting_carried(rows, turn),
             cap_told=await cap_line_told(
@@ -894,6 +898,20 @@ def _chat_texts(rows: list[EventRow]) -> list[str]:
     ]
 
 
+async def _line_language(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    customer_texts: list[str],
+) -> str:
+    """The language of what code itself writes in the chat (T386): the customer's, when
+    the salon speaks it. The version is read only for a customer who writes English."""
+    if texts.language_of(customer_texts) == "he":
+        return "he"
+    allowed = await salon_languages(session, business_id, conversation_id)
+    return texts.language_of(customer_texts, allowed)
+
+
 async def read_contact_counts(
     session: AsyncSession,
     business_id: uuid.UUID,
@@ -1115,6 +1133,12 @@ async def _claim(
         language_texts = [*_chat_texts(seen), folded.text]
         tries = tries_of(rows, frozenset(sources))
 
+        async def non_text_line() -> str:
+            language = await _line_language(
+                session, business_id, conversation, language_texts
+            )
+            return texts.NON_TEXT[language]
+
         async def closed(
             text_: str,
             kind: str,
@@ -1289,7 +1313,7 @@ async def _claim(
             )
         if not folded.text:
             # Nothing a model can read: one fixed line, no model call.
-            line = texts.fixed(texts.NON_TEXT, language_texts)
+            line = await non_text_line()
             reply = StoredReply(
                 outcome="declined", parts=[TextPart(text=line)], facts=[]
             )
@@ -1299,8 +1323,9 @@ async def _claim(
 
         # T344 and T353, what only the channel knows: was she sent the last reply, and
         # was all of this read? Kept for v2 and for a chat whose last reply asks about
-        # a change; every other row of v1's stays as it was.
-        keeps = deps.simple is not None or asks_a_change(seen)
+        # a change or ends with a booking's summary (T386); every other row of v1's
+        # stays as it was.
+        keeps = deps.simple is not None or asks_a_change(seen) or shows_a_summary(seen)
         inbound = Inbound(
             conversation_id=conversation,
             channel=CHANNEL,
@@ -1324,7 +1349,7 @@ async def _claim(
             # Not reachable under the contact's lock, unless a writer outside it (the
             # same chat from another door) holds the turn: wait like for a running one.
             return _Wait(deps.poll_seconds)
-        extra = texts.fixed(texts.NON_TEXT, language_texts) if folded.non_text else None
+        extra = await non_text_line() if folded.non_text else None
         return _Claim(
             _with_turn(destination, begun.turn), begun, extra, again=bool(tries)
         )
@@ -1367,7 +1392,7 @@ async def _reply_seen(
         ending,
         turn,
         deps.messaging.capabilities,
-        _chat_texts(rows),
+        await _line_language(session, business_id, conversation_id, _chat_texts(rows)),
         deps.limits.reply_max_parts,
         greeting=greeting_carried(rows, turn),
         cap_told=False,  # read for a failed turn's line only, never for a reply
@@ -1647,7 +1672,12 @@ async def deliver_turn(
             if report is not None:
                 report.skipped += 1
             return SendReport()
-        language_texts = _chat_texts(rows)
+        language = await _line_language(
+            session,
+            destination.business_id,
+            destination.conversation_id,
+            _chat_texts(rows),
+        )
         cap_told = await cap_line_told(
             session,
             destination.business_id,
@@ -1659,7 +1689,7 @@ async def deliver_turn(
         ending,
         destination.turn,
         caps,
-        language_texts,
+        language,
         deps.limits.reply_max_parts,
         greeting=greeting_carried(rows, destination.turn),
         cap_told=cap_told,
@@ -1677,7 +1707,7 @@ def _outgoing(
     ending: EventRow,
     turn: int,
     caps: MessagingCapabilities,
-    language_texts: list[str],
+    language: str,
     max_parts: int,
     *,
     cap_told: bool,
@@ -1686,8 +1716,8 @@ def _outgoing(
     """What to send for a turn's ending, and the audit code when a reply was refused
     for being longer than `max_parts` messages (the one-part apology goes instead).
     `cap_told`: the "not available" line already went in this chat in this roll.
+    `language`: of the lines code writes (`_line_language`).
     `greeting`: what the first message opens with, whatever the ending says."""
-    language = texts.language_of(language_texts)
     if ending.kind == "reply":
         reply = StoredReply.model_validate(ending.payload)
         rendered = render_reply(reply.parts, turn, caps, language, greeting=greeting)

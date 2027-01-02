@@ -1235,17 +1235,19 @@ async def test_two_customers_who_confirm_one_hour_together_get_one_booking(
         done = [b for b in content if isinstance(b, ToolResultBlock)]
         if done:
             result = json.loads(done[0].content)
+            if result.get("result") == "summary_ready":
+                return reply("תודה.")  # code writes the summary (T386)
             results.append(str(result.get("error", "booked")))
             if "error" in result:
                 return reply("השעה הזאת כבר נתפסה. להציע שעה אחרת?")
             return reply("התור נקבע: שלישי 1.6 בשעה 10:00.", "booked")
-        if "כן" not in line_of(request):
-            return reply(f"לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, {name}?")
-        await asyncio.wait_for(both.wait(), WAIT_SECONDS)
+        yes = "כן" in line_of(request)
+        if yes:
+            await asyncio.wait_for(both.wait(), WAIT_SECONDS)
         return asking(
             ToolCall(
                 id=f"toolu_{secrets.token_hex(4)}",
-                name="create_booking",
+                name="create_booking" if yes else "propose_booking",
                 input={
                     "service_id": str(HAIRCUT),
                     "start": at(TUESDAY, 10).isoformat(),

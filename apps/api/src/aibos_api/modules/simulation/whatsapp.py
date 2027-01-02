@@ -241,11 +241,14 @@ def _shown(turn: int, outgoing: Outgoing) -> WhatsappMessage:
     return WhatsappMessage(turn=turn, kind="text", body=message.body, choices=[])
 
 
-def render_transcript(turns: Sequence[TurnView]) -> list[WhatsappMessage]:
+def render_transcript(
+    turns: Sequence[TurnView], languages: Sequence[str] | None = None
+) -> list[WhatsappMessage]:
     """Every replied turn's reply as the messages WhatsApp would carry, in order. The
     language of the fixed lines (a list's button, a numbered text's intro) is the
-    customer's, read from all her words, as the worker's delivery reads it."""
-    language = language_of([t.customer_text for t in turns])
+    customer's, read from all her words among the salon's `languages`, as the worker's
+    delivery reads it."""
+    language = language_of([t.customer_text for t in turns], languages)
     shown: list[WhatsappMessage] = []
     for view in turns:
         if view.reply is None:

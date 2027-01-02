@@ -32,6 +32,7 @@ from aibos_api.core.db import SessionFactory, create_engine, create_session_fact
 from aibos_api.core.settings import Settings
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.receptionist import PROMPT_VERSION
+from aibos_api.modules.receptionist.booking_sentences import BOOKING_PROMPT_VERSION
 from aibos_api.modules.simulation.service import RunsReader
 from aibos_api.modules.snapshots.service import (
     PublishResult,
@@ -148,12 +149,13 @@ async def run_on_draft(
     *,
     unfinished: bool = False,
     stalled: bool = False,
-    prompt_version: str = PROMPT_VERSION,
+    prompt_version: str | None = None,
 ) -> uuid.UUID:
     """Store the draft and write a run of it with `outcomes` (default: ten that
     passed); its id. `unfinished` leaves the last scenario without a result (a run still
     going), `stalled` also ages the results beyond the 30 minutes after which it is
-    dead. The run is the newest on its snapshot row."""
+    dead. The run is the newest on its snapshot row, on the prompt the draft is played
+    with now unless `prompt_version` names another."""
     found = list(outcomes if outcomes is not None else passing())
     owner = psql(
         database,
@@ -163,6 +165,15 @@ async def run_on_draft(
     )[0]
     async with user_session_scope(factory, UserContext(user_id=uuid.UUID(owner))) as s:
         stored = await store_draft(s, business)
+    if prompt_version is None:
+        (may_book,) = psql(
+            database,
+            "select coalesce(document #>> '{configuration,book}', 'false') "
+            f"from public.snapshots where id = '{stored.snapshot_id}'",
+        )
+        prompt_version = (
+            BOOKING_PROMPT_VERSION if may_book == "true" else PROMPT_VERSION
+        )
     run = uuid.uuid4()
     written = found[:-1] if unfinished else found
     rows = ", ".join(

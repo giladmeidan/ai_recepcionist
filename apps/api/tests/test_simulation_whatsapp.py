@@ -128,3 +128,7 @@ def test_the_rendering_follows_the_language_and_skips_a_turn_with_no_reply() -> 
     ]
     (only,) = whatsapp.render_transcript(turns)
     assert only.kind == "list" and only.button_text == "Choose"
+    (only,) = whatsapp.render_transcript(turns, ["he", "en"])
+    assert only.button_text == "Choose"
+    (only,) = whatsapp.render_transcript(turns, ["he"])  # T386: a Hebrew-only salon
+    assert only.button_text == "בחירה"

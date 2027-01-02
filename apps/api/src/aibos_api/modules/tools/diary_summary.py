@@ -1,4 +1,5 @@
-"""The booking summary code writes on our own diary (T352, after nine paid runs).
+"""The booking summary code writes on our own diary (T352, after nine paid runs). Its
+text and its question are also those of every other calendar (`booking_summary`, T386).
 
 THE MODEL SAYS THAT IT WANTS THE SUMMARY, CODE WRITES IT. `propose_booking` takes the
 service, a looked time with its person, and the customer's name and phone. It books and
@@ -77,6 +78,7 @@ from aibos_api.modules.tools.service import refuse, succeeded_count
 from aibos_api.modules.tools.validation import display_phone, is_unsafe_character
 
 __all__ = [
+    "appointment_text",
     "execute_diary_proposal",
     "holds_summary",
     "is_asked",
@@ -104,6 +106,9 @@ _TEXTS: Final = {
     "he": {
         "slot": "יום {day} {date} בשעה {time}",
         "summary": "פרטי התור: {service}, {slot}, אצל {person}, על שם {name}, {phone}.",
+        # T386, on a calendar that knows no people.
+        "summary_alone": "פרטי התור: {service}, {slot}, על שם {name}, {phone}.",
+        "with": "אצל {}",
         "own_phone": "למספר הוואטסאפ הזה",
         "phone": "טלפון {}",
         "earlier": "זה תור נוסף, מלבד {service} ב{slot}.",
@@ -115,6 +120,10 @@ _TEXTS: Final = {
             "Your appointment: {service}, {slot}, with {person}, under the name "
             "{name}, {phone}."
         ),
+        "summary_alone": (
+            "Your appointment: {service}, {slot}, under the name {name}, {phone}."
+        ),
+        "with": "with {}",
         "own_phone": "for this WhatsApp number",
         "phone": "phone {}",
         "earlier": "It is in addition to {service} on {slot}.",
@@ -144,15 +153,27 @@ def _slot(start: datetime.datetime, language: str) -> str:
     )
 
 
+def appointment_text(
+    service: str, start: datetime.datetime, language: str, person: str = ""
+) -> str:
+    """An appointment in a line of code's own: the service, the day and time (`start`
+    at the salon's own clock) and, where one is known, who does it."""
+    said = f"{_value(service)}, {_slot(start, language)}"
+    return (
+        f"{said}, {_TEXTS[language]['with'].format(_value(person))}" if person else said
+    )
+
+
 def summary_text(summary: BookingSummary, language: str) -> str:
     """The summary and its one question, in `he` or `en`. The person and the service
-    are written as the salon writes them, in every language."""
+    are written as the salon writes them, in every language. A calendar that knows no
+    people has no person, and none is named (T386, `booking_summary`)."""
     words = _TEXTS[language]
     phone = words["own_phone"]
     if summary.phone is not None:
         phone = words["phone"].format(summary.phone)
     lines = [
-        words["summary"].format(
+        words["summary" if summary.person else "summary_alone"].format(
             service=_value(summary.service),
             slot=_slot(summary.start, language),
             person=_value(summary.person),

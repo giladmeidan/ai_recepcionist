@@ -59,10 +59,9 @@ from tests.integration.test_whatsapp_turn import (  # noqa: F401
     booking,
     chat,
     engine,
-    read_back_of,
     said,
+    summing,
     tap_yes,
-    with_buttons,
     yes_button,
 )
 
@@ -87,9 +86,9 @@ async def faulted(chat: Chat, times: int = 2) -> None:
         age(chat, report.deferred_seconds + 0.5)
 
 
-async def asked_to_book(chat: Chat, reply: Any = None) -> None:
+async def asked_to_book(chat: Chat) -> None:
     chat.inbound("אפשר תספורת אישה ביום שלישי בעשר?")
-    chat.model.queue.append(reply or with_buttons(read_back_of(10)))
+    chat.model.queue += summing()
     await turn(chat)
     age(chat, 60)
 
@@ -128,13 +127,13 @@ async def test_a_tap_on_an_older_read_back_is_still_no_yes_after_a_fault(
     await asked_to_book(chat)
     old_yes = yes_button(chat)
     chat.inbound("ויש ב-11:00?")
-    chat.model.queue.append(with_buttons(read_back_of(11)))
+    chat.model.queue += summing(ELEVEN)
     await turn(chat)
     age(chat, 60)
     tap_yes(chat, old_yes)
     await faulted(chat)
 
-    chat.model.queue += [asking(booking(start=ELEVEN)), with_buttons(read_back_of(11))]
+    chat.model.queue += [asking(booking(start=ELEVEN)), said("איזו שעה?")]
     await turn(chat)
 
     assert bookings(chat) == 0

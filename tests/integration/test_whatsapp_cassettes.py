@@ -107,9 +107,9 @@ MODEL = "claude-haiku-5-5"
 CASSETTES = Path(__file__).resolve().parent / "cassettes" / "whatsapp"
 RECORD_TEST = "test_record_whatsapp_cassettes"
 RECORD_BUDGET_USD = Decimal("0.25")
-# A burst is one or two calls; the booking is about nine (she reads the calendar again
+# A burst is one or two calls; the booking is about ten (she reads the calendar again
 # on every turn, as in the playground's); the rest is room.
-MAX_RECORDED_CALLS = 16
+MAX_RECORDED_CALLS = 18
 # 08:00 UTC is 10:00 in the salon's zone on this date; the same instant for every turn.
 CLOCK = datetime(2026, 12, 3, 8, 0, tzinfo=UTC)
 PHONE = "+972500000000"
@@ -148,7 +148,9 @@ EARLIER: dict[str, dict[str, Any]] = {
 # `receptionist-v10` (two sentences of RULES changed, four added, `EARLIER_HEAD`)
 # deleted the three of v9 again. T343: `receptionist-v11` (rule 11, six cuts, a sentence
 # on `check_availability`) deleted the three of v10. Two are recorded again; the booking
-# from a tap stored a message nobody asked for, and is recorded after that fix.
+# from a tap stored a message nobody asked for, and is recorded after that fix. T386:
+# `receptionist-v12` (code writes the summary of a booking) deleted the three of v11,
+# and they were recorded again in the same change.
 PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 
@@ -407,13 +409,19 @@ def answer(
 
 def hand_built_answers(rig: Rig) -> list[httpx2.Response]:
     """Answers shaped like what the model would say, in the order of the three
-    conversations (nine calls). Not recordings. The real `check_*` functions run on
+    conversations (ten calls). Not recordings. The real `check_*` functions run on
     what they produce, so a wrong check is found before the paid calls."""
     index = entry_index(rig.salon.document)
     haircut = next(k for k, e in index.items() if ("name", "תספורת אישה") in e.fields)
     haircut_id = str(
         next(s.id for s in rig.salon.document.services if s.name == "תספורת אישה")
     )
+    booking = {
+        "service_id": haircut_id,
+        "start": "2026-12-06T11:00:00+02:00",
+        "name": "מיכל לדוגמה",
+        "phone": None,
+    }
 
     def reply(
         text: str, outcome: str, facts: list[str], choices: list[str] | None = None
@@ -446,26 +454,9 @@ def hand_built_answers(rig: Rig) -> list[httpx2.Response]:
             )
         ),
         answer(reply("מצוין. מה השם שלך?", "clarify", [])),
-        answer(
-            reply(
-                "לאשר תספורת אישה, ראשון 6.12 בשעה 11:00, על שם מיכל לדוגמה?",
-                "clarify",
-                [haircut],
-                ["כן", "לא"],
-            )
-        ),
-        answer(
-            tool=(
-                "toolu_02",
-                "create_booking",
-                {
-                    "service_id": haircut_id,
-                    "start": "2026-12-06T11:00:00+02:00",
-                    "name": "מיכל לדוגמה",
-                    "phone": None,
-                },
-            ),
-        ),
+        answer(tool=("toolu_02", "propose_booking", booking)),
+        answer(reply("תודה.", "clarify", [])),
+        answer(tool=("toolu_03", "create_booking", booking)),
         answer(reply("התור נקבע: ראשון 6.12 בשעה 11:00.", "booked", [haircut])),
         answer(reply("התור שלך: תספורת אישה, ראשון 6.12 בשעה 11:00.", "answered", [])),
         answer(
@@ -494,7 +485,7 @@ async def test_the_harness_records_and_replays_the_same_requests(
         )
         recorded[name] = await rig.play(name, replay_port(transport))
         await check(rig, name, recorded[name])
-    assert next(served, None) is None  # nine calls, no more and no fewer
+    assert next(served, None) is None  # ten calls, no more and no fewer
     stored = "".join(p.read_text(encoding="utf-8") for p in recorded_to.values())
     assert "THINK-SENTINEL" not in stored and "SIGNATURE-SENTINEL" not in stored
     # A second run, from the cassettes alone, needs every recorded request and no more.

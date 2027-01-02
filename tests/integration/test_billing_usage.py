@@ -69,6 +69,7 @@ from tests.integration.test_whatsapp_turn import (  # noqa: F401
     engine,
     read_back_and_yes,
     said,
+    summing,
 )
 
 pytestmark = pytest.mark.anyio
@@ -242,9 +243,7 @@ async def book_in_playground(chat: Chat) -> None:
             calendar=FakeCalendar(),
         )
 
-    chat.model.queue.append(
-        said("לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, דנה כהן, 050-1234567?")
-    )
+    chat.model.queue += summing(phone="050-1234567")
     await says("תספורת אישה בעשר, דנה כהן 050-1234567")
     chat.model.queue += [
         asking(booking("050-1234567")),
@@ -297,9 +296,7 @@ async def test_a_simulated_chat_records_nothing_not_even_a_simulated_booking(
             as_job=True,
         )
 
-    chat.model.queue.append(
-        said("לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, דנה כהן, 050-1234567?")
-    )
+    chat.model.queue += summing(phone="050-1234567")
     await says("תספורת אישה בעשר, דנה כהן 050-1234567")
     chat.model.queue += [
         asking(booking("050-1234567")),

@@ -468,8 +468,8 @@ def diary_hints(context: ToolContext) -> Mapping[str, str]:
 
 
 def describe_diary_booking_tools() -> list[ToolDescription]:
-    """`booking.describe_booking_tools` for a chat whose calendar knows people: the
-    same names in the same order."""
+    """`booking_summary.describe_summed_booking_tools` for a chat whose calendar knows
+    people."""
     return [
         ToolDescription(
             CAPTURE_LEAD.name,

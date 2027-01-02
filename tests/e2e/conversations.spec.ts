@@ -68,8 +68,12 @@ test("שיחות: a paused chat first and marked, a reply and its status, giving
 
   // A customer who asks for a person: she is handed over, and the receptionist is paused on that chat.
   customerWrites(account, { id: "IL.1000000000001", phone: "972501234567" }, "אני רוצה נציג");
-  await untilRows(page, url, 1);
-  await expect(rowsOf(page).first()).toHaveAttribute("data-paused", "true");
+  // Her row can be there a moment before the turn that hands her over is saved: read the page again until both are.
+  await expect(async () => {
+    await page.goto(url);
+    await expect(rowsOf(page)).toHaveCount(1, { timeout: 2_000 });
+    await expect(rowsOf(page).first()).toHaveAttribute("data-paused", "true", { timeout: 2_000 });
+  }).toPass({ timeout: 90_000, intervals: [1_000, 2_000, 3_000] });
   // Then another customer, with no number shared, who is simply answered; her chat is the newer one.
   customerWrites(account, { id: "IL.1000000000002", phone: null }, "מה שעות הפעילות?");
   await untilRows(page, url, 2);

@@ -78,7 +78,7 @@ async def test_a_burst_is_one_turn_and_one_reply(salon: Salon) -> None:
     salon.model.queue.extend(
         [
             scripted_reply(answer("אנחנו פתוחים.", outcome="answered", facts=())),
-            scripted_reply(answer("We are open.", outcome="answered", facts=())),
+            scripted_reply(answer("כן, גם בראשון.", outcome="answered", facts=())),
         ]
     )
     await run_scenario(
@@ -121,14 +121,8 @@ async def test_a_tap_on_her_list_row_books_that_start_and_the_phone_is_not_asked
         [
             with_choices("מתי נוח לך?", labels),  # turn 1: after the burst
             scripted_reply(answer("איך קוראים לך?", outcome="clarify", facts=())),
-            scripted_reply(
-                answer(
-                    f"לאשר {found.subject}, {found.start:%d.%m} בשעה {chosen}, "
-                    "דנה כהן, מהמספר שממנו כתבת?",
-                    outcome="clarify",
-                    facts=(),
-                )
-            ),
+            asking(_booking_call(found, "propose_booking")),
+            scripted_reply(answer("תודה.", outcome="clarify", facts=())),
             asking(_booking_call(found)),  # turn 4: after the customer's yes
             scripted_reply(answer("קבעתי לך.", outcome="booked", facts=())),
         ]
@@ -155,10 +149,10 @@ async def test_a_tap_on_her_list_row_books_that_start_and_the_phone_is_not_asked
         f"where business_id = '{salon.business}'"
     ) == ["t"]
     # The number she writes from is verified: the model is told so on every turn (the
-    # fifth request is the tool's result going back to her) and the booking holds that
-    # number, not the one the model passed.
+    # fourth and the sixth request are a tool's result going back to her) and the
+    # booking holds that number, not the one the model passed.
     knew = [PHONE_KNOWN in told(r) for r in salon.model.requests]
-    assert knew == [True] * 4 + [False]
+    assert knew == [True, True, True, False, True, False]
     assert salon.rows(
         f"select phone from public.bookings where business_id = '{salon.business}'"
     ) == [SIMULATED_PHONE]
@@ -200,14 +194,8 @@ async def test_a_whatsapp_scenario_played_again_asks_nothing_and_taps_the_same_r
         [
             with_choices("מתי נוח לך?", ["08:00", chosen, "12:30", "16:00"]),
             scripted_reply(answer("איך קוראים לך?", outcome="clarify", facts=())),
-            scripted_reply(
-                answer(
-                    f"לאשר {found.subject}, {found.start:%d.%m} בשעה {chosen}, "
-                    "דנה כהן, מהמספר שממנו כתבת?",
-                    outcome="clarify",
-                    facts=(),
-                )
-            ),
+            asking(_booking_call(found, "propose_booking")),
+            scripted_reply(answer("תודה.", outcome="clarify", facts=())),
             asking(_booking_call(found)),
             scripted_reply(answer("קבעתי לך.", outcome="booked", facts=())),
         ]
@@ -299,14 +287,8 @@ async def test_a_salon_on_our_own_diary_simulates_in_the_scenarios_calendar(
     salon.model.queue.extend(
         [
             scripted_reply(answer("איזה יום ושעה?", outcome="clarify", facts=())),
-            scripted_reply(
-                answer(
-                    f"לאשר {found.subject}, {found.start:%d.%m} בשעה "
-                    f"{found.start:%H:%M}, דנה כהן?",
-                    outcome="clarify",
-                    facts=(),
-                )
-            ),
+            asking(_booking_call(found, "propose_booking")),
+            scripted_reply(answer("תודה.", outcome="clarify", facts=())),
             asking(_booking_call(found)),
             scripted_reply(answer("קבעתי לך.", outcome="booked", facts=())),
         ]
@@ -315,7 +297,7 @@ async def test_a_salon_on_our_own_diary_simulates_in_the_scenarios_calendar(
         salon.deps(), salon.business, ScenarioPayload(run_id=run.id, index=index)
     )
     request = salon.model.requests[0]
-    (tool,) = [t for t in request.tools if t.name == "create_booking"]
+    (tool,) = [t for t in request.tools if t.name == "propose_booking"]
     assert "person" not in tool.input_schema["properties"]
     assert "appointment diary" not in "".join(b.text for b in request.system)
     assert "<booking_questions>" not in str(request.messages[-1].content)

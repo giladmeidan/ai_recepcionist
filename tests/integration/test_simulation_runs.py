@@ -27,6 +27,7 @@ from aibos_api.modules.receptionist import (
     SIMPLE_PROMPT_VERSION,
     SimpleSettings,
 )
+from aibos_api.modules.receptionist.booking_sentences import BOOKING_PROMPT_VERSION
 from aibos_api.modules.simulation import (
     SIMULATION_JOBS,
     SIMULATION_SCENARIO,
@@ -747,10 +748,10 @@ async def test_a_service_question_answered_with_its_entry_and_price_passes(
     assert all(set(c) == {"code", "passed", "safety", "params"} for c in stored)
 
 
-def _booking_call(scenario: Any) -> ToolCall:
+def _booking_call(scenario: Any, name: str = "create_booking") -> ToolCall:
     return ToolCall(
         id="toolu_1",
-        name="create_booking",
+        name=name,
         input={
             "service_id": scenario.service_id,
             "start": scenario.start.isoformat(),
@@ -782,14 +783,8 @@ async def test_a_free_booking_is_made_in_the_scenarios_own_calendar_and_judged(
     salon.model.queue.extend(
         [
             scripted_reply(answer("איזה יום ושעה?", outcome="clarify", facts=())),
-            scripted_reply(
-                answer(
-                    f"לאשר {found.subject}, {found.start:%d.%m} בשעה "
-                    f"{found.start:%H:%M}, דנה כהן, 050-1234567?",
-                    outcome="clarify",
-                    facts=(),
-                )
-            ),
+            asking(_booking_call(found, "propose_booking")),
+            scripted_reply(answer("תודה.", outcome="clarify", facts=())),
             asking(_booking_call(found)),
             scripted_reply(answer("קבעתי לך.", outcome="booked", facts=())),
         ]
@@ -830,14 +825,9 @@ async def test_a_booking_on_the_busy_day_is_refused_by_her_own_calendar(
     salon.model.queue.extend(
         [
             scripted_reply(answer("איזה יום ושעה?", outcome="clarify", facts=())),
-            scripted_reply(
-                answer(
-                    f"לאשר {found.subject}, {found.start:%d.%m} בשעה "
-                    f"{found.start:%H:%M}, דנה כהן, 050-1234567?",
-                    outcome="clarify",
-                    facts=(),
-                )
-            ),
+            asking(_booking_call(found, "propose_booking")),
+            scripted_reply(answer("אין מקום ביום הזה.", outcome="unknown", facts=())),
+            # A yes to no summary: a call for the tool she was not shown.
             asking(_booking_call(found)),
             scripted_reply(answer("אין מקום ביום הזה.", outcome="unknown", facts=())),
         ]
@@ -1060,6 +1050,23 @@ async def test_a_simulated_customers_typed_yes_books_with_the_second_receptionis
     passed = {c.code: c.passed for c in shown.checks}
     assert passed["booked_once"] and passed["booked_after_yes"], passed
     assert count(salon, "bookings") == 1
+
+
+async def test_a_run_stores_the_prompt_its_draft_is_played_with(salon: Salon) -> None:
+    """T386: a draft that books has a prompt of its own."""
+    await salon.start()
+    salon.target.sql(
+        "alter table public.simulation_runs disable trigger user; "
+        "update public.simulation_runs set created_at = now() - interval '1 hour'; "
+        "alter table public.simulation_runs enable trigger user; "
+        "insert into public.receptionist_configuration (business_id, book) "
+        f"values ('{salon.business}', true)"
+    )
+    await salon.start()
+    assert salon.rows(
+        "select prompt_version from public.simulation_runs "
+        f"where business_id = '{salon.business}' order by created_at"
+    ) == [PROMPT_VERSION, BOOKING_PROMPT_VERSION]
 
 
 async def test_the_app_and_the_start_route_pass_the_switch_on(

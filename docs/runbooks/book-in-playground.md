@@ -21,7 +21,7 @@ suits. ADR-030 has the reasons. No WhatsApp, no real calendar (T303), no screen 
 |---|---|---|
 | "אפשר לקבוע תספורת אישה ליום שלישי?" | looks at the calendar (`check_availability`) | the free times as buttons, earliest first; no line of an action yet |
 | the button of a time | asks for a name and a phone | a question, nothing done |
-| "קוראים לי נועה לוי, 050-000-0000" | reads back service, day, time, name and phone and asks to confirm | the details, with "כן" and "לא" |
+| "קוראים לי נועה לוי, 050-000-0000" | calls for the summary; the system writes service, day, time, name and phone and asks to confirm (T386) | "פרטי התור: ...", "לקבוע את התור?", with "כן" and "לא" |
 | "כן" | books (`create_booking`) | the line "המזכירה קבעה תור ביומן", the pill "נקבע", and then her reply |
 
 She books only after the yes. If the time was taken in between, she says so and offers other times from the calendar.

@@ -4,8 +4,9 @@ One place for two questions the receptionist's turn asks before the model is: wh
 tools does this chat show the model, and which permissions does it grant? Both follow
 the pinned configuration (what the owner allows) and whether a calendar is there, and
 nothing else: the same bytes for every turn of a chat (the tools are the first part of
-the cached prefix, ADR-023). A version published before Phase 3 has no configuration
-and gets today's two tools, the message and the handoff (the owner's defaults, Q4).
+the cached prefix, ADR-023), but for `create_booking` (T386: `chat_tools`). A version
+published before Phase 3 has no configuration and gets today's two tools, the message
+and the handoff (the owner's defaults, Q4).
 
 The tools check the same rule themselves when they run
 (`pinned.booking_permissions`), so a caller that grants more than this cannot book
@@ -16,11 +17,12 @@ from collections.abc import Mapping
 
 from aibos_api.modules.integrations.calendar_port import CalendarPort, knows_people
 from aibos_api.modules.snapshots.document import SnapshotDocument
-from aibos_api.modules.tools.booking import CALENDAR_TOOLS, describe_booking_tools
+from aibos_api.modules.tools.booking import CALENDAR_TOOLS
 from aibos_api.modules.tools.booking_proposal import (
     SIMPLE_CALENDAR_TOOLS,
     describe_simple_booking_tools,
 )
+from aibos_api.modules.tools.booking_summary import describe_summed_booking_tools
 from aibos_api.modules.tools.contracts import (
     PERMISSION_REQUEST_HANDOFF,
     PERMISSION_TAKE_MESSAGE,
@@ -60,15 +62,20 @@ def chat_permissions(
 
 
 def chat_tools(
-    document: SnapshotDocument, calendar: CalendarPort | None
+    document: SnapshotDocument,
+    calendar: CalendarPort | None,
+    *,
+    summary_shown: bool = False,
 ) -> tuple[ToolDescription, ...]:
     """The tools the model is shown, by name (a fixed order: it is part of the cached
     prefix): the ones this chat's permissions allow. On a calendar that knows people the
-    two booking tools have the diary's shapes (T352)."""
+    booking tools have the diary's shapes (T352). On any other `create_booking` is
+    shown only where a summary was shown in the chat (`summary_shown`, T386): the one
+    change of these bytes within a chat."""
     booking = (
         describe_diary_booking_tools()
         if knows_people(calendar)
-        else describe_booking_tools()
+        else describe_summed_booking_tools(summary_shown=summary_shown)
     )
     return _allowed([*describe_tools(), *booking], document, calendar)
 

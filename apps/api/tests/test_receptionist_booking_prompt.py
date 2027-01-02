@@ -61,15 +61,15 @@ def test_the_tools_follow_the_configuration_and_the_calendar() -> None:
     assert names() == [
         "capture_lead",
         "check_availability",
-        "create_booking",
         "handoff_to_human",
+        "propose_booking",
         "take_message",
     ]
     assert names(book=False) == ["capture_lead", "handoff_to_human", "take_message"]
     assert names(capture_lead=False) == [
         "check_availability",
-        "create_booking",
         "handoff_to_human",
+        "propose_booking",
         "take_message",
     ]
     assert names(book=False, capture_lead=False, handoff=False) == ["take_message"]

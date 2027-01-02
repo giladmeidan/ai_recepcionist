@@ -142,17 +142,37 @@ def test_main_that_was_never_elsewhere_sets_no_override(checkout: Path) -> None:
     assert cli_env(checkout, "main", "KEEP=1\n").splitlines()[0] == "cli="
 
 
-def test_a_shared_env_file_is_not_moved(checkout: Path) -> None:
-    shared = checkout / "shared.env"
-    shared.write_text("KEEP=1\n")
-    (checkout / ".env").symlink_to(shared)
+def start_of_up() -> str:
+    """`cmd_up` until it needs Docker."""
     up = function("cmd_up").split("  require_docker up\n")[0] + "  echo went on\n}\n"
     stubs = """
 fail() { echo "FAIL $*"; exit 1; }
 check_app_role_name() { :; }
 check_worker_role_name() { :; }
 """
-    tail = stubs + up + "cmd_up"
+    return stubs + up + "cmd_up"
+
+
+def test_the_main_checkout_stays_on_the_main_stack(checkout: Path) -> None:
+    git = checkout / ".git"
+    git.mkdir()
+    refused = head(checkout, start_of_up(), AIBOS_STACK="second")
+    assert refused.returncode == 1 and "this is the main checkout" in refused.stdout
+    assert head(checkout, start_of_up()).stdout == "went on\n"
+    (checkout / ".env").write_text("AIBOS_STACK=second\n")  # one moved earlier:
+    assert head(checkout, start_of_up()).returncode == 1  # it stops as well,
+    back = head(checkout, start_of_up(), AIBOS_STACK="main")
+    assert back.stdout == "went on\n"  # and can come back
+    git.rmdir()
+    git.write_text("gitdir: /elsewhere\n")  # a worktree
+    assert head(checkout, start_of_up()).stdout == "went on\n"
+
+
+def test_a_shared_env_file_is_not_moved(checkout: Path) -> None:
+    shared = checkout / "shared.env"
+    shared.write_text("KEEP=1\n")
+    (checkout / ".env").symlink_to(shared)
+    tail = start_of_up()
     moved = head(checkout, tail, AIBOS_STACK="second")
     assert moved.returncode == 1 and "is a symlink" in moved.stdout
     assert head(checkout, tail).stdout == "went on\n"  # staying is as before

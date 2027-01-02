@@ -84,6 +84,7 @@ from aibos_api.modules.receptionist.booking_words import (
 from aibos_api.modules.receptionist.change_words import Changes
 from aibos_api.modules.receptionist.conversations import (
     BegunTurn,
+    EventRow,
     OnFailure,
     SessionScope,
     TurnFailure,
@@ -101,6 +102,8 @@ from aibos_api.modules.receptionist.earlier import (
     stored_checks,
 )
 from aibos_api.modules.receptionist.events import TurnSink
+from aibos_api.modules.receptionist.language_check import tongue_of
+from aibos_api.modules.receptionist.language_lines import Speech
 from aibos_api.modules.receptionist.loop import (
     DOUBTFUL_WRITES,
     UNCONFIRMED,
@@ -112,6 +115,9 @@ from aibos_api.modules.receptionist.loop import (
     confirm_pending_change,
     converse,
     listed_appointments,
+    newest_proposal,
+    says_no,
+    summary_agreed,
 )
 from aibos_api.modules.receptionist.models import (
     FactView,
@@ -124,6 +130,8 @@ from aibos_api.modules.receptionist.models import (
 from aibos_api.modules.receptionist.prompt import build_prompt
 from aibos_api.modules.receptionist.replies import build_reply
 from aibos_api.modules.receptionist.simple import SimpleSettings, answer_simply
+from aibos_api.modules.receptionist.summary_turn import SummaryTurn, times_of
+from aibos_api.modules.receptionist.summary_turn import book_it_now as book_the_summary
 from aibos_api.modules.snapshots.document import SnapshotDocument
 from aibos_api.modules.snapshots.service import PinnedSnapshot
 from aibos_api.modules.tools import (
@@ -220,6 +228,7 @@ class TurnContext:
     history: list[TurnView]
     upcoming: Upcoming = field(default_factory=Upcoming)
     stored: dict[uuid.UUID, BookingCheck] | None = None
+    rows: Sequence[EventRow] = ()  # the chat's events, as `history` was read from them
 
 
 async def read_context(
@@ -257,6 +266,7 @@ async def read_context(
         [v for v in turn_views(rows) if v.turn < turn.turn],
         upcoming,
         stored_checks(rows),
+        rows,
     )
 
 
@@ -420,6 +430,20 @@ def summary_open(history: Sequence[TurnView], message: str) -> bool:
     return any(isinstance(p, TextPart) and holds_summary(p.text) for p in last.parts)
 
 
+def summary_shown(history: Sequence[TurnView]) -> bool:
+    """Did a reply of this chat end with a booking summary whose yes books it (T386)?"""
+    return any(v.reply is not None and v.reply.card is not None for v in history)
+
+
+async def _shown_with(scope: SessionScope, turn: BegunTurn) -> int | None:
+    """The `seq` of the proposal this turn's reply ends with (T386): the next
+    `create_booking` books that one, and no other."""
+    async with scope() as session:
+        rows = await read_events(session, turn.business_id, turn.conversation_id)
+    found = newest_proposal(rows)
+    return found.seq if found is not None and found.turn == turn.turn else None
+
+
 async def _usable(
     calendar: CalendarPort | None, simple: SimpleSettings | None
 ) -> tuple[CalendarPort | None, PeopleRules | None]:
@@ -550,6 +574,32 @@ async def _ask(
             if known.unknown
             else said_yes_to(document, context, turn, looked, known, now)
         )
+    world = Surroundings(
+        document,
+        clock,
+        calendar,
+        appointments=present.items if present and changing else (),
+    )
+    # T386: where code writes the summary on a calendar that knows no people.
+    sums: SummaryTurn | None = None
+    if calendar is not None and people is None and PERMISSION_BOOK in granted:
+        yes = summary_agreed(turn, context.rows, granted, world)
+        sums = SummaryTurn(
+            document,
+            now,
+            known,
+            times_of([read for view in context.history for read in view.reads]),
+            agreed=yes,
+            left_open=yes is None
+            and summary_open(context.history, turn.text)
+            and not says_no(turn.text),
+            saved=any(view.actions for view in context.history),
+        )
+    book_now = None
+    if agreed is not None:
+        book_now = book_it_now(agreed, {s.id: s.name for s in document.services})
+    elif sums is not None and sums.agreed is not None:
+        book_now = book_the_summary(sums.agreed)
     prompt = build_prompt(
         document,
         context.history,
@@ -561,13 +611,23 @@ async def _ask(
         earlier=others if changing else earlier.bookings,
         more_earlier=earlier.more,
         people=people,
-        agreed=None
-        if agreed is None
-        else book_it_now(agreed, {s.id: s.name for s in document.services}),
+        agreed=book_now,
         appointments=present.items if present and changing else (),
         more_appointments=bool(present and present.more),
         gone=gone,
+        summary_shown=summary_shown(context.history),
     )
+    customer_texts = [*(v.customer_text for v in context.history), turn.text]
+    team = await team_names(calendar, now) if changing else None
+    # T386: what names may stand in a reply beside the pinned version's.
+    names = [
+        turn.contact_name,
+        *(name for b in earlier.bookings for name in (b.service_name, b.customer_name)),
+        *(t.person for t in looked),
+        *(team or ()),
+    ]
+    if present is not None:
+        names += [n for a in present.items for n in (a.service, a.person, a.name)]
     answer = await converse(
         scope,
         port,
@@ -575,29 +635,29 @@ async def _ask(
         prompt,
         permissions=granted,
         sink=sink,
-        world=Surroundings(
-            document,
-            clock,
-            calendar,
-            appointments=present.items if present and changing else (),
-            team=await team_names(calendar, now) if changing else None,
-        ),
+        world=replace(world, team=team),
         known=known,
         looked=looked,
         agreed=agreed,
         saved=any(view.actions for view in context.history),
-        customer_texts=[*(v.customer_text for v in context.history), turn.text],
+        customer_texts=customer_texts,
         open_summary=people is not None
         and agreed is None
         and summary_open(context.history, turn.text),
         changes=changes,
+        speech=Speech(
+            tongue_of(document, customer_texts, names, prompt.language), document
+        ),
+        sums=sums,
     )
     reply, found = build_reply(answer.output, prompt.index)
     reply = reply.model_copy(update={"held_back": answer.held_back})
+    if sums is not None and answer.ends_with_summary:
+        reply = reply.model_copy(update={"card": await _shown_with(scope, turn)})
     if extra_text:
         # A line the channel adds after her words (T315: "I read written messages
         # only"): stored with the reply, so what the customer saw is what the log says.
-        # Before them where they end with a change's summary (T353): her reply must
+        # Before them where they end with a summary (T353, T386): her reply must
         # end with it for the yes to be read.
         line = TextPart(text=extra_text)
         parts = (

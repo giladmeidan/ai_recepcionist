@@ -80,7 +80,17 @@ external system confirmed it, and invariant 4 says the model proposes and code d
     previous reply must say who will do it (`missing: person`): "אצל", "עם", "with", "by" or a label, then the full
     name, and no other active person who does the treatment named so; a bare name, the salon's or the customer's, is
     not that. The person's name in the yes ("כן, אצל דנה") is the booking's own word; another person named that way
-    there is no yes. When unsure it refuses. With any other calendar nothing here differs.* The prompt asks for a read-back and a
+    there is no yes. When unsure it refuses. With any other calendar nothing here differs.*
+    *Note, 2027-01-01 (T386): on a calendar that knows no people (Google's, the demo's, a simulation's) the first
+    receptionist no longer writes the read-back or types the booking a second time, because in the paid runs her second
+    typing named another thing than her own summary. `propose_booking` (`tools/booking_summary.py`) is refused for all a
+    booking is refused for, looks at the calendar, and stores the proposal in the chat's events; code writes the summary and
+    its one question under her words, and the stored reply names the proposal (`card`). `create_booking` then books the
+    stored service, start, name and phone when the last reply showed the chat's newest proposal and `require_read_back`,
+    unchanged, takes the customer's message as a yes to that text; what the model passes is not read. In every other case
+    it is refused, also on WhatsApp for a yes written before the summary was sent. So the guard below still decides, over a text code wrote. The key, the claim, the live look, the limits,
+    `existing_booking` and the permissions are as they were. The model is shown `create_booking` only once a summary was
+    shown in the chat (the prompt is `receptionist-v12` there), which makes two saved prefixes in a booking chat.* The prompt asks for a read-back and a
     yes (rule 6(b)), and on v7 a front-loaded message ("name, phone, a haircut on Tuesday at ten, if there is room book
     me") still booked in its first turn in 1 of 3 runs (v6: 2 of 3). The model proposes, code decides, so `create_booking`
     is refused with `not_confirmed` (a `refused` invocation, nothing written, no calendar call, a fixed hint) unless her

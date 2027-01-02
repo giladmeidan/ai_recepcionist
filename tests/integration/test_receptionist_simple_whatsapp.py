@@ -56,15 +56,17 @@ class SimpleChat(Chat):
         self, *, contact: uuid.UUID | None = None, **changes: Any
     ) -> TurnReport:
         changes.setdefault("simple", SIMPLE)
-        report = await super().run(contact=contact, **changes)
-        # Our send time is the database's clock and `self.now` is the test's: keep
-        # what was sent before what is written next, whatever today's date is.
+        return await super().run(contact=contact, **changes)
+
+    def sent_before_the_next(self) -> None:
+        """Only by the provider's clock: our send time is the database's and
+        `self.now` is the test's. That it went out just now is what some tests here
+        are about (`later`)."""
         self.target.sql(
             "update public.channel_messages set delivery_status_at = least("
             f"delivery_status_at, '{self.now.isoformat()}'::timestamptz "
             "- interval '5 minutes') where direction = 'outbound'"
         )
-        return report
 
     async def card(self, words: str = "מצאתי.", **changes: Any) -> None:
         """The customer asks, she proposes 10:00 and the card is sent."""

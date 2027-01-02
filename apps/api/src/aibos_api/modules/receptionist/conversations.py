@@ -29,6 +29,7 @@ from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from typing import Any
 
+from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,6 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aibos_api.core.errors import AppError, ErrorCode, ErrorDetail
 from aibos_api.modules.identity.businesses import Role, require_role
 from aibos_api.modules.receptionist import texts
+from aibos_api.modules.receptionist.language import HEBREW
 from aibos_api.modules.receptionist.models import (
     MAX_LOGGED_TURNS,
     MAX_TURNS,
@@ -58,6 +60,7 @@ from aibos_api.modules.snapshots.service import (
     DraftNotReady,
     PinnedSnapshot,
     Snapshot,
+    SnapshotCorrupt,
     get_live_snapshot,
     get_live_snapshot_for_job,
     get_pinned_snapshot,
@@ -146,6 +149,27 @@ async def greeting_to_send(
         session, business_id, row.snapshot_id, channel=row.channel, as_job=True
     )
     return shown_text(greeting_of(snapshot.document)) or None
+
+
+def languages_of(document: SnapshotDocument) -> list[str]:
+    """The languages the salon answers in, as the prompt reads them."""
+    wishes = document.preferences
+    return wishes.languages if wishes is not None else [HEBREW]
+
+
+async def salon_languages(
+    session: AsyncSession, business_id: uuid.UUID, conversation_id: uuid.UUID
+) -> list[str] | None:
+    """The languages of the version the chat is pinned to, or None when it cannot be
+    read. For a session of the JOB principal: the channel's own lines (T386)."""
+    try:
+        row = await _conversation_row(session, business_id, conversation_id)
+        snapshot = await chat_snapshot(
+            session, business_id, row.snapshot_id, channel=row.channel, as_job=True
+        )
+    except (AppError, SnapshotCorrupt, ValidationError):
+        return None
+    return languages_of(snapshot.document)
 
 
 async def start_conversation(
@@ -348,6 +372,12 @@ def asks_a_change(rows: Sequence[EventRow]) -> bool:
     return any(
         r.turn == answered and r.kind == "action" and CHANGE in r.payload for r in rows
     )
+
+
+def shows_a_summary(rows: Sequence[EventRow]) -> bool:
+    """Does the chat's last reply end with a booking summary to say yes to (T386)?"""
+    last = next((r for r in reversed(rows) if r.kind == "reply"), None)
+    return last is not None and last.payload.get("card") is not None
 
 
 _RECORD_KEYS = ("read", BOOKINGS_READ, FAILED, PROPOSAL, CHANGE, ATTEMPT)

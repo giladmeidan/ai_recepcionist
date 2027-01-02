@@ -436,7 +436,8 @@ test("playground: a phone, no sideways scroll even for a long word; and the Engl
 
 // T301: she books and keeps a lead, in the playground, with the demo-less calendar of the e2e API (empty, in memory).
 // What the page shows is the action line of what was DONE: a booking, then a lead; the words and the status pill, the
-// technical details folded. The scripted model offers the first free times, asks for the yes, then books.
+// technical details folded. The scripted model offers the first free times and calls for the summary, which code writes
+// (T386); after the yes it books.
 test("playground: a booking and a lead, each with its action line, he 390 and 1280, en 1280", async ({
   page,
 }) => {
@@ -457,9 +458,9 @@ test("playground: a booking and a lead, each with its action line, he 390 and 12
   await choices.getByRole("button").first().click();
   await expect(transcript.getByText("מה השם והטלפון")).toBeVisible();
   await say(page, "קוראים לי דנה כהן, 050-123-4567");
-  await expect(transcript.getByText("לאשר תספורת אישה")).toBeVisible();
+  await expect(transcript.getByText("פרטי התור: תספורת אישה")).toBeVisible();
   await expect(transcript.getByText(t("actions.booked"))).toHaveCount(0);
-  await choices.getByRole("button", { name: "כן, לקבוע" }).click();
+  await choices.getByRole("button", { name: "כן", exact: true }).click();
   const line = transcript.getByText(t("actions.booked"));
   await expect(line).toBeVisible();
   await expect(transcript.getByText(t("actions.status.booked"), { exact: true })).toBeVisible();

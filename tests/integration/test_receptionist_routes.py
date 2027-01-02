@@ -17,6 +17,7 @@ never reaches the stream; a failed commit gives no `action`), 9 (the event shape
 import asyncio
 import json
 import logging
+import re
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any
@@ -40,7 +41,7 @@ from aibos_api.modules.llm import (
 )
 from aibos_api.modules.llm.runner import CallRunner, StreamSink
 from aibos_api.modules.receptionist import conversations, events
-from aibos_api.modules.receptionist.texts import REPLY_LENGTH_HE
+from aibos_api.modules.receptionist.texts import NO_ANSWER, REPLY_LENGTH_HE
 from aibos_api.modules.snapshots import service as snapshots
 from aibos_api.modules.snapshots.document import canonical_text, content_hash_of
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -330,30 +331,21 @@ async def test_a_booking_over_the_route_uses_the_apps_calendar_and_clock_and_str
     rig.app.state.calendars = same_calendar_for_all(calendar)
     rig.app.state.clock = lambda: MONDAY_MORNING
     conversation = await rig.start()
-    # Her previous reply reads the time back: the guard of `create_booking` (ADR-030).
+    booking = {
+        "service_id": str(HAIRCUT),
+        "start": at(TUESDAY, 10).isoformat(),
+        "name": "דנה כהן",
+        "phone": "050-1234567",
+    }
+    # The summary code writes is her previous reply: the guard of `create_booking`
+    # reads it (ADR-030, decision 15).
     rig.model.queue += [
-        scripted_reply(
-            answer(
-                "לאשר תספורת אישה, שלישי 1.6 ב-10:00, דנה כהן, 050-1234567?",
-                outcome="clarify",
-                facts=(),
-            )
-        )
+        asking(ToolCall(id="toolu_0", name="propose_booking", input=booking)),
+        scripted_reply(answer("תודה.", outcome="clarify", facts=())),
     ]
     await rig.send(conversation, "אפשר תספורת בשלישי בעשר? דנה כהן, 050-1234567")
     rig.model.queue += [
-        asking(
-            ToolCall(
-                id="toolu_1",
-                name="create_booking",
-                input={
-                    "service_id": str(HAIRCUT),
-                    "start": at(TUESDAY, 10).isoformat(),
-                    "name": "דנה כהן",
-                    "phone": "050-1234567",
-                },
-            )
-        ),
+        asking(ToolCall(id="toolu_1", name="create_booking", input=booking)),
         scripted_reply(answer("התור נקבע.", outcome="booked", facts=())),
     ]
     answered = await rig.send(conversation, "כן. דנה כהן, 050-1234567")
@@ -383,6 +375,26 @@ async def test_a_claim_with_no_row_never_reaches_the_stream_not_even_in_part(
     assert "רשמתי" not in answered.text
     stored = rig.sql("select payload::text from public.conversation_events")
     assert not any("רשמתי" in row for row in stored)
+
+
+async def test_no_english_of_hers_reaches_the_page_of_a_hebrew_only_salon(
+    rig: Rig,
+) -> None:
+    """T386 Q1: two English replies: not one word of them in any event, and code's line
+    at the end."""
+    conversation = await rig.start()
+    hers = "Yes, we are open on Sunday from 09:00."
+    rig.model.queue += [
+        scripted_reply(answer(f"שלום! {hers}", facts=())),
+        scripted_reply(answer(hers, facts=())),
+    ]
+    answered = await rig.send(conversation, "Are you open on Sunday?")
+    found, _ = parse(answered.text)
+    assert rig.model.queue == [] and names(found)[-1] == "done"
+    shown = [data["text"] for name, data in found if name == "partial"]
+    assert not any(re.search("[A-Za-z]", text) for text in shown), shown
+    (part,) = found[-1][1]["turn"]["reply"]["parts"]
+    assert part["text"] == NO_ANSWER["he"]
 
 
 async def test_a_person_asked_for_with_an_empty_answer_first_streams_no_empty_text(
@@ -1237,7 +1249,9 @@ async def test_settings_saved_by_the_owner_reach_the_receptionist_only_at_publis
         assert made.status_code == 200, made.text
         return int(made.json()["snapshot"]["version"])
 
-    async def say(text: str) -> tuple[uuid.UUID, str, str]:
+    async def say(
+        text: str, reply: str = "תספורת אישה עולה 120 שקלים."
+    ) -> tuple[uuid.UUID, str, str]:
         """A new chat and one turn: its greeting, and the system text and the last
         user message the model was shown."""
         started = await rig.client.post(
@@ -1245,7 +1259,7 @@ async def test_settings_saved_by_the_owner_reach_the_receptionist_only_at_publis
         )
         assert started.status_code == 201, started.text
         conversation = uuid.UUID(started.json()["conversation_id"])
-        rig.model.queue.append(scripted_reply(answer(facts=())))
+        rig.model.queue.append(scripted_reply(answer(reply, facts=())))
         before = len(rig.model.requests)
         sent = await rig.send(conversation, text)
         assert names(parse(sent.text)[0])[-1] == "done", sent.text
@@ -1298,7 +1312,7 @@ async def test_settings_saved_by_the_owner_reach_the_receptionist_only_at_publis
     # new wishes between the delimiters, the reply-length sentence, and English for an
     # English message.
     assert await publish() == 3
-    _, greeting, shown = await say("How much is a haircut?")
+    _, greeting, shown = await say("How much is a haircut?", "It is 120 ILS.")
     assert greeting == NEW_GREETING
     wishes = shown.split("<owner_wishes>\n", 1)[1].split("\n</owner_wishes>", 1)[0]
     assert wishes.splitlines() == [

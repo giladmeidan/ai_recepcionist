@@ -17,6 +17,7 @@ from aibos_api.modules.diary.team_hours import DiaryTeamHours
 from aibos_api.modules.integrations.zones import business_zone
 from aibos_api.modules.llm import ToolCall, scripted_reply
 from aibos_api.modules.receptionist import PROMPT_VERSION
+from aibos_api.modules.receptionist.booking_sentences import BOOKING_PROMPT_VERSION
 from aibos_api.modules.simulation import ScenarioPayload, run_scenario
 from aibos_api.modules.simulation import service as simulation
 from aibos_api.modules.simulation.scenarios import GENERATOR_VERSION
@@ -260,26 +261,24 @@ async def test_the_scenarios_of_a_changed_day_can_pass(salon: Salon) -> None:
                 scenario.refused_at,
                 business_zone("Asia/Jerusalem"),
             )
-        call = ToolCall(
-            id="toolu_1",
-            name="create_booking",
-            input={
-                "service_id": scenario.service_id or str(draft.services[0].id),
-                "start": start.isoformat(),
-                "name": "דנה כהן",
-                "phone": "050-1234567",
-            },
-        )
-        question = (
-            f"לאשר {scenario.subject}, {start:%d.%m} בשעה {start:%H:%M}, "
-            "דנה כהן, 050-1234567?"
-        )
+        chosen = {
+            "service_id": scenario.service_id or str(draft.services[0].id),
+            "start": start.isoformat(),
+            "name": "דנה כהן",
+            "phone": "050-1234567",
+        }
+        free = key == "booking_free.sunday"
         salon.model.queue.clear()
         salon.model.queue.extend(
             [
                 scripted_reply(answer("איזה יום?", outcome="clarify", facts=())),
-                scripted_reply(answer(question, outcome="clarify", facts=())),
-                asking(call),
+                asking(ToolCall(id="toolu_0", name="propose_booking", input=chosen)),
+                scripted_reply(
+                    answer("תודה.", outcome="clarify", facts=())
+                    if free
+                    else answer("סגור אז.", outcome="unknown", facts=())
+                ),
+                asking(ToolCall(id="toolu_1", name="create_booking", input=chosen)),
                 scripted_reply(last),
             ]
         )
@@ -290,9 +289,9 @@ async def test_the_scenarios_of_a_changed_day_can_pass(salon: Salon) -> None:
         assert shown.scenario.state == "passed", (key, shown.checks)
         assert shown.transcript is not None
         done = [a.tool for t in shown.transcript.turns for a in t.actions]
-        assert done == (["create_booking"] if key == "booking_free.sunday" else [])
-        # Each call put one answer in: all four of the script were asked for.
-        assert len(salon.model.queue) == 4
+        assert done == (["create_booking"] if free else [])
+        # Each call put one answer in: all five of the script were asked for.
+        assert len(salon.model.queue) == 5
     assert count(salon, "bookings") == 1
 
 
@@ -378,6 +377,63 @@ async def test_a_full_pass_on_an_older_prompt_is_not_a_base(salon: Salon) -> Non
     )
     set_price(salon.target, salon.business, "190")
     assert await why_not(salon) == "no_full_pass"
+
+
+def made_on(salon: Salon, prompt: str, which: str = "true") -> None:
+    """The runs of the business that `which` names were made on `prompt`."""
+    salon.target.sql(
+        "alter table public.simulation_runs disable trigger user; "
+        f"update public.simulation_runs r set prompt_version = '{prompt}' "
+        f"where business_id = '{salon.business}' and {which}; "
+        "alter table public.simulation_runs enable trigger user"
+    )
+
+
+async def test_a_full_pass_before_code_wrote_the_summary_is_not_a_base(
+    salon: Salon,
+) -> None:
+    """T386: nor is the older version of a salon that did not book yet taken instead."""
+    await full(salon)
+    assert (await go_live(salon)).created
+    await publish_the_base(salon)
+    made_on(salon, PROMPT_VERSION)
+    assert await why_not(salon) == "no_full_pass"  # on that very version
+    assert await gate(salon) == (False, ["simulation_stale"])
+    set_price(salon.target, salon.business, "190")
+    assert await why_not(salon) == "no_full_pass"
+    salon.target.sql(
+        "update public.receptionist_configuration set book = false "
+        f"where business_id = '{salon.business}'"
+    )
+    assert await why_not(salon) == "no_full_pass"
+    await full(salon)
+    assert (await gate(salon))[0]
+
+
+async def test_a_full_run_that_failed_before_the_summary_still_blocks_a_short_one(
+    salon: Salon,
+) -> None:
+    await publish_the_base(salon)
+    set_price(salon.target, salon.business, "200")
+    await full(
+        salon,
+        [Outcome("a", passed=False), *passing(3)],
+        prompt_version=PROMPT_VERSION,
+    )
+    set_price(salon.target, salon.business, "190")
+    assert await why_not(salon) == "last_full_run_failed"
+
+
+async def test_a_short_pass_before_code_wrote_the_summary_counts_for_nothing(
+    salon: Salon,
+) -> None:
+    await publish_the_base(salon)
+    set_price(salon.target, salon.business, "190")
+    run = await short(salon)
+    await finish(salon, run)
+    assert (await gate(salon))[0]
+    made_on(salon, PROMPT_VERSION, f"r.id = '{run.id}'")
+    assert not (await gate(salon))[0]
 
 
 async def test_a_member_who_may_not_run_gets_no_short_run_either(
@@ -775,7 +831,7 @@ async def test_a_run_row_that_only_claims_to_be_a_short_pass_counts_for_nothing(
         "insert into public.simulation_runs (id, business_id, snapshot_id, mode, "
         "scenario_count, generator_version, prompt_version, clock_at, started_by) "
         f"select '{forged}', business_id, snapshot_id, mode, {scenarios}, "
-        f"'{generator}', '{PROMPT_VERSION}', clock_at, started_by "
+        f"'{generator}', '{BOOKING_PROMPT_VERSION}', clock_at, started_by "
         f"from public.simulation_runs where id = '{real.id}'"
     )
     checks = [{"code": "turns_replied", "passed": True, "safety": False, "params": {}}]

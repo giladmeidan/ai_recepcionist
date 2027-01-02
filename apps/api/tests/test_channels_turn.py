@@ -356,13 +356,11 @@ def test_a_paused_turn_sends_nothing_not_even_the_apology() -> None:
     for a code it does not know."""
     ending = EventRow(2, 1, "turn_failed", {"code": "paused"}, None, 5.0)
     sent, refused = _outgoing(
-        ending, 1, MessagingCapabilities(), ["שלום"], 4, cap_told=False
+        ending, 1, MessagingCapabilities(), "he", 4, cap_told=False
     )
     assert sent == [] and refused is None
     unknown = EventRow(2, 1, "turn_failed", {"code": "from_the_future"}, None, 5.0)
-    again, _ = _outgoing(
-        unknown, 1, MessagingCapabilities(), ["שלום"], 4, cap_told=False
-    )
+    again, _ = _outgoing(unknown, 1, MessagingCapabilities(), "he", 4, cap_told=False)
     assert again  # the default branch still apologises: the test would notice a swap
 
 
@@ -372,6 +370,12 @@ def test_the_fixed_lines_follow_the_customers_letters() -> None:
     assert language_of(["hello", "שלום"]) == "he"
     assert language_of(["12345", "🙂"]) == "he"  # no letters: Hebrew
     assert language_of(["привет"]) == "he"  # a script we have no line for
+    # T386: of the salon's languages only, where they are known.
+    assert language_of(["hello"], ["he"]) == "he"
+    assert language_of(["hello"], ["he", "fr"]) == "he"  # we have no French line
+    assert language_of(["hello"], ["he", "fr", "en"]) == "en"
+    assert language_of(["hello"], ["en"]) == "en"
+    assert language_of(["שלום"], ["en"]) == "he"
     for table in (
         NON_TEXT,
         FAILURE,
