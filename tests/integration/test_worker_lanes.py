@@ -84,6 +84,7 @@ from aibos_workers.billing import (
     CollectPayload,
 )
 from aibos_workers.calendar_reconcile import CALENDAR_RECONCILE
+from aibos_workers.retention import CleanPayload
 from aibos_workers.sample import PING, PingPayload
 from aibos_workers.simulation import SIMULATION_SCENARIO
 from aibos_workers.worker import Options, _run
@@ -1359,6 +1360,7 @@ VALID: dict[str, Any] = {
         attempt_id=OTHER, reference="r", started_at=datetime(2027, 1, 1, tzinfo=UTC)
     ),
     "calendar.reconcile": CALENDAR_RECONCILE.payload_model(),
+    "retention.clean": CleanPayload(),
 }
 
 

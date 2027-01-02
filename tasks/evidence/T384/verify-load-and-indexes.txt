@@ -1,0 +1,64 @@
+T384 verifier, d24bd6a, 2027-01-01
+$ uv run --all-packages python -m tests.load.retention
+300,000 old messages from customers in 10,000 chats, and 500 customers of this month; made in 29 s
+  without  stored:  150 times, median   14.7 ms, 95% under   20.9 ms, slowest   28.4 ms
+  without  opened:  150 times, median   23.5 ms, 95% under   30.5 ms, slowest   36.2 ms
+  during   stored:  348 times, median   12.3 ms, 95% under   17.9 ms, slowest   31.1 ms
+  during   opened:  348 times, median   18.1 ms, 95% under   24.2 ms, slowest   30.9 ms
+deleted in 46 s, 4 runs of the job: {"chats": 10000, "contacts": 10000, "messages": 300000}; 0 left
+  held   a message stored, median: -2.4 ms (100 allowed)
+  held   a message stored, 95%: -3.0 ms (100 allowed)
+  held   the inbox opened, median: -5.4 ms (100 allowed)
+  held   the inbox opened, 95%: -6.3 ms (100 allowed)
+exit 0
+$ uv run --all-packages python -m tests.load.large_index
+300,000 rows seeded in 9.5 s, 195 MB
+create index, run 1: build 246 ms, longest write 247 ms, 0 writes stored during the build
+create index, run 2: build 192 ms, longest write 197 ms, 0 writes stored during the build
+create index, run 3: build 212 ms, longest write 213 ms, 1 writes stored during the build
+create index concurrently, run 1: build 255 ms, longest write 4 ms, 297 writes stored during the build
+create index concurrently, run 2: build 248 ms, longest write 4 ms, 311 writes stored during the build
+create index concurrently, run 3: build 254 ms, longest write 2 ms, 335 writes stored during the build
+worst of 3: a write waited 247 ms beside a plain build of up to 246 ms, and 4 ms beside a concurrent one of up to 255 ms
+== check_indexes, the narrowed test, wrong settings
+a good concurrent index, 300,000 rows
+$ check_indexes.py
+Checked the database of INDEX_CHECK_DATABASE_URL.
+Every index of public, private and procrastinate is valid and ready. 
+exit 0
+a write during the build: stored at once
+the build's connection was cut: ['57P01']
+$ check_indexes.py
+Checked the database of INDEX_CHECK_DATABASE_URL.
+public.v384_big_id on public.v384_big: not valid
+1 index(es) cannot be used. If no build is running, see docs/runbooks/large-tables.md. 
+exit 1
+applying the migration again: relation "v384_big_id" already exists
+repaired as the runbook says
+$ check_indexes.py
+Checked the database of INDEX_CHECK_DATABASE_URL.
+Every index of public, private and procrastinate is valid and ready. 
+exit 0
+  narrowed test, a migration with it alone: passes
+  narrowed test, a migration with it beside another: fails the test
+  narrowed test, a migration with it if not exists: fails the test
+  narrowed test, a migration with it in a do block: fails the test
+  narrowed test, a migration with it reindex: fails the test
+== other things a user would try
+$ retention.py report 
+Stopped: RETENTION_CHATS_DAYS must be a whole number of days from 30 to 3650.
+exit 1
+$ retention.py report 
+Deleting old data is OFF: the worker only counts.
+  7d7f1e15-2081-4e56-9f51-74373ea1fdf4: chats 3, files 2, drafts 3, contacts 3, messages 7, practice 2, versions 1, simulations 2, suggestions 4, appointments 3
+  870f3b6c-5b69-43bd-a51d-f483550b1413: chats 3, files 2, drafts 3, contacts 3, messages 7, practice 2, versions 1, simulations 2, suggestions 4, appointments 3
+  a238a7a1-bf5f-4b7e-ba29-e135b1cbe79d: chats 3, files 2, drafts 3, contacts 3, messages 7, practice 2, versions 1, simulations 2, suggestions 4, appointments 3
+  cdb2bf01-b719-4e84-9605-1d58ed07b18d: chats 3, files 2, drafts 3, contacts 3, messages 7, practice 2, versions 1, simulations 2, suggestions 4, appointments 3
+  ce2a0104-504c-4e3f-9deb-56147fbd44f5: chats 3, files 2, drafts 3, contacts 3, messages 7, practice 2, versions 1, simulations 2, suggestions 4, appointments 3
+  dbf39e9e-90a0-48de-939e-3b9951798a88: chats 3, files 2, drafts 3, contacts 3, messages 7, practice 2, versions 1, simulations 2, suggestions 4, appointments 3
+  df8d8d46-d758-4101-afb0-4bd85660e608: chats 3, files 2, drafts 3, contacts 3, messages 7, practice 2, versions 1, simulations 2, suggestions 4, appointments 3
+  ee59957b-ebf9-4491-8f61-b42b87e9ccfe: files 2
+Due now: chats 21, files 16, drafts 21, contacts 21, messages 49, practice 14, versions 7, simulations 14, suggestions 28, appointments 21; finished jobs 0.
+Salons with nothing due: 13.
+exit 0
+worker with RETENTION_CHATS_DAYS=7: exit 1 {"ts": "2027-01-01T21:41:24.884+00:00", "level": "ERROR", "logger": "aibos_workers.worker", "message": "RETENTION_CHATS_DAYS must be a whole number of days from 30 to 3650."}

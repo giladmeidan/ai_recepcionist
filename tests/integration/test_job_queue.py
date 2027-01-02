@@ -943,13 +943,14 @@ async def test_the_worker_runs_the_sample_job_end_to_end(
     # T206 binds `sources.extract` beside the sample, T207 `sources.read_website`,
     # T315 `channels.whatsapp_turn`, T306 `simulation.scenario`, T455
     # `billing.close_period`, T457 `billing.collect`, T460 `billing.save_card`, T331
-    # `calendar.reconcile`.
+    # `calendar.reconcile`, T384 `retention.clean`.
     assert {b.definition.name for b in HANDLERS} == {
         PING.name,
         "billing.close_period",
         "billing.collect",
         "billing.save_card",
         "calendar.reconcile",
+        "retention.clean",
         "sources.extract",
         "sources.read_website",
         "channels.whatsapp_turn",

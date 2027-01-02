@@ -1420,6 +1420,19 @@ T381_COLUMNS: dict[tuple[str, str], list[str]] = {
 }
 
 
+# T384 (the owner's yes of 2027-01-01; ADR-053): one salon's old data, by its own job.
+T384_FUNCTIONS = [
+    f"function private.retention_{name} EXECUTE"
+    for name in ("delete", "file_deleted", "files", "finish", "start")
+]
+
+
+def t384_applied(database: str) -> bool:
+    return psql(
+        database, "select to_regclass('private.retention_switch') is not null"
+    ) == ["t"]
+
+
 def t381_applied(database: str) -> bool:
     return psql(
         database, "select to_regclass('private.watch_incidents') is not null"
@@ -1507,6 +1520,7 @@ def expected_job_acl(database: str) -> list[str]:
         if t379_applied(database)
         else []
     )
+    retention = T384_FUNCTIONS if t384_applied(database) else []
     diary = T352_COLUMNS if t352_applied(database) else {}
     changes = T353_COLUMNS if t353_applied(database) else {}
     marks = T381_COLUMNS if t381_applied(database) else {}
@@ -1533,6 +1547,7 @@ def expected_job_acl(database: str) -> list[str]:
         + block_relations
         + sweep_relations
         + lanes
+        + retention
         + chat_relations
         + calendar_relations
         + simulation_relations
@@ -1737,6 +1752,7 @@ T206_SUFFIXES = (
     "_enqueue_lanes_job_grants.sql",  # T379's: the job role's two EXECUTE
     "_inbox_indexes.sql",  # T380's: it needs T315's channel_messages
     "_watch.sql",  # T381's: grants to T043's worker login, over T315's tables
+    "_retention.sql",  # T384's: functions over T206's and T315's tables
     "_watch_job_grants.sql",  # T381's: the job role's connection mark
 )
 

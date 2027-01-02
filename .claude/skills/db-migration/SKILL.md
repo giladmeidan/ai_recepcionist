@@ -68,7 +68,8 @@ Applying it to the shared database needs the slot: `python3 scripts/flow.py slot
    other worktrees share it). The fresh-database proof is the pull request's CI run, whose
    `make up` is a new `supabase start`. Both must work.
 7. Update the seed data so `make demo` still works.
-8. A Procrastinate upgrade is a schema task: no `CONCURRENTLY`, re-pin the `procrastinate_*`
+8. A Procrastinate upgrade is a schema task: each `CONCURRENTLY` statement of its scripts goes in a migration file of
+   its own, with the schema's name and no `if not exists` (`docs/runbooks/large-tables.md`), re-pin the `procrastinate_*`
    functions, and grant EXECUTE on new ones to `aibos_queue` (`docs/runbooks/job-queue.md`).
 9. Who gets a grant (T043, ADR-044): a new job grant goes to `aibos_job` as before (the worker becomes it, the API
    cannot). Nothing goes to `aibos_api` that only the worker calls: a cross-business lookup is a definer function with

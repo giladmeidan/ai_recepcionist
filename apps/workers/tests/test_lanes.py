@@ -17,6 +17,7 @@ from aibos_workers import (
     calendar_reconcile,
     extract,
     lanes,
+    retention,
     simulation,
     website,
     whatsapp,
@@ -148,7 +149,11 @@ async def test_a_process_runs_its_lane_s_jobs_and_ticks_and_knows_them_all(
         "for_ticks": 2,  # the ticks' and the watch's
         # T381: every serving process keeps the watch, whatever its lane.
         "ticks": {"beat", "watch"}
-        | (set() if lane is CUSTOMERS else {"billing", "calendar reconcile"}),
+        | (
+            set()
+            if lane is CUSTOMERS
+            else {"billing", "calendar reconcile", "old data"}
+        ),
     }
     (started,) = [r for r in caplog.records if r.getMessage() == "worker started"]
     fields = started.fields  # type: ignore[attr-defined]
@@ -190,6 +195,7 @@ def forgotten(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         (simulation, "_config"),
         (calendar_reconcile, "_config"),
         (billing, "_payments"),
+        (retention, "_periods"),
     ):
         monkeypatch.setattr(module, name, [])
     monkeypatch.setattr(website, "_demo_pages", None)
@@ -215,6 +221,7 @@ def test_a_process_sets_up_only_what_its_lane_needs(
     assert bool(simulation._config) is background
     assert bool(calendar_reconcile._config) is background
     assert billing.payments_configured() is background
+    assert bool(retention._periods) is background
     assert (website._demo_pages is not None) is background
 
 

@@ -1378,6 +1378,9 @@ RED_MIGRATIONS = {
     # T383: the new functions of the shared limits delete rows of their own new table
     # (hits that are over, a place given back); no older data is touched
     "20270101170000_shared_limits.sql": ["deletes rows"],
+    # old data, by the owner's yes of 2027-01-01 (T384): only its functions delete, and
+    # only once the switch is turned on, or one customer on request
+    "20270101190000_retention.sql": ["deletes rows"],
 }
 
 
