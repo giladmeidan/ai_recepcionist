@@ -42,7 +42,7 @@ The desk writes down who wants a time that is not free. When one opens, the next
 10. **"התקשרתי"** marks the whole free stretch the shown start is in (fitting starts of one day, each before the end of the one before it, whoever is free), so the next five minutes are not "another time". A start inside a marked stretch does not count, now or later; another one does and is shown first. Undo takes that stretch back. Past stretches are dropped at the next press. Never refused because the time has gone.
 
 **How it ends**
-11. (a) **Any booking or move of the same number and treatment to a start inside its days, weekdays and hours deletes it in the same transaction,** also with another person: `add_appointment`, `move_appointment`, `customer_book`, `customer_move`. One outside does not. Python decides what is inside, with the same function as point 7. The worker goes through `waitlist_asks` and `waitlist_end`, a member through their own rights. The switch from Google (T354) ends none. (b) "הסרה", after a confirmation. (c) **Saved from the row:** `waitlist_id` on `AppointmentRequest` and `MoveRequest` always ends that request; if it is gone, 409 `waitlist_gone` and nothing is booked (a repeated `request_key` is answered first). (d) **Its last day passed:** not listed from that midnight.
+11. (a) **Any booking or move of the same number and treatment to a start inside its days, weekdays and hours deletes it in the same transaction,** also with another person: `add_appointment`, `move_appointment`, `customer_book`, `customer_move`. One outside does not, nor one that is not earlier than the appointment an any-time request had already (it waits for something sooner). Python decides what is inside, with the same function as point 7. The worker goes through `waitlist_asks` and `waitlist_end`, a member through their own rights. The switch from Google (T354) ends none. (b) "הסרה", after a confirmation. (c) **Saved from the row:** `waitlist_id` on `AppointmentRequest` and `MoveRequest` always ends that request; if it is gone, 409 `waitlist_gone` and nothing is booked (a repeated `request_key` is answered first). (d) **Its last day passed:** not listed from that midnight.
     `waitlist_clean` deletes (d), by the salon's time zone, and the any-time requests that are over by point 8. It runs in each salon's daily `retention.clean` job, first and in a transaction of its own, **with T384's deletion switch on or off.**
 
 **Routes** (`/v1/businesses/{id}/diary/waitlist`, new `waitlist_routes.py`)
@@ -133,6 +133,13 @@ Needed: yes (`schema`, `security`) · Given on: 2027-01-02 11:01 UTC, "Yes, buil
 - Outside the listed files: `conversations/ask-once.ts` (taken out of `menu-numbers.ts`, both use it), `api/call.ts` (two codes), `diary-day.ts` (one export), `diary-free-times.tsx` (a start chosen beforehand), `phone-icon.tsx`.
 - Run on a throwaway database, as the migration is not on the shared one: `make e2e` with `--trace off diary overview.spec.ts`, 16 passed, 1 failed: `diary-settings.spec.ts` sent back the new `waitlist` it had read, and the rules refuse what is not a rule. It leaves it out now, as `paused_at`; rerun, 1 passed. `make lint typecheck` pass; web 6,752 passed.
 - Not run in a browser: a viewer, and a paused diary (component tests only). Runbook: `docs/runbooks/waitlist.md`.
+
+**Fix pass, API (2027-01-02).** Every new case fails on the mutation its row names.
+- C3 changes one pinned case: on the night the clocks go back a person free all night is one stretch, where it was cut at the repeated hour.
+- C2: one hour is stored for the row, so an undo takes the hour away and leaves the other marks.
+- S1: in the playground there is no number of the channel's, so a booking there ends nothing. C4: `waitlist_asks` gives `any_time` too.
+- S2: two looks at once for a user, others wait up to 5 s, at most 20 (`waitlist_gate.py`, new). Nobody fits: 0.3 to 0.4 s here.
+- Q1: the isolation cases empty the limits' table between them, as the integration ones do.
 
 ---
 
