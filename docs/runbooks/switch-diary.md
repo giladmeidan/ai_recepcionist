@@ -53,9 +53,10 @@ These need the connection, not the owner. They prove what only the real Google c
    **See** that the copies are gone from Google and that none is called "edited". A copy that is called edited though nobody touched it is a defect: stop and say so.
 3. The way back in full: 12 events in Google, once each. Move one of them in Google, go to our diary again, and see it listed at Google's time.
 4. An all-day change: make one copied event all-day in Google, start the way back, choose "כמו ביומן שלנו": it must become an hour again.
-5. **Clean up:** in our diary cancel every "ניסיון" appointment, then go back to Google: the page names them under "יוסרו מ-Google" and removes them. Delete "ניסיון ספק", "ניסיון שיעור" and the copy
-   of the appointment that was there before by hand. Search Google Calendar for "ניסיון": nothing may be left. Then go to our diary again and disconnect Google: "סטודיו ניסיון" ends as it
-   began. Stop the app and delete the two copied lines, if they were copied.
+5. **Clean up, in this order:** in our diary cancel every "ניסיון" appointment, then go back to Google: the page names them under "יוסרו מ-Google" and removes them. Delete "ניסיון ספק" and
+   "ניסיון שיעור" in Google by hand. Go to our diary again. **Only then** delete the copy of the appointment that was there before the try from Google, and disconnect Google. (Deleted before that last switch, our
+   diary would take it as deleted by the owner and cancel the appointment.) Search Google Calendar for "ניסיון": nothing may be left. "סטודיו ניסיון" is on our diary with its old appointment,
+   as it began; the "ניסיון" appointments stay there as cancelled. Stop the app and delete the two copied lines, if they were copied.
 
 Write what was seen, step by step, in the task file's Verification; screenshots go to `tasks/evidence/T354/` with the account's address masked.
 
