@@ -18,8 +18,8 @@ export type GiftDay = Schemas["GiftDay"];
 export type GiftMarkView = Schemas["GiftMarkView"];
 export type DiaryMode = Schemas["Mode"];
 // Which calendar the business books in, and whether our diary stands still while its appointments are copied back to
-// Google (T354).
-export type DiaryUse = { mode: DiaryMode; paused: boolean };
+// Google (T354), and whether the salon keeps a waiting list (T394).
+export type DiaryUse = { mode: DiaryMode; paused: boolean; waitlist: boolean };
 export type StaffFreeTimes = Schemas["StaffFreeTimes"];
 export type DiarySettings = Required<Schemas["DiarySettings"]>;
 export type BookingTemplates = Schemas["TemplateList"];
@@ -48,7 +48,11 @@ export async function readDiaryMode(
   if (!UUID_PATTERN.test(businessId)) return { status: "error" };
   const result = await read(`${base(businessId)}/settings`, accessToken, options, (body) =>
     isRecord(body) && (body.mode === "google" || body.mode === "own")
-      ? { mode: body.mode as DiaryMode, paused: typeof body.paused_at === "string" }
+      ? {
+          mode: body.mode as DiaryMode,
+          paused: typeof body.paused_at === "string",
+          waitlist: body.waitlist === true,
+        }
       : null,
   );
   return result.status === "ok" ? { status: "ok", ...result.value } : result;
@@ -335,6 +339,8 @@ export type AppointmentFailure =
   | DiaryFailure
   // 409: the business books through Google now; another appointment holds the time; the time is not free by the rules.
   | { status: "diary_off" | "time_taken" | "time_not_free" }
+  // The waiting request it was to be saved from ended meanwhile (T394): nothing was booked.
+  | { status: "waitlist_gone" }
   // 409 `appointment_state`: what the appointment is by now, or a key that made another booking.
   | { status: "was_cancelled" | "was_no_show" | "not_started" | "key_used" };
 
@@ -360,7 +366,12 @@ async function change(
   if (result.status === "refused") {
     const [code] = result.types;
     if (code === "diary_paused") return { status: "paused" };
-    if (code === "diary_off" || code === "time_taken" || code === "time_not_free") {
+    if (
+      code === "diary_off" ||
+      code === "time_taken" ||
+      code === "time_not_free" ||
+      code === "waitlist_gone"
+    ) {
       return { status: code };
     }
     const state = result.details[0]?.type;

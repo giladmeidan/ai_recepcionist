@@ -1,6 +1,6 @@
 // What the sidebar shows of the business's state, asked once after a move between its pages (T371): the layout, which
 // first gave it, does not run again then. No React, so a test proves the timing.
-import { CALL_TIMEOUT_MS, onSignOut } from "./poller";
+import { askOnce, type AskDeps } from "./ask-once";
 
 export type MenuNumbers = {
   // Suggestions that wait for a decision, and customers who wait for a person. Null is "not known"; 0 is also for who gets no badge.
@@ -22,33 +22,19 @@ function numbers(body: unknown): MenuNumbers | null {
   };
 }
 
-type Deps = { fetch?: typeof fetch; page?: Document; Channel?: typeof BroadcastChannel };
-
 // Asks the route once and hands over a good answer; any other says nothing, and the sidebar keeps what it shows. The
-// returned function aborts it, and so does sign-out in any tab: a late answer could sign the browser in again.
+// returned function aborts it (`ask-once.ts`).
 export function askMenu(
   url: string,
   onAnswer: (answer: MenuNumbers) => void,
-  deps: Deps = {},
+  deps: AskDeps = {},
 ): () => void {
-  const call = new AbortController();
-  const timer = setTimeout(() => call.abort(), CALL_TIMEOUT_MS);
-  const forget = onSignOut(() => call.abort(), deps);
-  void (async () => {
-    try {
-      const response = await (deps.fetch ?? fetch)(url, {
-        cache: "no-store",
-        redirect: "manual",
-        signal: call.signal,
-      });
-      const answer = response.status === 200 ? numbers(await response.json()) : null;
-      if (answer !== null && !call.signal.aborted) onAnswer(answer);
-    } catch {
-      // No answer.
-    } finally {
-      clearTimeout(timer);
-      forget();
-    }
-  })();
-  return () => call.abort();
+  return askOnce(
+    url,
+    numbers,
+    (answer) => {
+      if (answer !== null) onAnswer(answer);
+    },
+    deps,
+  );
 }

@@ -17,7 +17,7 @@ export const parseDay = (value: string | string[] | undefined, today: string): s
   typeof value === "string" && isDay(value) ? value : today;
 
 // 0 is Sunday, as in the API.
-const weekdayOf = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay();
+export const weekdayOf = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay();
 
 export function weekOf(day: string): string[] {
   const first = addDays(day, -weekdayOf(day));

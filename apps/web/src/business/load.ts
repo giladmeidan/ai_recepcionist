@@ -16,6 +16,7 @@ import {
 } from "../api/diary";
 import { readDraftStatus } from "../api/diary-draft";
 import { readGiftRule, readGiftTerms } from "../api/diary-gift";
+import { readWaitlist } from "../api/diary-waitlist";
 import {
   readBilling,
   readBillingAccount,
@@ -136,6 +137,11 @@ export const loadGiftTerms = cache((locale: AppLocale, id: string) =>
   load(locale, id, readGiftTerms),
 );
 
+// Who waits for a time, compared with the free times as they are now (T394).
+export const loadWaitlist = cache((locale: AppLocale, id: string) =>
+  load(locale, id, readWaitlist),
+);
+
 // The draft of our diary (T351); for the owner and an administrator only, as the API says.
 export const loadDiaryDraft = cache((locale: AppLocale, id: string) =>
   load(locale, id, readDraftStatus),
@@ -220,7 +226,9 @@ export const loadWaitingChats = cache((locale: AppLocale, id: string) =>
 export const loadDiaryUse = cache((locale: AppLocale, id: string) =>
   optional(locale, id, async ({ accessToken }) => {
     const result = await readDiaryMode(accessToken, id, { timeoutMs: COUNT_TIMEOUT_MS });
-    return result.status === "ok" ? { mode: result.mode, paused: result.paused } : null;
+    return result.status === "ok"
+      ? { mode: result.mode, paused: result.paused, waitlist: result.waitlist }
+      : null;
   }),
 );
 export const loadDiaryMode = async (locale: AppLocale, id: string) =>

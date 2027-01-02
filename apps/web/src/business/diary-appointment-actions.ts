@@ -16,7 +16,7 @@ import { redirectToSignIn } from "../auth/session";
 import { openAction, type ActionContext } from "./action-context";
 import { freeChoices, isDay, type FreeChoice } from "./diary-day";
 import { parseBusinessId } from "./id";
-import { diaryPath } from "./sections";
+import { diaryPath, waitlistPath } from "./sections";
 
 // The diary's server actions (T349). Each form holds `locale` and `business`; the API decides who may and answers for
 // the user's own token. Nothing here logs: the forms and the answers hold names and phones. None of them tells the
@@ -42,6 +42,8 @@ export type AppointmentProblem =
   | "gift_off"
   | "gift_not_due"
   | "gift_not_started"
+  // The waiting request it was to be saved from ended meanwhile (T394).
+  | "waitlist_gone"
   // The form's own words, after a lost answer: the time may be taken by what it just sent.
   | "maybe_saved"
   | "error";
@@ -74,7 +76,15 @@ const STALE = [
   "gift_off",
   "gift_not_due",
   "gift_not_started",
+  "waitlist_gone",
 ];
+
+// An add or a move saved from a row of the waiting list (T394) names its request, and is made on the list's page.
+const pathOf = (form: FormData) => (text(form, "waitlist_id") === "" ? diaryPath : waitlistPath);
+const waitlistOf = (form: FormData) => {
+  const waitlistId = parseBusinessId(form.get("waitlist_id"));
+  return waitlistId === null ? {} : { waitlist_id: waitlistId };
+};
 
 async function failed(
   context: Context,
@@ -145,7 +155,7 @@ export async function addAppointmentAction(
   _previous: AppointmentState,
   form: FormData,
 ): Promise<AppointmentState> {
-  const context = await openAction(form, diaryPath);
+  const context = await openAction(form, pathOf(form));
   if (context.status !== "ok") return context;
   const requestKey = parseBusinessId(form.get("request_key"));
   const staffId = parseBusinessId(form.get("staff_id"));
@@ -159,6 +169,7 @@ export async function addAppointmentAction(
     customer_name: text(form, "customer_name"),
     phone: text(form, "phone"),
     outside_rules: false,
+    ...waitlistOf(form),
   });
   if (result.status !== "ok") return failed(context, result);
   refresh();
@@ -169,7 +180,7 @@ export async function moveAppointmentAction(
   _previous: AppointmentState,
   form: FormData,
 ): Promise<AppointmentState> {
-  const context = await openAction(form, diaryPath);
+  const context = await openAction(form, pathOf(form));
   if (context.status !== "ok") return context;
   const appointmentId = parseBusinessId(form.get("appointment_id"));
   const staffId = parseBusinessId(form.get("staff_id"));
@@ -178,6 +189,7 @@ export async function moveAppointmentAction(
     staff_id: staffId,
     starts_at: text(form, "starts_at"),
     outside_rules: false,
+    ...waitlistOf(form),
   });
   if (result.status !== "ok") return failed(context, result);
   refresh();

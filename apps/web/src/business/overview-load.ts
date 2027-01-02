@@ -14,6 +14,7 @@ import { bookingOf, type GoLive } from "./go-live";
 import {
   loadBrain,
   loadDiaryMode,
+  loadDiaryUse,
   loadWaitingCount,
   loadWaitingInbox,
   optionalValue,
@@ -32,6 +33,9 @@ export type DashboardData = GoLive & {
   // These two are for an owner or an administrator; not read for anyone else.
   suggestions: number | null;
   unpublished: { version: number } | false | null;
+  // The salon keeps a waiting list (T394). How many fit a free time is not read here: the browser asks it once the page is
+  // drawn. True also when the diary's state could not be read: then the question's own answer decides.
+  waitlist: boolean;
   today: TodayList | null;
   overview: Overview | null;
 };
@@ -114,6 +118,7 @@ export async function loadDashboard(
       appointments,
     ]);
   const booksIn = await mode;
+  const use = await loadDiaryUse(locale, id);
   // Two reads say what is live: one that fails does not hide the checklist, nor the version.
   const published = liveVersion ?? (publish === null ? null : liveOf(publish));
 
@@ -132,6 +137,7 @@ export async function loadDashboard(
       publish === null
         ? null
         : publish.live != null && !nothingWaits(publish) && { version: publish.live.version },
+    waitlist: use === null || (use.mode === "own" && !use.paused && use.waitlist),
     today: todayList(booksIn, overview, diary?.entries ?? null, today, zone, diary?.gift),
     overview,
   };
