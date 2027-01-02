@@ -61,7 +61,7 @@ from aibos_api.core.errors import AppError
 from aibos_api.core.settings import Settings
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.identity.businesses import Role, require_role
-from aibos_api.modules.integrations.calendar_choice import StillChosen
+from aibos_api.modules.integrations.calendar_choice import Choice
 from aibos_api.modules.integrations.calendar_port import CalendarError
 from aibos_api.modules.integrations.google_calendar import (
     BACKOFF_SECONDS,
@@ -672,13 +672,12 @@ class GoogleCalendars:
         business_id: uuid.UUID,
         *,
         writer: bool,
-        chosen: StillChosen | None = None,
+        choice: Choice | None = None,
     ) -> Lookup:
         """The business's Google calendar for one turn, read under `scope`. The secret
         is read only for a `writer` (an owner or an administrator in the playground, the
-        job in the worker): the credentials table refuses anyone else anyway. `chosen`
-        is what the calendar answers when asked whether the business still books in it
-        (T354)."""
+        job in the worker): the credentials table refuses anyone else anyway. `choice`
+        is why the business books in it (`calendar_choice.py`, T354)."""
         async with scope() as session:
             row = (
                 await session.execute(
@@ -712,7 +711,7 @@ class GoogleCalendars:
                 scope, business_id, opened.connection_id, CheckCode.INVALID_GRANT
             )
 
-        return Lookup("connected", self._adapter(opened, mark, chosen))
+        return Lookup("connected", self._adapter(opened, mark, choice))
 
     async def mark_needs_reconnect(
         self,
@@ -794,7 +793,7 @@ class GoogleCalendars:
         self,
         connection: GoogleConnection,
         mark: Any,
-        chosen: StillChosen | None = None,
+        choice: Choice | None = None,
     ) -> GoogleCalendar:
         assert self.oauth is not None
         return GoogleCalendar(
@@ -805,7 +804,7 @@ class GoogleCalendars:
             on_invalid_grant=mark,
             sleep=self._sleep,
             backoff=self._backoff,
-            chosen=chosen,
+            choice=choice,
         )
 
 

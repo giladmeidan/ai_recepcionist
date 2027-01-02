@@ -54,9 +54,8 @@ from urllib.parse import quote
 
 import httpx
 from pydantic import SecretStr
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from aibos_api.modules.integrations.calendar_choice import StillChosen
+from aibos_api.modules.integrations.calendar_choice import Choice
 from aibos_api.modules.integrations.calendar_list import (
     ListedEvent,
     ListLimit,
@@ -187,7 +186,7 @@ class GoogleCalendar:
         on_invalid_grant: Mark,
         sleep: Sleep = asyncio.sleep,
         backoff: tuple[float, ...] = BACKOFF_SECONDS,
-        chosen: StillChosen | None = None,
+        choice: Choice | None = None,
     ) -> None:
         self._http = http
         self._oauth = oauth
@@ -196,7 +195,7 @@ class GoogleCalendar:
         self._on_invalid_grant = on_invalid_grant
         self._sleep = sleep
         self._backoff = backoff
-        self._chosen = chosen
+        self._choice = choice
         self._zone_name = connection.time_zone
         self._zone = business_zone(connection.time_zone)
 
@@ -208,9 +207,10 @@ class GoogleCalendar:
     def connection_id(self) -> uuid.UUID:
         return self._connection.connection_id
 
-    async def still_chosen(self, session: AsyncSession) -> bool:
-        """Does the business still book here? (`calendar_choice.py`, T354.)"""
-        return self._chosen is None or await self._chosen(session)
+    @property
+    def choice(self) -> Choice | None:
+        """Why the business books here (`calendar_choice.py`, T354)."""
+        return self._choice
 
     # --- the port ---
 

@@ -11,28 +11,54 @@ booking's row.
 Here, beside the calendars, because `tools` may not import `diary`, which knows the
 choice: the directory is handed the diary's answer (`calendars.Diaries`) and passes it
 on. Our own diary carries no question: it reads its mode under its own lock at every
-write. A calendar nobody chose between (a test's, a simulation's) always stands."""
+write. A calendar nobody chose between (a test's, a simulation's) always stands.
+
+WHAT OUR DIARY HAS OF AN APPOINTMENT (`diary_beside`) comes with such a calendar too:
+after a switch back to Google an event that is not there under a booking's own id may
+have been cancelled while the business booked with us, or copied under another id, and
+only our diary's record tells the two apart (`tools.contact_bookings`)."""
 
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aibos_api.modules.integrations.calendar_port import CalendarPort
+from aibos_api.modules.integrations.calendar_port import (
+    CalendarPort,
+    PeopleCalendarPort,
+    knows_people,
+)
 
-__all__ = ["ChosenCalendar", "StillChosen", "still_chosen"]
+__all__ = ["Choice", "ChosenCalendar", "diary_beside", "still_chosen"]
 
-type StillChosen = Callable[[AsyncSession], Awaitable[bool]]
+
+@dataclass(frozen=True)
+class Choice:
+    """`still`: does the business still not book in our diary? `diary`: our diary of the
+    business, to read what it has; it refuses every write now."""
+
+    still: Callable[[AsyncSession], Awaitable[bool]]
+    diary: CalendarPort
 
 
 @runtime_checkable
 class ChosenCalendar(Protocol):
-    async def still_chosen(self, session: AsyncSession) -> bool: ...
+    @property
+    def choice(self) -> Choice | None: ...
 
 
 async def still_chosen(calendar: CalendarPort, session: AsyncSession) -> bool:
     """Ask in `session`. What it answers holds until that transaction ends only if the
     caller holds the lock a switch takes."""
-    if isinstance(calendar, ChosenCalendar):
-        return await calendar.still_chosen(session)
+    if isinstance(calendar, ChosenCalendar) and calendar.choice is not None:
+        return await calendar.choice.still(session)
     return True
+
+
+def diary_beside(calendar: CalendarPort) -> PeopleCalendarPort | None:
+    """Our diary of this calendar's business: the calendar itself, or the one that came
+    with the choice."""
+    if isinstance(calendar, ChosenCalendar) and calendar.choice is not None:
+        calendar = calendar.choice.diary
+    return calendar if knows_people(calendar) else None

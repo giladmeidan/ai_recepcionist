@@ -1377,7 +1377,8 @@ def test_a_job_of_a_reads_only_its_chats_own_contacts_earlier_bookings(
     target: Target, auth_users: AuthUsers, job_principal: JobPrincipal
 ) -> None:
     """Criterion 6 (ADR-037 decision 2), attacked from A's job transaction, where the
-    turn reads: the statement the core runs (`UPCOMING_SQL`) finds A's contact's booking
+    turn reads: the statement the core runs (`UPCOMING_SQL`; `HERE_SQL` for a turn in
+    our own diary, T354, which adds the chat's own ones) finds A's contact's booking
     from its other chat, and nothing with B's contact, B's chat, or another contact of
     A that is not the chat's own; it writes nothing, and nothing of B moves."""
     if not channels_applied(target) or not t324_applied(target.database):
@@ -1411,13 +1412,13 @@ def test_a_job_of_a_reads_only_its_chats_own_contacts_earlier_bookings(
     before = target.sql(of_b)
 
     def read(
-        conversation: Any, contact: Any
+        conversation: Any, contact: Any, sql: str = contact_bookings.UPCOMING_SQL
     ) -> tuple[list[tuple[Any, ...]], str | None]:
         return run_as_job(
             connection,
             job_principal,
             a,
-            contact_bookings.UPCOMING_SQL,
+            sql,
             {
                 "business": a,
                 "conversation": conversation,
@@ -1430,8 +1431,14 @@ def test_a_job_of_a_reads_only_its_chats_own_contacts_earlier_bookings(
     with login_connection(target.database, job_principal) as connection:
         found, refused = read(a, a)  # the chat's own contact: its other chat's booking
         assert refused is None and [r[4] for r in found] == ["Dana"]
+        here, refused = read(a, a, contact_bookings.HERE_SQL)
+        assert refused is None and {r[4] for r in here} == {"Dana"}
         for conversation, contact in ((a, b), (b, b), (a, sibling)):
-            assert read(conversation, contact) == ([], None), (conversation, contact)
+            for sql in (contact_bookings.UPCOMING_SQL, contact_bookings.HERE_SQL):
+                assert read(conversation, contact, sql) == ([], None), (
+                    conversation,
+                    contact,
+                )
     assert target.sql(of_b) == before
     # The read moved nothing of A's either: its two bookings, as seeded.
     assert target.sql(

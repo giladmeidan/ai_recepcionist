@@ -99,6 +99,7 @@ from aibos_api.modules.receptionist.conversations import (
 from aibos_api.modules.receptionist.earlier import (
     Earlier,
     checked_against_calendar,
+    heard_of,
     stored_checks,
 )
 from aibos_api.modules.receptionist.events import TurnSink
@@ -237,13 +238,15 @@ async def read_context(
     *,
     now: datetime,
     as_job: bool = False,
+    in_diary: bool = False,
 ) -> TurnContext:
     """The pinned snapshot and the turns before this one, in one short transaction, and
     in the same one, for a conversation with a contact, that contact's upcoming bookings
     made in its other chats (ADR-037 decision 2: by the conversation, in the turn's own
-    scope; `now` is the turn's clock). Raises `TurnClosed` when the turn is not open
-    (S3): its own customer message is not there (the member was removed after the
-    claim) or it has an ending already. Then no model is asked."""
+    scope; `now` is the turn's clock; `in_diary`: it books in our own diary). Raises
+    `TurnClosed` when the turn is not open (S3): its own customer message is not there
+    (the member was removed after the claim) or it has an ending already. Then no
+    model is asked."""
     async with scope() as session:
         rows = await read_events(session, turn.business_id, turn.conversation_id)
         if not is_open(rows, turn.turn):
@@ -258,7 +261,12 @@ async def read_context(
         upcoming = Upcoming()
         if turn.contact_id is not None:
             upcoming = await upcoming_bookings(
-                session, turn.business_id, turn.conversation_id, turn.contact_id, now
+                session,
+                turn.business_id,
+                turn.conversation_id,
+                turn.contact_id,
+                now,
+                in_diary=in_diary,
             )
     rows = without_retried(rows)  # T381: a try that is repeated never happened
     return TurnContext(
@@ -334,11 +342,13 @@ def changes_known(
     history: Sequence[TurnView],
     others: Sequence[EarlierBooking],
     zone: ZoneInfo,
+    *,
+    made_here: bool = False,
 ) -> tuple[Known, Changes]:
     """What the two guards on her words know on our own diary (T353). Words about a
     booking are backed only by an appointment that stands now or has just passed (and
     `others`, bookings of another calendar): not by one that was cancelled or moved
-    away. Words of a change
+    away. `made_here`: one of `others` was booked in this chat (T354). Words of a change
     are backed by what this chat changed and by what the diary shows. `present` None (no
     contact, or the diary cannot say): the chat's own record only."""
     made = frozenset(a.result for v in history for a in v.actions) & _CHANGED_RESULTS
@@ -369,7 +379,7 @@ def changes_known(
                 *stands,
                 *passed,
             ),
-            own=known.own and bool(present.items or present.passed),
+            own=known.own and bool(present.items or present.passed or made_here),
         )
     return known, Changes(
         made=made,
@@ -477,7 +487,13 @@ async def _ask(
     reply. Returns the payload of a `reply` event and the entries its facts point at
     (read from the pinned snapshot, never stored). Raises whatever fails."""
     now = clock()
-    context = await read_context(scope, turn, now=now, as_job=as_job)
+    context = await read_context(
+        scope,
+        turn,
+        now=now,
+        as_job=as_job,
+        in_diary=simple is None and knows_people(calendar),
+    )
     document = context.snapshot.document
 
     def allowed_with(found: CalendarPort | None) -> frozenset[str]:
@@ -534,27 +550,34 @@ async def _ask(
         )
     changing = bool(present and present.items and PERMISSION_BOOK in granted)
     others: tuple[EarlierBooking, ...] = ()
-    gone = False
+    gone = made_here = False
     if present is not None:
         of_diary = {
             r.booking_id for r in context.upcoming.rows if r.provider == "diary"
         }
         earlier = as_the_diary_has_it(earlier, context.upcoming, present)
         others = tuple(b for b in earlier.bookings if b.booking_id not in of_diary)
+        made_here = any(
+            r.own and r.booking_id in {b.booking_id for b in others}
+            for r in context.upcoming.rows
+        )
         # Nothing ahead, and this chat spoke of one that no longer stands: its own
         # booking, or one its earlier list held.
-        heard = {
-            booking_id
-            for booking_id, check in (context.stored or {}).items()
-            if check.state != "gone"
-        }
-        gone = not present.items and any(
-            g.own or g.booking_id in heard for g in present.gone
+        heard = heard_of(context.rows)
+        gone = not present.items and (
+            any(g.own or g.booking_id in heard for g in present.gone)
+            or any(
+                r.booking_id in earlier.gone and (r.own or r.booking_id in heard)
+                for r in context.upcoming.rows
+                if r.provider != "diary"
+            )
         )
     known = known_bookings(context.history, earlier.bookings, zone)
     changes = Changes()
     if people is not None:
-        known, changes = changes_known(known, present, context.history, others, zone)
+        known, changes = changes_known(
+            known, present, context.history, others, zone, made_here=made_here
+        )
         changes = replace(
             changes,
             things=tuple(s.name for s in document.services),

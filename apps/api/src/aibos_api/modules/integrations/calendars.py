@@ -40,7 +40,7 @@ from typing import Protocol
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.settings import Settings
-from aibos_api.modules.integrations.calendar_choice import StillChosen
+from aibos_api.modules.integrations.calendar_choice import Choice
 from aibos_api.modules.integrations.calendar_port import (
     BusyInterval,
     CalendarCapabilities,
@@ -106,15 +106,16 @@ class FollowingCalendar:
         calendar: DemoCalendar,
         load: Loader,
         *,
-        chosen: StillChosen | None = None,
+        choice: Choice | None = None,
     ) -> None:
         self._calendar = calendar
         self._load = load
-        self._chosen = chosen
+        self._choice = choice
 
-    async def still_chosen(self, session: AsyncSession) -> bool:
-        """Does the business still book here? (`calendar_choice.py`, T354.)"""
-        return self._chosen is None or await self._chosen(session)
+    @property
+    def choice(self) -> Choice | None:
+        """Why the business books here (`calendar_choice.py`, T354)."""
+        return self._choice
 
     @property
     def demo(self) -> DemoCalendar:
@@ -211,7 +212,7 @@ class CalendarDirectory:
         connection; else the calendar without a connection, seeded from its booking
         rows if it keeps its events in memory."""
         diaries = self._diaries
-        chosen: StillChosen | None = None
+        choice: Choice | None = None
         if diaries is not None and scope is not None:
             async with scope() as session:
                 own = await diaries.in_use(session, business_id)
@@ -225,11 +226,11 @@ class CalendarDirectory:
             async def not_moved(session: AsyncSession) -> bool:
                 return not await diaries.in_use(session, business_id)
 
-            chosen = not_moved
+            choice = Choice(not_moved, diaries.calendar(scope, business_id))
 
         if self._google is not None and scope is not None:
             found = await self._google.lookup(
-                scope, business_id, writer=writer, chosen=chosen
+                scope, business_id, writer=writer, choice=choice
             )
             if found.kind == "connected":
                 return found.calendar  # None for a caller who may not write to it
@@ -242,7 +243,7 @@ class CalendarDirectory:
                     calendar.seed(await load())
             # Other processes book in the same demo calendar: look at the rows again on
             # every read, not only once since the start.
-            return FollowingCalendar(calendar, load, chosen=chosen)
+            return FollowingCalendar(calendar, load, choice=choice)
         return calendar
 
     async def provider_of(self, session: AsyncSession, business_id: uuid.UUID) -> str:
