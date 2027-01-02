@@ -134,6 +134,16 @@ describe.each(["he", "en"] as const)("the diary in %s", (locale) => {
     },
   );
 
+  // T394: it is drawn before anything of the list was asked, also for who only reads; off, it is not there.
+  it("leads to the waiting list only while there is one", () => {
+    const way = `/businesses/${ID}/diary/waitlist"`;
+    expect(draw()).not.toContain(way);
+    const viewer = draw({ waitlist: true, manage: false, desk: false });
+    expect(viewer).toContain(way);
+    expect(viewer).toContain('data-waitlist="asking"');
+    expect(page(viewer)).not.toContain(`>${esc(m.day.add)}</button>`);
+  });
+
   it("lets the server decide which day today is, on a diary left open overnight", () => {
     const link = new RegExp(`<a href="([^"]*)"[^>]*>${esc(m.day.today)}</a>`).exec(draw())!;
     expect(link[1]).toMatch(new RegExp(`/businesses/${ID}/diary$`));
@@ -366,6 +376,7 @@ describe.each(["he", "en"] as const)("the diary in %s", (locale) => {
       gift_off: m.problems.gift_off,
       gift_not_due: m.problems.gift_not_due,
       gift_not_started: m.problems.gift_not_started,
+      waitlist_gone: m.problems.waitlist_gone,
     };
     const statuses = Object.keys(all) as AppointmentProblem[];
     function Said() {

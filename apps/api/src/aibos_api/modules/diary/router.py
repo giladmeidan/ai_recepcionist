@@ -77,9 +77,10 @@ _APPOINTMENT: dict[int | str, dict[str, Any]] = {
         "model": ErrorEnvelope,
         "description": (
             "diary_off, diary_paused, time_taken (another appointment holds it), "
-            "time_not_free (one detail per broken rule, `type` is the rule) or "
+            "time_not_free (one detail per broken rule, `type` is the rule), "
             "appointment_state (`type` "
-            "is the state, or `key_used`: the key made another booking). Nothing was "
+            "is the state, or `key_used`: the key made another booking) or "
+            "waitlist_gone (the request it was saved from has ended). Nothing was "
             "written."
         ),
     },

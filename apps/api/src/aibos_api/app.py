@@ -63,6 +63,7 @@ from aibos_api.modules.diary.router import router as diary_router
 from aibos_api.modules.diary.router import shared_router as diary_shared_router
 from aibos_api.modules.diary.switch_routes import router as diary_switch_router
 from aibos_api.modules.diary.team_hours import DiaryTeamHours
+from aibos_api.modules.diary.waitlist_routes import router as diary_waitlist_router
 from aibos_api.modules.identity.router import router as identity_router
 from aibos_api.modules.identity.service import create_token_verifier
 from aibos_api.modules.integrations.calendar_port import CalendarPort
@@ -336,6 +337,7 @@ def create_app(
     app.include_router(diary_router)
     app.include_router(diary_shared_router)
     app.include_router(diary_switch_router)
+    app.include_router(diary_waitlist_router)
     install_event_streams(app)
     return app
 

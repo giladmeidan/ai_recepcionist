@@ -368,6 +368,7 @@ class World:
         made: float | None = None,
         answer: str = "yes",
         by_staff: bool = False,
+        service: uuid.UUID | None = None,
     ) -> uuid.UUID:
         """A row of our diary: the receptionist's (its key is made from an event id, so
         of version 5), or one that staff added on the screen."""
@@ -379,12 +380,37 @@ class World:
             "service_id, service_name, starts_at, ends_at, customer_name, phone, "
             "status, request_key, created_at, answers) values "
             f"('{appointment}', '{salon.business}', '{salon.staff}', "
-            f"'{uuid.uuid4()}', 'Cut', {ago(ended)} - interval '30 minutes', "
+            f"'{service or uuid.uuid4()}', 'Cut', "
+            f"{ago(ended)} - interval '30 minutes', "
             f"{ago(ended)}, {text_of(name)}, '{phone}', '{status}', "
             f"'{key}', {ago(ended + 7 if made is None else made)}, "
             f"{text_of(answers)}::jsonb)"
         )
         return appointment
+
+    def waits(
+        self,
+        salon: Salon,
+        *,
+        phone: str = "+972500000001",
+        name: str = "Rina",
+        made: float = 0,
+        last: int = 5,
+        zone: str = "Asia/Jerusalem",
+        any_time: bool = False,
+        service: uuid.UUID | None = None,
+    ) -> uuid.UUID:
+        """A waiting request written `made` days ago, whose last day is `last` days
+        from the salon's today (T394)."""
+        request = uuid.uuid4()
+        day = f"((now() at time zone '{zone}')::date + {last})"
+        self.sql(
+            "insert into public.diary_waitlist (id, business_id, customer_name, phone, "
+            "service_id, any_time, first_day, last_day, created_at) values "
+            f"('{request}', '{salon.business}', {text_of(name)}, '{phone}', "
+            f"'{service or uuid.uuid4()}', {any_time}, {day} - 1, {day}, {ago(made)})"
+        )
+        return request
 
     def same(self, salon: Salon, booking: uuid.UUID, appointment: uuid.UUID) -> None:
         """A switch of diaries (T354) wrote down that they are one appointment: the

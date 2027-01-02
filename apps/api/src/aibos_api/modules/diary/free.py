@@ -25,7 +25,7 @@ from aibos_api.modules.integrations.availability import (
     free_slots,
 )
 
-__all__ = ["PersonDay", "free_starts", "opening_hours", "reasons"]
+__all__ = ["PersonDay", "busy_times", "free_starts", "opening_hours", "reasons"]
 
 # The Brain and the diary: 0 = Sunday.
 WEEKDAYS = (
@@ -123,6 +123,13 @@ def _merged(intervals: Iterable[Interval]) -> list[Interval]:
     return found
 
 
+def busy_times(person: PersonDay, gap_minutes: int) -> list[Interval]:
+    """What takes the person's time, in UTC, with no overlap left, earliest first: each
+    appointment with the gap on both sides of it, and the time off."""
+    gap = timedelta(minutes=gap_minutes)
+    return _merged([*_widened(person.appointments, gap), *person.time_off])
+
+
 def free_starts(
     person: PersonDay,
     *,
@@ -137,8 +144,8 @@ def free_starts(
     """The starts to offer. `earliest` is now plus the notice. What is busy is looked up
     here and not passed on: `free_slots` compares every start with every interval, and
     thousands of short times off would hold the process for seconds."""
-    gap, length = timedelta(minutes=gap_minutes), timedelta(minutes=duration_minutes)
-    busy = _merged([*_widened(person.appointments, gap), *person.time_off])
+    length = timedelta(minutes=duration_minutes)
+    busy = busy_times(person, gap_minutes)
     starts = [i.start for i in busy]
 
     def is_free(start: datetime) -> bool:

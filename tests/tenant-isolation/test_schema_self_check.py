@@ -229,6 +229,7 @@ COLUMN_GRANT_TABLES: dict[str, ColumnGrant] = {
             "step_minutes",
             "template",
             "updated_at",
+            "waitlist",
         ),
     ),
     "public.diary_staff": ColumnGrant(
@@ -271,6 +272,10 @@ COLUMN_GRANT_TABLES: dict[str, ColumnGrant] = {
     ),
     # T354: a copy's event id, appointment and business never change.
     "public.diary_copies": ColumnGrant(None, (), ("updated_at", "version")),
+    # T394: what was asked for never changes; only a phone call is marked.
+    "public.diary_waitlist": ColumnGrant(
+        None, (), ("called_at", "called_times", "updated_at")
+    ),
     # T318 (ADR-033): a user updates a connection's `status`, the card's four columns
     # and `updated_at`, never its provider, its account id or its business. Its INSERT
     # stays table-level (T315; the key is `(business_id, id)`, ADR-022).
@@ -420,6 +425,17 @@ DIARY_POLICIES += [
             "insert": ("a", None, ADMIN_MEMBERSHIP),
             "update": ("w", ADMIN_MEMBERSHIP, ADMIN_MEMBERSHIP),
             "delete": ("d", ADMIN_MEMBERSHIP, None),
+        },
+    )
+]
+# T394: every member reads the waiting list; the desk writes it and deletes what ended.
+DIARY_POLICIES += [
+    (
+        "public.diary_waitlist",
+        {
+            "insert": ("a", None, DESK_MEMBERSHIP),
+            "update": ("w", DESK_MEMBERSHIP, DESK_MEMBERSHIP),
+            "delete": ("d", DESK_MEMBERSHIP, None),
         },
     )
 ]
@@ -695,10 +711,12 @@ PINNED_POLICY_SETS: dict[str, frozenset[str]] = {
             ("diary_drafts", "update"),
         )
     },
-    "public.diary_copies": frozenset(
-        f"diary_copies_{command}"
-        for command in ("select", "insert", "update", "delete")
-    ),
+    **{
+        f"public.{table}": frozenset(
+            f"{table}_{command}" for command in ("select", "insert", "update", "delete")
+        )
+        for table in ("diary_copies", "diary_waitlist")
+    },
     # T457: the same.
     "public.billing_payment_methods": frozenset({"billing_payment_methods_select"}),
     "public.billing_charges": frozenset({"billing_charges_select"}),
@@ -893,6 +911,13 @@ RETENTION_SIGS: dict[str, str | tuple[str, ...]] = {
     "private.retention_drop_contacts(uuid, uuid[])": (),
     "private.retention_add(uuid, text, integer)": (),
     "private.erase_customer(uuid, uuid, text, boolean)": (),
+}
+# T394 (ADR-046, the owner's yes of 2027-01-02): how a waiting request ends from the
+# worker. Expected where `job["waitlist"]`.
+WAITLIST_SIGS: dict[str, str | tuple[str, ...]] = {
+    "private.waitlist_asks(uuid)": "job",
+    "private.waitlist_end(uuid, uuid[])": "job",
+    "private.waitlist_clean()": "job",
 }
 # The switch and the last look at each salon: the owner's alone, as the watch's tables.
 RETENTION_TABLES = frozenset({"private.retention_switch", "private.retention_runs"})
@@ -1598,6 +1623,7 @@ select jsonb_build_object(
     'channels', to_regclass('public.channel_connections') is not null,
     'watch', to_regclass('private.watch_incidents') is not null,
     'retention', to_regclass('private.retention_switch') is not null,
+    'waitlist', to_regclass('public.diary_waitlist') is not null,
     'spend', to_regprocedure(
       'private.platform_llm_spend(integer, numeric)') is not null,
     'integrations', to_regclass('public.integrations') is not null,
@@ -1847,6 +1873,7 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "channels": False,
         "watch": False,
         "retention": False,
+        "waitlist": False,
         "spend": False,
         "integrations": False,
         "simulation": False,
@@ -1923,6 +1950,8 @@ def wanted_definers(job: Mapping[str, Any]) -> dict[str, str | tuple[str, ...]]:
         wanted.update(WATCH_SIGS)
     if job.get("retention"):
         wanted.update(RETENTION_SIGS)
+    if job.get("waitlist"):
+        wanted.update(WAITLIST_SIGS)
     return wanted
 
 
@@ -3018,6 +3047,8 @@ def test_public_and_private_hold_no_other_function(
         expected |= set(WATCH_SIGS)
     if facts["job"].get("retention"):
         expected |= set(RETENTION_SIGS)
+    if facts["job"].get("waitlist"):
+        expected |= set(WAITLIST_SIGS)
     assert {sig for s, sig in found if s == "private"} == expected
     assert [f for f in function_findings(facts) if "[F3]" in f] == []
 

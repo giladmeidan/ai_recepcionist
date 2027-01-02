@@ -8,6 +8,7 @@ import { detailsPath, publishPath } from "../business/sections";
 import { conversationsPath } from "../conversations/params";
 import { hasNumber, kindWord } from "../conversations/view";
 import { getPathname } from "../i18n/navigation";
+import { WaitlistLine } from "./diary-waitlist-count";
 import { LinkRow } from "./link-row";
 
 // How many waiting customers are named here; the rest are one link to "שיחות".
@@ -77,15 +78,16 @@ function Line({ children }: { children: React.ReactNode }) {
 }
 
 // "מה מחכה לכם" (T366): the customers who wait for a person, and for an owner or an administrator the suggestions that
-// wait and the changes not yet published. "Nothing waits" only when every read came and said so.
+// wait and the changes not yet published; with a waiting list (T394), how many of it fit a free time, which the browser
+// asks after the page is drawn. "Nothing waits" only when every read came and said so.
 export function OverviewWaiting({
   businessId,
   decides,
-  data: { now, waiting, suggestions, unpublished },
+  data: { now, waiting, suggestions, unpublished, waitlist },
 }: {
   businessId: string;
   decides: boolean;
-  data: Pick<DashboardData, "now" | "waiting" | "suggestions" | "unpublished">;
+  data: Pick<DashboardData, "now" | "waiting" | "suggestions" | "unpublished" | "waitlist">;
 }) {
   const t = useTranslations("Dashboard.waiting");
   const locale = useLocale();
@@ -121,6 +123,9 @@ export function OverviewWaiting({
               </span>
             </LinkRow>
           )}
+          {waitlist && (
+            <WaitlistLine businessId={businessId} alone={nothing} draw={now.getTime()} />
+          )}
           {decides && suggestions === null && <Line>{t("suggestionsUnknown")}</Line>}
           {decides && suggestions !== null && suggestions > 0 && (
             <LinkRow href={href(detailsPath(businessId))}>
@@ -136,7 +141,7 @@ export function OverviewWaiting({
               />
             </LinkRow>
           )}
-          {nothing && <Line>{t("none")}</Line>}
+          {nothing && !waitlist && <Line>{t("none")}</Line>}
         </ul>
       </Card>
     </section>

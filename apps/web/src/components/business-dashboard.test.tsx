@@ -89,6 +89,7 @@ const data = (over: Partial<DashboardData> = {}): DashboardData => ({
   waiting: { rows: [], total: 0 },
   suggestions: 0,
   unpublished: false,
+  waitlist: false,
   today: { items: [], total: 0, tomorrow: 0 },
   overview: OVERVIEW,
   ...over,
@@ -347,6 +348,19 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
 
   it("nothing waits: one calm line", () => {
     expect(card(draw(), d.waiting.title)).toContain(esc(d.waiting.none));
+  });
+
+  // T394: the page is drawn before the list was asked, so it does not say yet that nothing waits; who fits is said by the
+  // line itself (`diary-waitlist-screen.test.tsx`).
+  it("with a waiting list, says that it is checking it, and never yet 'nothing waits'", () => {
+    const out = card(draw({ waitlist: true }), d.waiting.title);
+    expect(out).toContain(esc(d.waiting.waitlistAsking));
+    expect(out).not.toContain(esc(d.waiting.none));
+    expect(card(draw({ waitlist: true, suggestions: 2 }), d.waiting.title)).not.toContain(
+      esc(d.waiting.waitlistAsking),
+    );
+    // Before the first publish a hidden card stays hidden.
+    expect(draw(fresh({ waitlist: true }))).not.toContain(esc(d.waiting.title));
   });
 
   it.each([

@@ -132,6 +132,10 @@ class ErrorCode(StrEnum):
     # appointments are being copied back to Google, so none can be booked or changed.
     DIARY_SWITCH_REFUSED = "diary_switch_refused"
     DIARY_PAUSED = "diary_paused"
+    # T394 (409, nothing written). `waitlist_off`: the salon's waiting list is turned
+    # off; `waitlist_gone`: the request a booking was saved from has ended meanwhile.
+    WAITLIST_OFF = "waitlist_off"
+    WAITLIST_GONE = "waitlist_gone"
     TIME_TAKEN = "time_taken"
     TIME_NOT_FREE = "time_not_free"
     APPOINTMENT_STATE = "appointment_state"

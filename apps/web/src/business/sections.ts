@@ -34,6 +34,9 @@ export const integrationsPath = (businessId: string) => `/businesses/${businessI
 export const diaryPath = (businessId: string, day?: string) =>
   `/businesses/${businessId}/diary${day ? `?day=${day}` : ""}`;
 
+// Who waits for a time in it (T394), with no locale.
+export const waitlistPath = (businessId: string) => `/businesses/${businessId}/diary/waitlist`;
+
 // Who works in our own diary (T348), with no locale.
 export const staffPath = (businessId: string) => `/businesses/${businessId}/diary/staff`;
 

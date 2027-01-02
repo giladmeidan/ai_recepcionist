@@ -17,7 +17,7 @@ import json
 import logging
 import traceback
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -238,8 +238,9 @@ async def serve(
     users: AuthUsers,
     llm: SinkBinder | None = None,
     now: datetime = NOW,
+    clock: Callable[[], datetime] | None = None,
 ) -> AsyncIterator[Diary]:
-    app = create_app(settings, clock=lambda: now, llm=llm)
+    app = create_app(settings, clock=clock or (lambda: now), llm=llm)
     engine = create_engine(settings)
     factory = create_session_factory(engine)
     app.state.session_factory = factory
@@ -1058,6 +1059,7 @@ async def test_the_rules_are_replaced_and_the_mode_stays(diary: Diary) -> None:
         **rules,
         "mode": "own",
         "paused_at": None,
+        "waitlist": False,
     }
     assert (await diary.ok("PUT", "/settings", {}))["gap_minutes"] == 0
     for bad in (
@@ -1108,7 +1110,7 @@ async def test_the_templates_are_listed_to_a_signed_in_user_only(diary: Diary) -
     assert found["defaults"] == {
         name: value
         for name, value in (await diary.ok("GET", "/settings")).items()
-        if name not in ("mode", "paused_at")
+        if name not in ("mode", "paused_at", "waitlist")
     }
 
 
@@ -1767,7 +1769,13 @@ class Salon:
         await self.diary.ok("PUT", "/settings", {"step_minutes": 60, **rules})
 
     async def book(
-        self, staff: str, at: str, *, now: datetime = LATER, **over: Any
+        self,
+        staff: str,
+        at: str,
+        *,
+        now: datetime = LATER,
+        verified: str | None = VERIFIED,
+        **over: Any,
     ) -> tuple[uuid.UUID, AppointmentView]:
         booking = asked(staff, at, **over)
         async with self.job(self.business) as session:
@@ -1777,7 +1785,7 @@ class Salon:
                 pinned(self.diary),
                 booking,
                 now,
-                verified_phone=VERIFIED,
+                verified_phone=verified,
                 as_job=True,
             )
         assert new
@@ -1791,6 +1799,7 @@ class Salon:
         at: str,
         *,
         now: datetime = LATER,
+        verified: str | None = VERIFIED,
         **treatment: Any,
     ) -> tuple[AppointmentView, bool]:
         async with self.job(self.business) as session:
@@ -1803,7 +1812,7 @@ class Salon:
                 uuid.UUID(staff),
                 when(at),
                 now,
-                verified_phone=VERIFIED,
+                verified_phone=verified,
                 as_job=True,
             )
 

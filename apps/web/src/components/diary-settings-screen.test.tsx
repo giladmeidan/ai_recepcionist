@@ -74,6 +74,20 @@ describe.each(["he", "en"] as const)("the booking settings in %s", (locale) => {
     expect(draw({ settings: HAIR })).toContain(esc(m.form.change));
   });
 
+  // T394: a card of its own, above the rules; before any template, after them. None on Google.
+  it("has the waiting list's switch with our own diary only", () => {
+    const w = catalogues[locale].Diary.waitlist.switch;
+    expect(draw()).not.toContain("data-waitlist-switch");
+    expect(draw({ waitlist: false })).toContain('data-waitlist-switch="off"');
+    const on = draw({ waitlist: true, settings: HAIR });
+    expect(on.indexOf('data-waitlist-switch="on"')).toBeGreaterThan(0);
+    expect(on.indexOf("data-waitlist-switch")).toBeLessThan(on.indexOf("data-preview"));
+    for (const line of [w.adds, w.message]) expect(on).toContain(esc(line));
+    expect(on).toContain(`/businesses/${ID}/diary/waitlist"`);
+    const reader = draw({ waitlist: true, settings: HAIR, manage: false });
+    expect(/<input[^>]*role="switch"[^>]*>/.exec(reader)![0]).toContain("disabled");
+  });
+
   it("gives an operator and a viewer the form to read and nothing to press", () => {
     const out = draw({ manage: false });
     expect(out).toContain(esc(m.readOnly));

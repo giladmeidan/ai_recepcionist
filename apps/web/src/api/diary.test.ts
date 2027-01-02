@@ -67,6 +67,7 @@ describe("reads", () => {
         status: "ok",
         mode: "own",
         paused: paused_at !== null,
+        waitlist: false,
       });
     }
     expect(await readDiaryMode(TOKEN, ID, options(answering(200, { mode: "odd" })))).toEqual({

@@ -146,6 +146,23 @@ describe("the changes", () => {
     expect(next.refresh).toHaveBeenCalled();
   });
 
+  // T394: saved from a row of the waiting list. The request it names ends with it, or nothing is made.
+  it("names the waiting request it is saved from, and says when that one is gone", async () => {
+    const waitlist_id = CUT;
+    await addAppointmentAction(START, form({ ...ADD, waitlist_id }));
+    expect(api.addAppointment.mock.calls[0]![2]).toMatchObject({ waitlist_id });
+    const move = { appointment_id: KEY, staff_id: NOA, starts_at: AT, waitlist_id };
+    await moveAppointmentAction(START, form(move));
+    expect(api.moveAppointment.mock.calls[0]![3]).toMatchObject({ waitlist_id });
+    expect(session.requireUser).toHaveBeenLastCalledWith("en", `/businesses/${ID}/diary/waitlist`);
+    next.refresh.mockClear();
+    api.addAppointment.mockResolvedValue({ status: "waitlist_gone" });
+    expect(await addAppointmentAction(START, form({ ...ADD, waitlist_id }))).toEqual({
+      status: "waitlist_gone",
+    });
+    expect(next.refresh).toHaveBeenCalledOnce();
+  });
+
   it("moves, cancels, marks and unmarks", async () => {
     const one = { appointment_id: KEY };
     expect(

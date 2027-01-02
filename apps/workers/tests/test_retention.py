@@ -45,6 +45,12 @@ class Store:
         self.marked: list[UUID] = []
         self.off_at: str | None = None
         self.jobs: list[JobsLook | None] = []
+        self.waits: list[str] = []
+
+    async def clean_waitlist(self, _: Any) -> int:
+        assert self.calls == []  # before everything else
+        self.waits.append("cleaned")
+        return 2
 
     async def start(self, _: Any, days: dict[str, int]) -> Look:
         assert days["chats"] == 365
@@ -82,7 +88,14 @@ def store(monkeypatch: pytest.MonkeyPatch) -> Callable[..., Store]:
 
     def made(mode: str = "delete", **left: int) -> Store:
         store = Store(mode, **left)
-        for name in ("start", "delete", "files", "file_deleted", "finish"):
+        for name in (
+            "clean_waitlist",
+            "start",
+            "delete",
+            "files",
+            "file_deleted",
+            "finish",
+        ):
             monkeypatch.setattr(retention_store, name, getattr(store, name))
         monkeypatch.setattr(retention_store, "finished_jobs", store.finished_jobs)
         return store
@@ -122,7 +135,7 @@ async def test_off_it_only_counts(
     caplog.set_level(logging.INFO)
     made = store("count", chats=5)
     await clean()
-    assert made.calls == []
+    assert (made.calls, made.waits) == ([], ["cleaned"])  # T394: on or off
     (line,) = [r for r in caplog.records if r.getMessage() == "old data looked at"]
     fields = cast(Any, line).fields
     assert (fields["mode"], fields["chats"]) == ("count", 7)
@@ -140,6 +153,7 @@ async def test_on_each_kind_goes_to_its_end_in_order_and_the_run_is_closed(
         *["appointments", "contacts", "versions", "suggestions"],
         *["files", "finish"],
     ]
+    assert made.waits == ["cleaned"]
 
 
 async def test_a_run_stops_when_its_time_is_up_and_stays_open(

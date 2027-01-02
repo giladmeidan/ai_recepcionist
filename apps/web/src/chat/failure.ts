@@ -141,6 +141,8 @@ export const REFUSAL_OF: Record<ApiErrorCode | RelayErrorCode, RefusalKind> = {
   // T354: the words for these are the switch page's.
   diary_switch_refused: "unavailable",
   diary_paused: "unavailable",
+  waitlist_off: "unavailable",
+  waitlist_gone: "unavailable",
   time_taken: "unavailable",
   time_not_free: "unavailable",
   appointment_state: "unavailable",

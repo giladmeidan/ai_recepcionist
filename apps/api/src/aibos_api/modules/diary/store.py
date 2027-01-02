@@ -22,8 +22,9 @@ MANAGERS = frozenset({Role.OWNER, Role.ADMINISTRATOR})
 
 _NO_OVERLAP = "diary_appointments_no_overlap"
 _RULES = (
-    "mode, paused_at, template, min_notice_minutes, horizon_days, gap_minutes, "
-    "step_minutes, cancel_until_minutes, customer_picks_staff, approval, questions"
+    "mode, paused_at, waitlist, template, min_notice_minutes, horizon_days, "
+    "gap_minutes, step_minutes, cancel_until_minutes, customer_picks_staff, "
+    "approval, questions"
 )
 _BOOKED_BETWEEN = (
     "business_id = :b and status = 'booked' "
@@ -145,15 +146,17 @@ async def busy_between(
     *,
     staff_id: uuid.UUID | None = None,
     without: uuid.UUID | None = None,
-) -> list[tuple[uuid.UUID, Interval]]:
-    """Who is booked when in `[start, end)`, earliest first. No customer's name, phone
-    or answers are read (T352)."""
+) -> dict[uuid.UUID, list[Interval]]:
+    """When each person is booked in `[start, end)`, earliest first; nobody else is in
+    it. No customer's name, phone or answers are read (T352). One row a person: a full
+    salon's month is 20,000 appointments, and the waiting list reads it whole (T394)."""
     result = await session.execute(
         text(
-            "select staff_id, starts_at, ends_at from public.diary_appointments "
-            f"where {_BOOKED_BETWEEN} "
+            "select staff_id, array_agg(starts_at order by starts_at, id) as starts, "
+            "array_agg(ends_at order by starts_at, id) as ends "
+            f"from public.diary_appointments where {_BOOKED_BETWEEN} "
             "and (cast(:without as uuid) is null or id <> :without) "
-            "order by starts_at, id"
+            "group by staff_id"
         ),
         {
             "b": business_id,
@@ -163,7 +166,12 @@ async def busy_between(
             "without": without,
         },
     )
-    return [(row.staff_id, Interval(row.starts_at, row.ends_at)) for row in result]
+    return {
+        row.staff_id: [
+            Interval(*times) for times in zip(row.starts, row.ends, strict=True)
+        ]
+        for row in result
+    }
 
 
 def is_overlap(error: IntegrityError) -> bool:

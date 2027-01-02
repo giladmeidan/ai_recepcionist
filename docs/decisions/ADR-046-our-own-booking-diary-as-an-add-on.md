@@ -207,3 +207,25 @@ own services write); no transaction is held during the call; it has its own spen
 - **What a dead booking left in Google is removed in every mode.** The reconciler (ADR-030) asks for the Google connection
   itself, not for the calendar in use. Its rule of what it may remove did not change. Time off that a switch made from such
   an event stays in the diary: the owner removes it.
+
+## Note, 2027-01-02 (T394: the salon's waiting list)
+
+- **Open requests only.** `diary_waitlist` has no state and no history: a request that ends is deleted at once (the owner's
+  yes, T394-1). Nothing of a match is stored; every read compares the list with the diary as it is.
+- **A person is a number,** as for the gift: one open request for a number and treatment, and a new one replaces the old.
+- **A booking or a move ends the request it answers,** in its own transaction: the same number and treatment, a start inside
+  the days, weekdays and hours asked for, with anybody. So do hers on WhatsApp (the owner's yes, T394-2). One that the desk
+  saved from the row always ends; if it has ended already, nothing is booked (`waitlist_gone`). Python decides what is
+  inside, with the function that matches the list.
+- **Who waits for any time and has an appointment waits for something sooner:** a booking or a move that is not earlier than
+  what they had ends nothing, unless the desk saved it from the row.
+- **A typed number ends nothing.** The receptionist's booking or move ends a request only when the channel itself gave the
+  appointment's number. Else (a hidden number, another one, the playground) the request stays and its row shows the appointment.
+- **The worker gets no right on the table** but EXECUTE on three functions, for its own salon. `waitlist_asks` and
+  `waitlist_end` work only through an appointment the receptionist made that is booked, and give no name and no number;
+  `waitlist_clean` is in ADR-053's note of this date. An unexpected error there fails the booking, by choice: a booking
+  that is told is never half done.
+- **Locks:** the diary's write lock, the appointment, the request. Erasing a customer takes the last two in that order and
+  waits for neither.
+- **The switch** `diary_settings.waitlist` hides the list and refuses writes to it. Requests are kept, and still end as above.
+- What the receptionist says or offers about a list is not decided here.

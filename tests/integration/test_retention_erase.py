@@ -68,6 +68,8 @@ def her(world: World, salon: Salon) -> Customer:
     world.diary(
         salon, ended=-5, phone=PHONE, name=NAME, answer=WORDS, status="cancelled"
     )
+    world.waits(salon, phone=PHONE, name=NAME)
+    world.waits(salon, phone=PHONE, name=NAME, last=-1)
     world.message(salon, customer, days=0.05, body=WORDS)
     world.block(salon, customer, closed=True)
     world.sql(
@@ -100,6 +102,7 @@ def test_nothing_of_her_is_left_in_any_column_and_the_log_says_only_how_much(
         "public.staff_replies",
         "public.bookings",
         "public.diary_appointments",
+        "public.diary_waitlist",
         "private.watch_pickups",
     }
     calls = world.count("public.llm_calls")
@@ -111,6 +114,7 @@ def test_nothing_of_her_is_left_in_any_column_and_the_log_says_only_how_much(
         "diary_appointments": 2,
         "messages_taken": 3,
         "leads": 3,
+        "waitlist": 2,
     }
     assert erase(world, salon) == counts  # the switch is off: a request does not wait
     assert holding(world, *needles) == set()
@@ -437,7 +441,14 @@ def test_it_never_waits_for_a_customer_who_is_being_answered(
         busy.rollback()
     world.booking(salon, phone=PHONE, ended=9)
     world.diary(salon, phone=PHONE, ended=9)
-    for table in ("contacts", "conversations", "bookings", "diary_appointments"):
+    world.waits(salon, phone=PHONE)
+    for table in (
+        "contacts",
+        "conversations",
+        "bookings",
+        "diary_appointments",
+        "diary_waitlist",
+    ):
         with connection(world.database) as busy:
             busy.execute(f"select from public.{table} for update".encode())
             with pytest.raises(AssertionError, match="could not obtain lock"):

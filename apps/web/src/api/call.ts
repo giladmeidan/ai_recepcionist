@@ -149,6 +149,8 @@ export async function send(
         // The code itself is the reason.
         case "diary_mode_refused":
         case "diary_paused":
+        case "waitlist_off": // T394
+        case "waitlist_gone":
         case "proposal_decided":
         case "proposal_changed":
         case "proposal_incomplete":

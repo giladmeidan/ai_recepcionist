@@ -180,6 +180,7 @@ test("הגדרת התורים: pick a template, review, apply, change a rule and
     ...before,
     mode: undefined,
     paused_at: undefined,
+    waitlist: undefined,
     gap_minutes: 5,
   });
   await button(page, s("review.confirm")).click();

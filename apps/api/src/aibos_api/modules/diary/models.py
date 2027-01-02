@@ -120,10 +120,13 @@ class Rules(_Model):
 
 class DiarySettings(Rules):
     """`paused_at`: since when nothing in our diary can be booked or changed, because
-    its appointments are being copied back to Google (T354); None: no pause."""
+    its appointments are being copied back to Google (T354); None: no pause.
+    `waitlist`: the salon keeps a waiting list (T394). Neither is a rule: saving the
+    rules, or a template, changes neither."""
 
     mode: Mode = Mode.GOOGLE
     paused_at: datetime | None = None
+    waitlist: bool = False
 
 
 class Shift(_Model):
@@ -345,7 +348,9 @@ class AppointmentRequest(_Model):
     return the appointment it made; other details under it are refused.
     `duration_minutes` is needed when the treatment has no length. `outside_rules`
     books a time that is not free by the rules (hours, time off, gap); a time that holds
-    another appointment is refused whatever it says."""
+    another appointment is refused whatever it says. `waitlist_id`: saved from a row of
+    the waiting list (T394). The request it names ends with this booking; if it is gone,
+    nothing is booked (`waitlist_gone`)."""
 
     request_key: uuid.UUID
     staff_id: uuid.UUID
@@ -355,14 +360,17 @@ class AppointmentRequest(_Model):
     customer_name: Annotated[StrictStr, line(100)]
     phone: Phone
     outside_rules: StrictBool = False
+    waitlist_id: uuid.UUID | None = None
 
 
 class MoveRequest(_Model):
-    """The length does not change. No `staff_id`: the same person."""
+    """The length does not change. No `staff_id`: the same person. `waitlist_id`: as in
+    `AppointmentRequest`."""
 
     starts_at: Instant
     staff_id: uuid.UUID | None = None
     outside_rules: StrictBool = False
+    waitlist_id: uuid.UUID | None = None
 
 
 class CustomerBooking(_Model):

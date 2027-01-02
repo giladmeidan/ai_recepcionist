@@ -103,6 +103,7 @@ export default async function DiaryPage({ params, searchParams }: Props) {
       gift={appointments.gift ?? null}
       timeOff={timeOff.entries}
       dated={brain.brain.hours.filter((one) => one.on_date != null)}
+      waitlist={!google && !use.paused && use.waitlist}
     />
   );
 }

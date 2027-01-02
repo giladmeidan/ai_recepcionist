@@ -52,6 +52,11 @@ from aibos_api.modules.diary.store import (
     refused,
     take_write_lock,
 )
+from aibos_api.modules.diary.waitlist_end import (
+    end_requests,
+    request_gone,
+    request_is_open,
+)
 from aibos_api.modules.identity.businesses import (
     business_zone,
     get_business,
@@ -67,7 +72,7 @@ async def _zone(session: AsyncSession, business_id: uuid.UUID) -> ZoneInfo:
     return business_zone((await get_business(session, business_id)).time_zone)
 
 
-async def _person_days(
+async def person_days(
     session: AsyncSession,
     business_id: uuid.UUID,
     people: list[StaffView],
@@ -90,7 +95,7 @@ async def _person_days(
     return {
         person.id: PersonDay(
             hours=opening_hours(person.hours, dated),
-            appointments=[at for staff_id, at in booked if staff_id == person.id],
+            appointments=booked.get(person.id, []),
             time_off=[
                 Interval(t.starts_at, t.ends_at)
                 for t in off
@@ -187,7 +192,7 @@ async def people_starts(
     """Each of `people` with what is known of them over the days and their free starts,
     in the order given; the appointment `without` holds no time. It checks no role."""
     midnight = datetime.min.time()
-    days = await _person_days(
+    days = await person_days(
         session,
         business_id,
         people,
@@ -277,7 +282,7 @@ async def find_appointment(
     return None if row is None else appointment_view(row)
 
 
-async def _open_for_writing(
+async def open_for_writing(
     session: AsyncSession, business_id: uuid.UUID
 ) -> DiarySettings:
     """The role, the lock, the mode and the pause (T354), in that order."""
@@ -323,7 +328,7 @@ async def _check_time(
     if not outside_rules:
         if service_id not in person.service_ids:
             broken.append(Reason.SERVICE)
-        days = await _person_days(
+        days = await person_days(
             session, business_id, [person], start, end, without=without
         )
         broken += reasons(
@@ -418,14 +423,19 @@ async def audit_appointment(
     action: AuditAction,
     appointment: AppointmentView,
     payload: Mapping[str, str | int | bool | None] | None = None,
+    *,
+    waitlist_ended: int = 0,
 ) -> None:
+    """`waitlist_ended`: how many waiting requests the change ended (T394); left out of
+    the event when none did."""
+    ended = {"waitlist_ended": waitlist_ended} if waitlist_ended else {}
     await record(
         session,
         business_id=business_id,
         action=action,
         target_type=AuditTarget.DIARY_APPOINTMENT,
         target_id=appointment.id,
-        payload={"staff_id": str(appointment.staff_id), **(payload or {})},
+        payload={"staff_id": str(appointment.staff_id), **(payload or {}), **ended},
     )
 
 
@@ -441,7 +451,7 @@ async def add_appointment(
     appointment it made is returned as it is now, and nothing is written. The key with
     other details is refused: the caller must not take the old booking for the new
     one."""
-    rules = await _open_for_writing(session, business_id)
+    rules = await open_for_writing(session, business_id)
     before = await find_appointment(
         session, business_id, "request_key", data.request_key
     )
@@ -462,6 +472,7 @@ async def add_appointment(
         ):
             raise _wrong_state("key_used")
         return before, False
+    await _still_waits(session, business_id, data.waitlist_id)
     service = (await read_services(session, business_id)).get(data.service_id)
     if service is None:
         raise invalid("service_id", "unknown", "the treatment is not in the Brain")
@@ -493,14 +504,29 @@ async def add_appointment(
         phone=data.phone,
         request_key=data.request_key,
     )
+    ended = await end_requests(
+        session, business_id, made, now, saved_from=data.waitlist_id
+    )
     await audit_appointment(
         session,
         business_id,
         AuditAction.DIARY_APPOINTMENT_ADDED,
         made,
         {"outside_rules": data.outside_rules},
+        waitlist_ended=ended,
     )
     return made, True
+
+
+async def _still_waits(
+    session: AsyncSession, business_id: uuid.UUID, waitlist_id: uuid.UUID | None
+) -> None:
+    """Refuse a change saved from a waiting request that has ended, before the time is
+    looked at: what ended it may be the appointment that holds the time."""
+    if waitlist_id is not None and not await request_is_open(
+        session, business_id, waitlist_id
+    ):
+        raise request_gone()
 
 
 async def _booked(
@@ -528,12 +554,34 @@ async def move_appointment(
     settings: Settings,
 ) -> AppointmentView:
     """Another time, another person, or both, in one step."""
-    rules = await _open_for_writing(session, business_id)
+    rules = await open_for_writing(session, business_id)
     before = await _booked(session, business_id, appointment_id)
     staff_id = data.staff_id or before.staff_id
     end = data.starts_at + (before.ends_at - before.starts_at)
     if (staff_id, data.starts_at) == (before.staff_id, before.starts_at):
+        # Nothing moves: the same move again, whose request has ended already, or one
+        # that still waits and ends here.
+        if data.waitlist_id is not None and await request_is_open(
+            session, business_id, data.waitlist_id
+        ):
+            await end_requests(
+                session,
+                business_id,
+                before,
+                now,
+                moved_from=before.starts_at,
+                saved_from=data.waitlist_id,
+            )
+            await record(
+                session,
+                business_id=business_id,
+                action=AuditAction.DIARY_WAITLIST_REMOVED,
+                target_type=AuditTarget.DIARY_WAITLIST,
+                target_id=data.waitlist_id,
+                payload={},
+            )
         return before
+    await _still_waits(session, business_id, data.waitlist_id)
     await _check_time(
         session,
         business_id,
@@ -561,6 +609,14 @@ async def move_appointment(
             "end": end,
         },
     )
+    ended = await end_requests(
+        session,
+        business_id,
+        moved,
+        now,
+        moved_from=before.starts_at,
+        saved_from=data.waitlist_id,
+    )
     await audit_appointment(
         session,
         business_id,
@@ -570,6 +626,7 @@ async def move_appointment(
             "from_staff_id": str(before.staff_id),
             "outside_rules": data.outside_rules,
         },
+        waitlist_ended=ended,
     )
     return moved
 
@@ -602,7 +659,7 @@ async def cancel_appointment(
     session: AsyncSession, business_id: uuid.UUID, appointment_id: uuid.UUID
 ) -> AppointmentView:
     """Cancelled already: the same answer, nothing written."""
-    await _open_for_writing(session, business_id)
+    await open_for_writing(session, business_id)
     found = await get_appointment(session, business_id, appointment_id)
     if found.status is AppointmentStatus.CANCELLED:
         return found
@@ -626,7 +683,7 @@ async def mark_no_show(
 ) -> AppointmentView:
     """Say that the customer did not come, once the time has started, or take it
     back."""
-    await _open_for_writing(session, business_id)
+    await open_for_writing(session, business_id)
     found = await get_appointment(session, business_id, appointment_id)
     wanted = AppointmentStatus.NO_SHOW if no_show else AppointmentStatus.BOOKED
     if found.status is wanted:

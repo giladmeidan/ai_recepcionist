@@ -14,7 +14,7 @@ import {
 } from "../business/diary-appointment-actions";
 import type { FreeChoice } from "../business/diary-day";
 import { addDays, DAYS_AHEAD, localDay } from "../business/diary-time";
-import { bookableDay, TimeChoices, useFreeTimes } from "./diary-free-times";
+import { bookableDay, stillFree, TimeChoices, useFreeTimes } from "./diary-free-times";
 import { GiftBox } from "./diary-gift-box";
 import { ProblemAlert, useProblemText } from "./diary-problem";
 import type { Treatment } from "./diary-staff-screen";
@@ -24,7 +24,11 @@ import { PhoneLink, useWhen } from "./diary-text";
 // One appointment (T349): what it is, and at the desk its changes. Move and cancel ask first, naming what is there and
 // what will be; a refused move leaves the old time, and says so. No customer is told, and the screen says that too.
 // The salon's own questions are under it with the customer's words (T352): their text, and only ever drawn as text.
+//
+// From a row of the waiting list (T394) it opens at the move, with the free time chosen: saving also ends that request,
+// and the window says so.
 
+export type MoveFromWaitlist = { waitlistId: string; staffId: string; startsAt: string };
 export type Change = "moved" | "cancelled" | "marked" | "unmarked";
 type Step = "view" | "cancel" | "move" | "confirm";
 
@@ -38,6 +42,7 @@ export function AppointmentDialog({
   services,
   desk,
   gift,
+  from = null,
   onClose,
   onDone,
 }: {
@@ -52,6 +57,7 @@ export function AppointmentDialog({
   desk: boolean;
   // The gift beside the day's appointments (T373); none while off or on Google.
   gift?: GiftDay | null;
+  from?: MoveFromWaitlist | null;
   onClose: () => void;
   onDone: (change: Change, appointment: AppointmentView) => void;
 }) {
@@ -62,7 +68,7 @@ export function AppointmentDialog({
   const actionForm = useActionForm(businessId);
   const router = useRouter();
   const id = useId();
-  const [step, setStep] = useState<Step>("view");
+  const [step, setStep] = useState<Step>(from ? "move" : "view");
   const [last, setLast] = useState<AppointmentState | null>(null);
   const unanswered = useRef(false);
   const lead = useRef<HTMLParagraphElement>(null);
@@ -78,16 +84,20 @@ export function AppointmentDialog({
   // A move keeps it.
   const length = Date.parse(one.ends_at) - Date.parse(one.starts_at);
   const stored = localDay(one.starts_at, timeZone);
-  const [date, setDate] = useState(bookableDay(stored, today) ? stored : today);
+  const first = from ? localDay(from.startsAt, timeZone) : stored;
+  const [date, setDate] = useState(bookableDay(first, today) ? first : today);
+  const wanted = from?.staffId ?? one.staff_id;
   const [staffId, setStaffId] = useState(
-    people.some((p) => p.id === one.staff_id) ? one.staff_id : (people[0]?.id ?? ""),
+    people.some((p) => p.id === wanted) ? wanted : (people[0]?.id ?? ""),
   );
-  const [picked, setPicked] = useState<FreeChoice | null>(null);
+  const [chose, setPicked] = useState<FreeChoice | null>(
+    from && { startsAt: from.startsAt, staffId: from.staffId },
+  );
   const [version, setVersion] = useState(0);
   const free = useFreeTimes(
     businessId,
     timeZone,
-    step === "move" && movable && staffId !== "" && bookableDay(date, today)
+    open && step === "move" && movable && staffId !== "" && bookableDay(date, today)
       ? {
           serviceId: one.service_id,
           day: date,
@@ -98,6 +108,9 @@ export function AppointmentDialog({
       : null,
     version,
   );
+  const picked = stillFree(chose, free);
+  // The row's time was taken between the look and the press.
+  const went = chose !== null && picked === null;
 
   function answered(next: AppointmentState) {
     if (next.status === "moved") return onDone("moved", next.appointment);
@@ -110,7 +123,9 @@ export function AppointmentDialog({
     }
     // The gift's press keeps the window open: the day was read again, and the box says how it stands now.
     if (next.status === "gift_pressed") return setLast(null);
-    setLast(next);
+    // After a lost answer the request may have been ended by that very try.
+    const own = unanswered.current && next.status === "waitlist_gone";
+    setLast(own ? { status: "maybe_saved" } : next);
     if (next.status.startsWith("gift_")) lead.current?.focus();
     if (next.status === "unavailable") unanswered.current = true;
     // It is no longer what this step is about.
@@ -158,9 +173,9 @@ export function AppointmentDialog({
       type="button"
       variant="secondary"
       disabled={pending}
-      onClick={() => go(step === "confirm" ? "move" : "view")}
+      onClick={() => (step === "move" && from ? close() : go(step === "confirm" ? "move" : "view"))}
     >
-      {t("back")}
+      {t(step === "move" && from ? "close" : "back")}
     </Button>
   );
 
@@ -237,7 +252,12 @@ export function AppointmentDialog({
           type="button"
           loading={moving}
           onClick={() =>
-            picked && send(move, { staff_id: picked.staffId, starts_at: picked.startsAt })
+            picked &&
+            send(move, {
+              staff_id: picked.staffId,
+              starts_at: picked.startsAt,
+              ...(from === null ? {} : { waitlist_id: from.waitlistId }),
+            })
           }
         >
           {t("confirm")}
@@ -340,6 +360,11 @@ export function AppointmentDialog({
             <p className="text-sm text-muted-foreground">{t("cancelNote")}</p>
           </>
         )}
+        {from !== null && (step === "move" || step === "confirm") && (
+          <Alert tone="info" data-from-waitlist>
+            <p>{t("fromWaitlist")}</p>
+          </Alert>
+        )}
         {step === "move" && (
           <>
             <p ref={lead} tabIndex={-1} className="text-sm font-medium">
@@ -399,6 +424,11 @@ export function AppointmentDialog({
                 ) : (
                   <p className="text-sm text-muted-foreground">{times("past")}</p>
                 )}
+                {went && (
+                  <p role="alert" className="text-sm text-destructive" data-went>
+                    {problemText({ status: "time_not_free" })}
+                  </p>
+                )}
               </>
             )}
           </>
@@ -428,9 +458,8 @@ export function AppointmentDialog({
         <ProblemAlert>
           {last !== null && (
             <>
-              {(step === "move" || step === "confirm") && last.status !== "unavailable" && (
-                <p>{t("notMoved")}</p>
-              )}
+              {(step === "move" || step === "confirm") &&
+                !["unavailable", "maybe_saved"].includes(last.status) && <p>{t("notMoved")}</p>}
               <p>{problemText(last.status === "invalid" ? { status: "error" } : last)}</p>
             </>
           )}

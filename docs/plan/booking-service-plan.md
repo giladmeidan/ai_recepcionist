@@ -46,6 +46,7 @@ appointment. It may import `identity`, `audit`, `brain` (read) and `integrations
 | `diary_staff_hours` | Weekday, start and end; a break is the space between two rows |
 | `diary_time_off` | A person, or everyone, blocked from one moment to another |
 | `diary_appointments` | Person, times, treatment id and name, customer name and phone, status (booked, cancelled, no-show), the caller's own key. T352 adds the salon's questions with the answers, and no contact, source or event id column: the `bookings` row holds the contact and the event id, and the key is made from the event id. T357 adds "waiting for approval" |
+| `diary_waitlist` | T394: who waits for a time, for which treatment, days and hours, and the free stretches they were already phoned about. Open requests only; one that ends is deleted |
 
 An exclusion constraint on `diary_appointments` (business, person, time range; booked rows only) is what
 prevents a double booking. `btree_gist` is already installed.
@@ -69,6 +70,7 @@ So the owner's side is built first, in files T344 does not touch, and the recept
 | T355 | The add-on on the bill, opening only for who has it (1) | full, `owner` `ui`, perhaps `schema` | T354, price | A |
 | T356 | A reminder the day before | full, `paid` `owner` | T353, the pilot | later |
 | T373 | A small gift for a regular customer: the diary counts and marks who is due ([task](../../tasks/T373-regular-customer-gift.md)) | full, `ai` `schema` `ui` | T349, T353 | A |
+| T394 | The salon keeps a waiting list in "יומן", sees who fits a free time and books them from the row ([task](../../tasks/T394-waitlist-list.md), [plan](waitlist-plan.md)) | full, `schema` `security` `ui` | T354, T373, T384 | later |
 | T374 | On WhatsApp she tells a customer that a gift is near or due ([row](../../tasks/T374-tell-customers-about-gift.md), not approved) | full, `ai` `paid` | T373 | later |
 
 - **Side by side:** lane A (screens, from T348) and lane B (T352) share no files. T353 adds buttons to T349's screen
