@@ -138,13 +138,52 @@ Needed: yes (`schema`, `security`) · Given on: 2027-01-02 11:01 UTC, "Yes, buil
 
 ## Review — one round
 
+All four read b17027a against T354's branch. Notes are left out.
+
 ### Code — `reviewer`
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| C1 | major | `waitlist.py:247`, `waitlist_match.py:264` | A row with an appointment is matched by the treatment's length, but "להעביר" keeps the appointment's own length | Treatment 60, own appointment 90, a 60-minute opening: the row says free, the move form offers nothing | open |
+| C2 | minor | `waitlist.py:500` | Undoing the newer of two marks leaves its hour on the row | Mark A on Monday, B on Tuesday, undo B | open |
+| C3 | minor | `waitlist_match.py:329` | Starts one step apart count as one free stretch even with an appointment between them | Step 30, treatment 15, 10:15 to 10:30 booked: marking 10:00 hides 10:30 | open |
+| C4 | major | `waitlist_end.py` (orchestrator, from the reviewer's note) | A customer with an appointment waits for something earlier; moving the appointment to a later day ends the request for good | Any time, Friday booked, moved to Sunday: the request is gone | open |
 
-Verdict:
+### Security — `security-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| S1 | major | `customer.py:334`, `:491` | Somebody on WhatsApp whose number is hidden types a waiting customer's number, books, and ends that customer's request | `customer_book(..., verified_phone=None)`: the request is gone | open |
+| S2 | major | `waitlist_match.py:311`, the two GET routes | A list where nobody fits takes 2 to 4.6 s, and the reads have no limit per user | 200 requests "before 08:30" or "from 19:55" | open |
+| S3 | minor | `.claude/rules/database.md:57` | The edit loosens "No role gets DELETE for it" on old data | Compare with T354's line | open |
+
+### Tests — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| Q1 | blocker | `test_isolation_matrix.py:3032` | The new writes use up the shared per-user limit of diary changes: two other cases get 429 | CI run 53295512327, isolation-matrix | open |
+| Q2 | major | migration `:238`, `waitlist.py:155` | No test with a cancelled appointment of the same number and treatment | Drop `status = 'booked'`: all green | open |
+| Q3 | major | `waitlist.py:170` | "The earliest coming one of the same treatment" is not tested | Latest wins, or phone only: all green | open |
+| Q4 | major | `waitlist.py:191` | "Started since the request was written" is not tested on the read | Drop the comparison: all green | open |
+| Q5 | minor | `waitlist.py:493` | Undo with two marked stretches is not tested | `called = []` on undo: green | open |
+| Q6 | minor | `diary-appointment.tsx:259` | Nothing proves that the move dialog sends `waitlist_id` | Drop it: green | open |
+| Q7 | minor | `waitlist.py:349`, migration `:235` | No test of the salon's midnight for "today" and for the clean-up | Use the UTC day: green | open |
+| Q8 | minor | `waitlist_match.py:143`, `:214` | Dated hours are not tested in the matching | Ignore them: green | open |
+| Q9 | minor | migration `:180` | Another salon's job never calls `waitlist_asks` in a test | Drop the salon condition: green | open |
+
+### UI/UX — `ux-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| U1 | major | `diary-waitlist-screen.tsx:353`, `:391`, `:480` | After "התקשרתי" or its undo the row jumps away, focus is lost and nothing is said; an error about a row is out of view | 390x700, five waiting: focus on BODY, the row 1000 px lower | open |
+| U2 | minor | `diary-screen.tsx:161` | The day's buttons move when the count arrives | 390, hold the count back | open |
+| U3 | minor | `diary-add.tsx:205` | Booking from a row starts on the name; the time and the save button are below the fold | 390x700 | open |
+| U4 | minor | `diary-waitlist-screen.tsx:247` | Row buttons have no customer name for a screen reader | Tab through two rows | open |
+| U5 | minor | `diary-waitlist-screen.tsx:143` | A row with an appointment does not fit its column at 1280 | `built-list-1280.png` | open |
+| U6 | minor | `diary-waitlist-add.tsx:317` | The optional hours part looks like an empty field | Open "הוספה ידנית" | open |
+| U7 | nit | he.json | "על יום שבת, ..." misses a verb; "רק בימים: יום ראשון" repeats "יום" | Mark a row; pick two weekdays | open |
+
+Verdict of all four: changes needed. 
 
 ---
 
