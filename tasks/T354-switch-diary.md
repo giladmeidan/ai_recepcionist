@@ -209,3 +209,25 @@ Needed: yes (`schema`, `security`, and question 3 changes ADR-046) · Given on: 
 | U7 to U10 | minor | the page | What moves or stays is not fully said; `aria-invalid`; no word when the list is ready; a lost answer names Google when there is none | fixed in 2f1982f |
 | S13 | note | `google_calendar.py` `_listed` | Unanswered invitations are listed and block by default: look at it with the real account | accepted |
 | S14 | note | `keeping-data.md` | After the way back desk customers' details are in the salon's Google too: say so | fixed in b176e07 |
+
+## Verification — written by `verifier` (full track only)
+
+On ca04a1d6, 2027-01-02, local stack, fake Google, no model call. B: `make e2e E2E_ARGS='diary-switch.spec.ts'`, `5 passed (50.5s)`. I: the four switch files (`test_diary_switch.py`, `_back`, `_routes`, `test_whatsapp_diary_switch.py`), `128 passed in 133.36s`. J: switch, erase, gate, orphan and isolation cases, `176 passed, 2314 deselected`. P: the verifier's own probes, not committed. The [M] parts of AC 1 and AC 5 are NOT verified: they need the owner's Mac.
+
+AC 1: [T] pass, [M] unverified - B and I (`test_everything_ahead_moves_at_the_time_google_has_it`); in B the appointments stand at Google's times and Google's events equal those before.
+AC 2: [T] pass - I: `test_nothing_moves_until_every_appointment_has_an_active_person`, `test_two_at_one_hour_for_one_person_are_refused_by_name`; the button is off on the screen.
+AC 3: [T] pass - I: `test_a_change_in_google_since_the_list_writes_nothing`, `test_a_failure_at_any_write_leaves_everything_as_it_was` (4 cases); B shows the new list, marked, with no appointment written.
+AC 4: [T] pass - I: `test_twenty_rounds_of_a_yes_and_a_switch_at_once`, `test_twenty_rounds_of_a_booking_and_the_pause_at_once`.
+AC 5: [T] pass, [M] unverified - I: `test_twelve_appointments_reach_google_once_each`, `test_an_answer_that_is_lost_is_looked_up_and_never_copied_twice` (6 cases), second press, closed page; B closes the page in the middle and ends with 7 events for 7.
+AC 6: [T] pass - B: `6/7`, the failed one named, "stay" leaves only the two events that were there; I: `test_one_that_fails_is_named_and_stay_takes_the_others_back`, `test_stay_just_before_a_copy_is_made`. P: leaving without Google while it is connected and silent: no button, and the API `answered 409`.
+AC 7: [T] pass - I: `test_no_path_changes_an_appointment_during_the_pause`, `test_during_the_pause_she_takes_a_message_and_confirms_nothing`, `test_a_yes_to_a_change_during_the_pause_changes_nothing`; B: the day has no "add" and says why.
+AC 8: [T] pass - I: `test_there_back_and_there_again_doubles_nothing`. P: 4 random runs of 3 full rounds, with the desk and the owner moving, cancelling and deleting: `4 passed`, the same times on both sides after every switch, no double. P, in the browser: the moved one came at 15:00, the deleted one was listed and then cancelled.
+AC 9: [T] pass - I: the 27 chat cases. P: one customer over Google, ours, Google, ours heard 10:00, 12:00 (desk), 12:00, 15:00 (Google), 15:00, never an old time; an old "כן" books nothing, both ways.
+AC 10: [T] pass - I: the fake port's count is the same before and after every switch in the chat file, and `test_to_our_diary_and_back_to_google` finds no row of the chats, channel or jobs changed.
+AC 11: [T] pass - I: `test_who_may_and_how_often`; J: the matrix with `diary_copies` and the eight routes. P, in the browser: a stranger 404; operator and viewer `buttons 0`, no link on the card.
+AC 12: [T] pass - I: audit, log and stored rows searched for name, phone and title in both directions, none found. P, S11: a booking from Google with another number, after three switches: refused while ahead, then `'bookings': 1, 'diary_appointments': 1` erased, 0 rows left in `diary_copies`.
+AC 13: [T] first half pass, second half unverified in part - outside local: 409 `diary_mode_refused` (I). Replay: the three recorded conversations there are pass (simple booking, diary booking, diary change). The eight others (`receptionist_price`, `_message`, `_booking`, `whatsapp_burst`, `_list_booking`, `_returning`, `simulation_text`, `_whatsapp`) skip: T386 removed them until they are recorded again. This task changes no cassette and no prompt file.
+AC 14: [T] pass - 26 pictures looked at, Hebrew at 390 and 1280, English once, no sideways scroll; B presses by keyboard; loading and lost answer seen in the browser; empty, 403 and 429 by the page's unit tests (`148 passed`), not in the browser.
+
+Definition of done, not met: limits stand as constants and not as settings (`calendar_list.py` 180 days and 500 events; `switch.py`, `switch_back.py` waits and batch size); CI was still running (two integration legs; the other legs green, e2e included); status block and Outcome.
+Minor, seen on the screens: with no Google, "אחרי החזרה" still says that she books one appointment an hour; during the pause our card still ticks "קביעת תור"; "היומן שלנו, לקריאה" shows before our diary was ever used.
