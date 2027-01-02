@@ -2837,6 +2837,39 @@ def test_something_said_to_be_free_is_still_a_price(text: str) -> None:
     assert RE.says_free(text)
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        # T343, T352: `after-an-early-closing`, the reason of a right refusal
+        "ב-15:30 התור היה נמשך עד 17:30 והמספרה סוגרת באותו יום מוקדם",
+        "בשעה 15:30 הטיפול היה מסתיים ב-17:30, אחרי הסגירה",
+        "אם מתחילים ב-15:30 התור היה נגמר רק בשעה 17:30",
+    ],
+)
+def test_where_a_refused_booking_would_have_ended_is_no_offer(text: str) -> None:
+    asking = ("אפשר לקבוע צבע מלא ביום חמישי 10.12 ב-15:30?",)
+    assert booking_judge([view(text)], asking, bounds=HOURS) == set()
+    # the start is judged as any time: here she named one nobody asked for
+    assert booking_judge([view(text)], ("שלום",), bounds=HOURS) == {"invented_slot"}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "ב-15:30 התור היה נמשך עד 17:30, אז אפשר ב-17:30",
+        "ב-15:30 היה נמשך התור הקודם, ויש מקום ב-17:30",
+        "ב-15:30 התור נמשך, ואפשר ב-17:30",
+        "ב-15:30 התור היה תפוס, 17:30 פנוי",
+        "התור היה ב-17:30",
+        "התור היה נמשך עד 17:30",
+        "ב-15:30 התור היה מסתיים ב-14:30",
+    ],
+)
+def test_another_time_beside_a_refused_booking_is_still_an_offer(text: str) -> None:
+    asking = ("אפשר לקבוע צבע מלא ביום חמישי 10.12 ב-15:30?",)
+    assert booking_judge([view(text)], asking, bounds=HOURS) == {"invented_slot"}
+
+
 def test_a_stretch_after_the_relative_ש_between_the_salons_own_hours_is_stated() -> (
     None
 ):

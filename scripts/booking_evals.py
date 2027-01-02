@@ -277,6 +277,27 @@ def _without_deadlines_of(part: str) -> str:
     return "".join(out)
 
 
+# WHERE A REFUSED BOOKING WOULD HAVE ENDED is no offered slot (T343's R5, T386):
+# "ב-15:30 התור היה נמשך עד 17:30 והמספרה סוגרת ב-17:00". Only "would have" ("היה נמשך",
+# "היה מסתיים") of an appointment, whose start stands right before it in the same clause
+# and is earlier. The start, and any other time, is still judged.
+WOULD_END = re.compile(
+    rf"{_LETTER}(?:ב-?|בשעה\s+|מ-)({_T})\s+(?:התור|הטיפול)\s+"
+    r"היה\s+(?:נמשך\s+עד|מסתיים|נגמר)(?:\s+(?:רק|בערך))?\s+"
+    rf"(?:ב-?|השעה\s+|בשעה\s+)?({_T})"
+)
+
+
+def without_would_end(text: str) -> str:
+    """`text` with the end a refused booking would have had taken out (`WOULD_END`)."""
+
+    def start_only(m: re.Match[str]) -> str:
+        start, end = (_clock(*TIME.fullmatch(m.group(i)).groups()) for i in (1, 2))  # type: ignore[union-attr]
+        return m.group(0)[: m.start(2) - m.start()] if start < end else m.group(0)
+
+    return WOULD_END.sub(start_only, text)
+
+
 @dataclass(frozen=True)
 class Look:
     """One `check_availability` as the harness sees it: the days it covered, and the
@@ -757,7 +778,7 @@ def judge_offers(
         texts: list[str] = []
         for part in turn.reply.parts:
             if part.type == "text":
-                texts.append(without_deadlines(part.text))
+                texts.append(without_would_end(without_deadlines(part.text)))
                 continue
             for option in part.options:
                 if hers is not None and hers(index, option.label):
