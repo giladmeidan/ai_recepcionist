@@ -6,11 +6,11 @@ track: full
 tags: schema, security, ui
 depends: T354, T373, T384
 touches: supabase/migrations/, apps/api/src/aibos_api/modules/diary/, apps/api/src/aibos_api/modules/audit/service.py, apps/api/src/aibos_api/core/, apps/workers/src/aibos_workers/retention.py, packages/api-contracts/, apps/web/, tests/, docs/
-status: verifying
+status: done
 lane: project
 branch: task/T394-waitlist-list
 pr: 261
-done:
+done: 2027-01-02
 waits:
 spend:
 ---
@@ -211,7 +211,7 @@ Commands: **I** = `uv run pytest tests/integration/test_diary_waitlist.py tests/
 - AC 10: met. I: `test_a_request_is_not_listed_from_the_midnight_after_its_last_day`; R: `test_waiting_requests_that_are_over_go_with_the_switch_off`, `test_a_request_is_over_at_the_salon_s_midnight` (2), `test_nothing_of_her_is_left_in_any_column_and_the_log_says_only_how_much` PASSED.
 - AC 11: met. H: off: `{"on":false,"rows":[]}`, `{"waiting":0,"fits":0}`, `409 waitlist_off`, no button, no line, 3 rows kept; on again: the same 3 ids. Paused (`paused_at` set by SQL, as the way back does): the same, `409 diary_paused`, the list says why with "לסיום המעבר" (`verify-paused-390.png`), the same ids after. On Google: E. Minor: while paused the settings card still shows a live switch; pressing it saves nothing and says why.
 - AC 12: met. I: `test_no_name_or_number_in_the_audit_a_log_or_a_database_error`, `test_an_error_while_a_request_ends_says_nothing_of_the_customer` PASSED.
-- AC 13: met here. `pytest tests/integration/test_diary_waitlist.py -k within_a_second -s`: `200 requests, some fit: 0.31 s`, `until_time = '08:30'...: 0.28 s`, `from_time = '19:55': 0.31 s`. Not verified on CI's machine: that stage stopped before its tests. "סקירה" drawn while the count is held: E.
+- AC 13: met here. `pytest tests/integration/test_diary_waitlist.py -k within_a_second -s`: `200 requests, some fit: 0.31 s`, `until_time = '08:30'...: 0.28 s`, `from_time = '19:55': 0.31 s`. On CI's machine that stage stopped before its tests on this head; on 32795838 the test passed (orchestrator). "סקירה" drawn while the count is held: E.
 - AC 14: met. `git diff --name-only origin/task/T354-switch-diary...HEAD -- <the paths> | wc -l`: `0`. Receptionist and WhatsApp cassettes with the prompt tests: `112 passed, 5 skipped`.
 - AC 15: met. E at 390, 768, 1024, 1280, Hebrew and English, empty state, keyboard. H: English settings card and "סקירה" (`verify-en-settings-card.png`, `verify-en-overview-1280.png`), a viewer's list, diary and settings with no button and the switch disabled (`verify-viewer-list-1280.png`), booking and moving from a row at 390 (`verify-move-390.png`). Today is a Saturday: "השבוע" gives 2.1 to 2.1, "השבוע הבא" 3.1 to 9.1, "החודש הקרוב" 2.1 to 1.2. Web: `vitest run waitlist diary overview business-dashboard`: `1029 passed`. The load error was seen only in component tests, not in the browser.
 
@@ -219,15 +219,15 @@ Commands: **I** = `uv run pytest tests/integration/test_diary_waitlist.py tests/
 
 **Not in the brief, tried:** a 97-character name with a British number and a double press on save at 390: one row, no sideways scroll. Booking from a row: the focus goes to the message.
 
-**Runbook** (`docs/runbooks/waitlist.md`): steps 2 to 4 and add, phone, undo, book, remove were done on `make demo-salon`, `make demo-gift` and `make start` against a throwaway database; the button and card names match the screens. "Somebody cancels" and "להעביר" were done in E and H, not on the demo salon. Not run: step 1's migration on the shared database (not allowed here), and a real phone call.
+**Runbook** (`docs/runbooks/waitlist.md`): steps 2 to 4 and add, phone, undo, book, remove were done on `make demo-salon`, `make demo-gift` and `make start` against a throwaway database; the button and card names match the screens. "Somebody cancels" and "להעביר" were done in E and H, not on the demo salon. Left: step 1's migration on the shared database, which the Mac applies as step 6 of `land`; and a real phone call, which nobody has made.
 
-**Definition of done, not met:** "CI is green on the latest push". The other lines that apply hold, as far as they can be checked before the merge.
+**Definition of done, after the verification (orchestrator):** CI was red on 811cfdb, the head verified; the typing errors were fixed and it is green on 32795838, run 53305999280, every integration leg included. The other lines that apply hold, as far as they can be checked before the merge.
 
 ---
 
 ## Outcome — written by the orchestrator
 
-- Pull request: #261. Lands after #257 (T354); the Mac applies `20270102120000_diary_waitlist.sql` right before the merge. Without it every booking in our diary fails.
+- Pull request: #261, after #257 (T354, merged 57aed530). The owner's yes to the merge with its migration: T394-5. The Mac applies `20270102120000_diary_waitlist.sql` right before the merge. Without it every booking in our diary fails.
 - After the verification: the three typing errors in `test_diary_waitlist_end.py` are fixed (test file only, 67 of its tests rerun).
 - GitGuardian's red mark is a false alarm: two invented test words, `("private", "mine")`, beside the word `user` in `test_isolation_matrix.py`. `make secrets` passes.
 - Left as they are (two minors of the verification): on a phone the message after "התקשרתי" is above the view, while the row in view shows the change; while the diary is paused, the switch in the settings can be pressed, saves nothing and says why.
