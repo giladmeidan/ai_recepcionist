@@ -159,6 +159,8 @@ class SwitchReason(StrEnum):
     NO_GOOGLE = "no_google"  # none is connected, so nothing can be copied
     NOT_PAUSED = "not_paused"  # the copy was not started, or has ended since
     NOT_CONFIRMED = "not_confirmed"
+    # A working connection is there: leaving would let her book in Google blind.
+    GOOGLE_CONNECTED = "google_connected"
 
 
 class SwitchRefused(Exception):

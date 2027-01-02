@@ -172,3 +172,31 @@ Needed: yes (`schema`, `security`, and question 3 changes ADR-046) · Given on: 
 | S8 | minor | `tools/switch_reads.py` | The reconciler's claim also counts as a booking in progress (up to 90 seconds, safe side) | accepted |
 | S9 | note | `diary/router.py` | The old mode route goes around the switch | fixed in 53f30ec |
 | S10 | note | `diary/switch_back.py` | After leaving without Google, moved appointments keep their old time there: say so | fixed in 4041c50 |
+
+### Full panel at ba18f67: `reviewer` (M, m), `security-reviewer` (S), `qa-reviewer` (Q), `ux-reviewer` (U)
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| M1/U3 | major | `switch_back.py` `leave_without_google`, `diary-switch-back.tsx` | "Stop without Google" is open while Google is connected and only slow: she then books there blind, and the page says she takes messages | open |
+| M2 | major | `receptionist/earlier.py`, `tools/contact_bookings.py` | After a switch a chat can repeat an old time as certain, or show the time first booked although our diary knows the new one | open |
+| M3 | major | `switch_back.py` `BackView`, the page | Time off written in our diary does not go to Google, and nobody says so | open |
+| S11/m3 | major | `private.retention_diary_links`, `private.erase_customer` | Erasing a customer misses the diary row of a booking that came from Google, and is impossible while a copied appointment is ahead in Google mode | open |
+| Q1 | major | `switch_back.py` `switch_to_google`, `copy_next` | No test for "stay", a new pause or another account arriving while it reads Google | open |
+| U1 | major | `diary-switch-own.tsx`, `diary-switch-screen.tsx` | "Something changed, so we did not switch" can go unseen, and a second press accepts it | open |
+| U2 | major | `diary-switch-screen.tsx` | The names of what did not move are gone after the press | open |
+| U4 | major | `integrations-calendar-choice.tsx` | After going back nothing leads to our diary "to read" | open |
+| U5 | major | `diary-screen.tsx`, messages | The paused band says the copy runs and ends by itself | open |
+| U6 | major | `diary-switch-parts.tsx` | On a phone "after the switch" stands below the button | open |
+| m1 | minor | `switch_back.py` `switch_to_google` | An event cancelled here after the page opened is removed without having been named | open |
+| m2/U11 | minor | messages | The team and the rules are not "to read only" | open |
+| m4 | minor | messages | "Deleted in Google" can mean another connected account | open |
+| m5 | minor | `diary-switch.spec.ts` | Seeds a provider that does not exist | open |
+| S12 | minor | `switch_back.py` `_take_back` | "Stay" can send a DELETE for a series the owner made | open |
+| Q2 | minor | `diary-switch.spec.ts` | A press that worked and lost its answer is not tested | open |
+| Q3 | minor | `test_isolation_matrix.py` | Some legs are refused before the foreign id is read | open |
+| Q4 | minor | `test_diary_switch_back.py` | "Stay" and "leave" with an expired connection after part of a copy | open |
+| Q5 | minor | `fake_google.py` | The fake moves an all-day event without `date: null` | open |
+| Q6 | minor | the two 20-round races | May fail on a slow machine without a fault | open |
+| U7 to U10 | minor | the page | What moves or stays is not fully said; `aria-invalid`; no word when the list is ready; a lost answer names Google when there is none | open |
+| S13 | note | `google_calendar.py` `_listed` | Unanswered invitations are listed and block by default: look at it with the real account | accepted |
+| S14 | note | `keeping-data.md` | After the way back desk customers' details are in the salon's Google too: say so | open |

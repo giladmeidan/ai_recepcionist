@@ -228,6 +228,11 @@ class BackView(_Model):
     removals: list[BackAppointment]
     # Changed in Google since we last had them: the owner says whose word counts.
     conflicts: list[BackAppointment]
+    # Blocks written in our diary that are still ahead: they do not go to Google.
+    time_off: int
+    # Whether leaving with nothing copied is open: not while a working connection is
+    # there, for she would book in Google without knowing what is only here.
+    can_leave: bool
 
 
 class Keep(StrEnum):
@@ -250,6 +255,12 @@ class BackFinishRequest(_Model):
     them is stored."""
 
     choices: Annotated[list[BackChoice], Field(max_length=MAX_LIST_EVENTS)] = []
+    # The event ids of `removals` the owner was shown. One not here is not removed:
+    # the view comes back instead.
+    removals: Annotated[
+        list[Annotated[StrictStr, Field(min_length=1, max_length=1024)]],
+        Field(max_length=MAX_LIST_EVENTS),
+    ] = []
 
     @model_validator(mode="after")
     def _once(self) -> Self:

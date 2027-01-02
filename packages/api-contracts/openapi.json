@@ -660,6 +660,17 @@
             "maxItems": 500,
             "title": "Choices",
             "type": "array"
+          },
+          "removals": {
+            "default": [],
+            "items": {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Removals",
+            "type": "array"
           }
         },
         "title": "BackCopyRequest",
@@ -676,6 +687,17 @@
             },
             "maxItems": 500,
             "title": "Choices",
+            "type": "array"
+          },
+          "removals": {
+            "default": [],
+            "items": {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Removals",
             "type": "array"
           }
         },
@@ -802,6 +824,10 @@
         "additionalProperties": false,
         "description": "Where the way back stands. Read before it starts it says what will happen; during\nit, what is left. All but `paused_at`, `total` and `copied` need Google\n(`google` is `read`), and are empty without it.",
         "properties": {
+          "can_leave": {
+            "title": "Can Leave",
+            "type": "boolean"
+          },
           "conflicts": {
             "items": {
               "$ref": "#/components/schemas/BackAppointment"
@@ -835,6 +861,10 @@
             "title": "Removals",
             "type": "array"
           },
+          "time_off": {
+            "title": "Time Off",
+            "type": "integer"
+          },
           "to_add": {
             "title": "To Add",
             "type": "integer"
@@ -856,7 +886,9 @@
           "to_add",
           "to_move",
           "removals",
-          "conflicts"
+          "conflicts",
+          "time_off",
+          "can_leave"
         ],
         "title": "BackView",
         "type": "object"

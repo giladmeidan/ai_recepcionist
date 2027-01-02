@@ -229,6 +229,8 @@ async def back_view(
         to_move=0,
         removals=[],
         conflicts=[],
+        time_off=0,
+        can_leave=True,
     )
 
 
@@ -242,6 +244,8 @@ def _view(paused_at: datetime | None, plan: _Plan, total: int) -> BackView:
         to_move=len(plan.move),
         removals=[_shown(one, event) for one, event in plan.remove],
         conflicts=[_shown(one, event) for one, event in plan.conflicts],
+        time_off=0,
+        can_leave=True,
     )
 
 

@@ -2784,6 +2784,11 @@ export interface components {
              * @default []
              */
             choices: components["schemas"]["BackChoice"][];
+            /**
+             * Removals
+             * @default []
+             */
+            removals: string[];
         };
         /**
          * BackFinishRequest
@@ -2796,6 +2801,11 @@ export interface components {
              * @default []
              */
             choices: components["schemas"]["BackChoice"][];
+            /**
+             * Removals
+             * @default []
+             */
+            removals: string[];
         };
         /**
          * BackIncomplete
@@ -2860,6 +2870,8 @@ export interface components {
          *     (`google` is `read`), and are empty without it.
          */
         BackView: {
+            /** Can Leave */
+            can_leave: boolean;
             /** Conflicts */
             conflicts: components["schemas"]["BackAppointment"][];
             /** Copied */
@@ -2869,6 +2881,8 @@ export interface components {
             paused_at: string | null;
             /** Removals */
             removals: components["schemas"]["BackAppointment"][];
+            /** Time Off */
+            time_off: number;
             /** To Add */
             to_add: number;
             /** To Move */
