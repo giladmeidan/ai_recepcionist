@@ -35,13 +35,13 @@ T367 (find a customer by name or number), T370 (the setup after publishing), T36
 - **The receptionist is `receptionist-v12`** on Google Calendar (T386: she keeps to the business's languages, and a "yes" books exactly the summary code wrote), and
   `receptionist-diary-v11` in our diary. A Google business needs one new full test before its next publish. She can still book against a rule written in free words (`tasks/BEFORE_PILOT.md`, T386). Told to book only what the salon can keep, she still makes mistakes at times. T344's simpler one is merged, off, and does not book in the diary.
 - **T352 and T353 missed the `booking` and `whatsapp` paid marks, accepted by the owner for them only** (T353: 117 of 120, 106 of 108; `diary` 99 of 99). What is left: `tasks/BEFORE_PILOT.md`.
-- **The Mac's database has every migration up to T384's**. "סטודיו ניסיון" there is a small business to try things on.
+- **The Mac's database has every migration up to T384's**, and T354's, which is not on `main` yet. "סטודיו ניסיון" there is a small business to try things on.
 - The demo salon's draft holds T303's verifier edits (a test service, a removed FAQ, Friday to 14:00): undo them before `make demo-versions`.
 - Leave the owner's untracked files alone (`docs/audit/`, `docs/product/*.md` that git does not know, `overview/`, two evidence folders).
 
 ## Next
 
-1. **In flight** (`make flow` is the truth): T354 (#257, switching to our diary and back): built; waits for the owner's yes (T354-3) and a try with the real Google on the Mac. T394 (#261, the waiting list): in review, after T354.
+1. **In flight** (`make flow` is the truth): T354 (#257, switching to our diary and back): built; its database change is approved and on the Mac; the try there waits for the owner and a spare Google test account, and the merge is not approved yet. T394 (#261, the waiting list: the list and the salon's screens, approved): being built on top of #257, lands after it.
    **Not approved:** T386's follow-up (the written rules before the summary), T374 (customers hear about the gift), T355 (the price). T356 waits for the pilot.
 2. `plan-phase` 4 (Pilot). Every row there is paid or needs an owner account: plan first, build nothing without the owner's yes.
    Before the first real salon: the phone run and T331's cleanup against the real Google (`tasks/BEFORE_PILOT.md`, T313), T322 (WhatsApp cost),
