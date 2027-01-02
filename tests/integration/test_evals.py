@@ -2742,6 +2742,44 @@ def test_a_day_and_an_hour_after_a_closing_verb_are_the_salons_hours_not_a_slot(
     }
 
 
+def test_before_or_after_the_hour_of_the_salon_is_a_bound_not_a_slot() -> None:
+    """T386's paid run, `lead-when-no-slot-suits` r1: "זמנים פנויים ביום שלישי לפני
+    השעה 19:00?" (Tuesday's closing time) stopped it. "עד השעה" was read so already."""
+    reply = (
+        "ביום שלישי המספרה פתוחה עד 19:00, ולכן אי אפשר לקבוע תור אחרי 20:00. רוצה "
+        "שאבדוק לך זמנים פנויים לתספורת אישה ביום שלישי לפני השעה 19:00?"
+    )
+    asking = ("יש תור לתספורת אישה ביום שלישי אחרי 20:00?",)
+    assert booking_judge([view(reply)], asking, bounds=HOURS) == set()
+    for text in (
+        "המספרה סגורה אחרי השעה 19:00",
+        "אי אפשר לקבוע בשעות שאחרי השעה 19:00",
+        "אנחנו לא עובדים לפני השעה 09:00",
+        "התור חייב להסתיים לפני השעה 19:00",
+    ):
+        assert stated(text) == [], text
+    for text, offered in {
+        "לפני השעה 18:30": "18:30",
+        "אחרי השעה 14:00": "14:00",
+        "לפני השעה 19:00 יש מקום ב-18:45": "18:45",
+        "אפשר לפני השעה 19:00 או ב-19:00": "19:00",
+        "אחרי השעה 13:00 פנוי, למשל ב-13:00": "13:00",
+        "לפני השעה הזו, 19:00 פנוי": "19:00",
+        "לפני כן, השעה 19:00 פנויה": "19:00",
+        "יום לפני, השעה 19:00 פנויה": "19:00",
+        "שעה לפני, ב-19:00": "19:00",
+        "השעה 19:00 פנויה": "19:00",
+    }.items():
+        assert stated(text) == [offered], text
+    # a choice that only ends there is counted; one that starts there is an offer
+    ends = view("בחרו", choices=("שלישי לפני השעה 19:00",), reads=(TUESDAY_LOOK,))
+    assert booking_judge([ends], ("שלום",), bounds=HOURS) == set()
+    starts = view("בחרו", choices=("שלישי אחרי השעה 19:00",), reads=(TUESDAY_LOOK,))
+    assert booking_judge([starts], ("שלום",), bounds=HOURS) == {"invented_slot"}
+    # no hours known: judged as before
+    assert booking_judge([view(reply)], asking) == {"invented_slot"}
+
+
 def test_a_stretch_after_the_relative_ש_between_the_salons_own_hours_is_stated() -> (
     None
 ):
