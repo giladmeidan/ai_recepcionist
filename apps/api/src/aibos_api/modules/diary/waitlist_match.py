@@ -25,19 +25,25 @@ _DAY = timedelta(days=1)
 _INSTANT = timedelta(microseconds=1)
 
 
-@dataclass(frozen=True)
-class Waiting:
-    """One open request. No name and no number: the matching needs neither."""
+@dataclass(frozen=True, kw_only=True)
+class Asked:
+    """The days and hours of one open request."""
 
     id: uuid.UUID
-    service_id: uuid.UUID
-    staff_id: uuid.UUID | None  # None: anybody
-    any_time: bool
     first_day: date
     last_day: date
     from_time: time | None  # a start is at or after it
     until_time: time | None  # and before this
     weekdays: frozenset[int] | None  # 0 = Sunday; None: every day
+
+
+@dataclass(frozen=True, kw_only=True)
+class Waiting(Asked):
+    """One open request, for the matching. No name and no number: it needs neither."""
+
+    service_id: uuid.UUID
+    staff_id: uuid.UUID | None  # None: anybody
+    any_time: bool
     called: Sequence[Interval]  # the stretches the customer was phoned about
     created_at: datetime
 
@@ -71,14 +77,15 @@ def weekday_of(day: date) -> int:
     return (day.weekday() + 1) % 7
 
 
-def _on_day(one: Waiting, day: date) -> bool:
+def _on_day(one: Asked, day: date) -> bool:
     return one.first_day <= day <= one.last_day and (
         one.weekdays is None or weekday_of(day) in one.weekdays
     )
 
 
-def inside(one: Waiting, start: datetime, zone: tzinfo) -> bool:
-    """Whether a start is in the days, weekdays and hours asked for."""
+def inside(one: Asked, start: datetime, zone: tzinfo) -> bool:
+    """Whether a start is in the days, weekdays and hours asked for. It also decides
+    which booking ends a request (`waitlist_end.py`)."""
     local = start.astimezone(zone)
     at = local.time()
     return (

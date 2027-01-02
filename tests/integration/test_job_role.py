@@ -1427,6 +1427,18 @@ T384_FUNCTIONS = [
 ]
 
 
+# T394 (the owner's yes of 2027-01-02, T394-2; ADR-046): how a waiting request ends.
+T394_FUNCTIONS = [
+    f"function private.waitlist_{name} EXECUTE" for name in ("asks", "clean", "end")
+]
+
+
+def t394_applied(database: str) -> bool:
+    return psql(
+        database, "select to_regclass('public.diary_waitlist') is not null"
+    ) == ["t"]
+
+
 def t384_applied(database: str) -> bool:
     return psql(
         database, "select to_regclass('private.retention_switch') is not null"
@@ -1521,6 +1533,7 @@ def expected_job_acl(database: str) -> list[str]:
         else []
     )
     retention = T384_FUNCTIONS if t384_applied(database) else []
+    waitlist = T394_FUNCTIONS if t394_applied(database) else []
     diary = T352_COLUMNS if t352_applied(database) else {}
     changes = T353_COLUMNS if t353_applied(database) else {}
     marks = T381_COLUMNS if t381_applied(database) else {}
@@ -1548,6 +1561,7 @@ def expected_job_acl(database: str) -> list[str]:
         + sweep_relations
         + lanes
         + retention
+        + waitlist
         + chat_relations
         + calendar_relations
         + simulation_relations
