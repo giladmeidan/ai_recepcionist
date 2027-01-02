@@ -35,7 +35,7 @@ import { useAsked, useMoment, useShortDay, useSince } from "./diary-waitlist-tex
 import { PhoneIcon } from "./phone-icon";
 import { TeamIcon } from "./team-icon";
 
-// "רשימת המתנה" (T394), under "יומן": who fits a free time now, and who still waits, in the API's order. From `md` the
+// "רשימת המתנה" (T394), under "יומן": who fits a free time now, and who still waits, in the API's order. From `xl` the
 // rows are one card with their actions at the end; below it each is a card of its own. The desk phones, marks that it did,
 // books or moves from the row (which ends the request) and removes; a viewer reads. Nothing here tells a customer
 // anything, and no time is held.
@@ -140,9 +140,11 @@ function Row({
   return (
     <li
       data-row={row.customer_name}
-      className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-xs md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,11rem)_auto] md:items-center md:gap-x-5 md:rounded-none md:border-0 md:border-t md:bg-transparent md:px-5 md:shadow-none"
+      className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-xs xl:grid xl:grid-cols-[minmax(0,1fr)_11rem_30rem] xl:items-center xl:gap-x-5 xl:rounded-none xl:border-0 xl:border-t xl:bg-transparent xl:px-5 xl:shadow-none"
     >
-      <div className="flex min-w-0 flex-col gap-1 text-sm wrap-anywhere">
+      <div
+        className={cn("flex min-w-0 flex-col gap-1 text-sm wrap-anywhere", !fit && "xl:col-span-2")}
+      >
         <div className="flex items-start justify-between gap-3">
           <h3 className="text-base font-semibold text-foreground">
             <bdi>{row.customer_name}</bdi>
@@ -151,7 +153,7 @@ function Row({
             <Button
               type="button"
               variant="ghost"
-              className="-my-2.5 -me-3 px-3 underline underline-offset-4 md:hidden"
+              className="-my-2.5 -me-3 px-3 underline underline-offset-4 xl:hidden"
               disabled={off}
               aria-label={t("removeLabel", { name: row.customer_name })}
               onClick={(event) => onPress("remove", event.currentTarget)}
@@ -183,6 +185,14 @@ function Row({
         )}
         {row.called.length > 0 && (
           <ul className="flex flex-col" data-called>
+            {calledOn !== null && (
+              <li className="text-small text-muted-foreground">
+                {t(calledOn === today ? "calledToday" : "calledOn", {
+                  day: short(calledOn),
+                  time: clockOf(row.called_at!, timeZone),
+                })}
+              </li>
+            )}
             {row.called.map((stretch) => (
               <li key={stretch.starts_at} className="flex flex-wrap items-center gap-x-2">
                 <span className="text-small text-muted-foreground">
@@ -205,40 +215,30 @@ function Row({
                 )}
               </li>
             ))}
-            {calledOn !== null && (
-              <li className="text-small text-muted-foreground">
-                {t(calledOn === today ? "calledToday" : "calledOn", {
-                  day: short(calledOn),
-                  time: clockOf(row.called_at!, timeZone),
-                })}
-              </li>
-            )}
           </ul>
         )}
       </div>
 
-      {fit ? (
+      {fit && (
         <p
           data-fit
-          className="flex flex-wrap items-baseline gap-x-1.5 rounded-lg bg-accent px-3 py-2 text-sm md:flex-col md:bg-transparent md:p-0"
+          className="flex flex-wrap items-baseline gap-x-1.5 rounded-lg bg-accent px-3 py-2 text-sm xl:flex-col xl:bg-transparent xl:p-0"
         >
-          <span className="text-muted-foreground md:text-small">{t("freeNow")}</span>
+          <span className="text-muted-foreground xl:text-small">{t("freeNow")}</span>
           <span className="font-semibold text-foreground">
             {moment(fit.starts_at)} · <bdi>{person(fit.staff_id)?.name ?? ""}</bdi>
           </span>
         </p>
-      ) : (
-        <span className="hidden md:block" />
       )}
 
-      <div className="flex flex-wrap items-center gap-2 md:justify-end">
+      <div className="flex flex-wrap items-center gap-2 xl:justify-end">
         <a
           href={`tel:${row.phone}`}
           aria-label={t("call", { name: row.customer_name, phone: readPhone(row.phone) })}
-          className={cn(buttonVariants({ variant: "secondary" }), fit && "max-md:px-3.5")}
+          className={cn(buttonVariants({ variant: "secondary" }), fit && "max-sm:px-3.5")}
         >
           <PhoneIcon />
-          <bdi dir="ltr" className={cn("tabular-nums", fit && "max-lg:hidden")}>
+          <bdi dir="ltr" className={cn("tabular-nums", fit && "max-sm:hidden")}>
             {readPhone(row.phone)}
           </bdi>
         </a>
@@ -253,6 +253,14 @@ function Row({
             >
               {t("called")}
             </Button>
+            <Button
+              type="button"
+              className="max-sm:flex-1"
+              disabled={off}
+              onClick={(event) => onPress(appointment ? "move" : "add", event.currentTarget)}
+            >
+              {t(appointment ? "move" : "book")}
+            </Button>
             {appointment && (
               <Button
                 type="button"
@@ -263,21 +271,13 @@ function Row({
                 {t("another")}
               </Button>
             )}
-            <Button
-              type="button"
-              className="max-md:flex-1"
-              disabled={off}
-              onClick={(event) => onPress(appointment ? "move" : "add", event.currentTarget)}
-            >
-              {t(appointment ? "move" : "book")}
-            </Button>
           </>
         )}
         {desk && (
           <Button
             type="button"
             variant="ghost"
-            className="px-3 underline underline-offset-4 max-md:hidden"
+            className="px-3 underline underline-offset-4 max-xl:hidden"
             disabled={off}
             aria-label={t("removeLabel", { name: row.customer_name })}
             onClick={(event) => onPress("remove", event.currentTarget)}
@@ -391,7 +391,7 @@ export function WaitlistScreen({
   const fits = list.rows.filter((row) => row.fit !== null);
   const waiting = list.rows.filter((row) => row.fit === null);
   const rows = (of: WaitlistRow[]) => (
-    <ul className="flex flex-col gap-3 md:gap-0">
+    <ul className="flex flex-col gap-3 xl:gap-0">
       {of.map((row) => (
         <Row
           key={row.id}
@@ -408,8 +408,8 @@ export function WaitlistScreen({
       ))}
     </ul>
   );
-  const SECTION = "flex flex-col gap-3 md:gap-0 md:rounded-xl md:border md:bg-card md:shadow-xs";
-  const HEAD = "flex flex-col gap-1 md:px-5 md:pt-5 md:pb-4";
+  const SECTION = "flex flex-col gap-3 xl:gap-0 xl:rounded-xl xl:border xl:bg-card xl:shadow-xs";
+  const HEAD = "flex flex-col gap-1 xl:px-5 xl:pt-5 xl:pb-4";
 
   const add = desk && (
     <Button
