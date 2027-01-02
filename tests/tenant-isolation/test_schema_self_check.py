@@ -912,6 +912,13 @@ RETENTION_SIGS: dict[str, str | tuple[str, ...]] = {
     "private.retention_add(uuid, text, integer)": (),
     "private.erase_customer(uuid, uuid, text, boolean)": (),
 }
+# T394 (ADR-046, the owner's yes of 2027-01-02): how a waiting request ends from the
+# worker. Expected where `job["waitlist"]`.
+WAITLIST_SIGS: dict[str, str | tuple[str, ...]] = {
+    "private.waitlist_asks(uuid)": "job",
+    "private.waitlist_end(uuid, uuid[])": "job",
+    "private.waitlist_clean()": "job",
+}
 # The switch and the last look at each salon: the owner's alone, as the watch's tables.
 RETENTION_TABLES = frozenset({"private.retention_switch", "private.retention_runs"})
 # T384 review S2: of a source a user updates what reading it again writes, never when
@@ -1616,6 +1623,7 @@ select jsonb_build_object(
     'channels', to_regclass('public.channel_connections') is not null,
     'watch', to_regclass('private.watch_incidents') is not null,
     'retention', to_regclass('private.retention_switch') is not null,
+    'waitlist', to_regclass('public.diary_waitlist') is not null,
     'spend', to_regprocedure(
       'private.platform_llm_spend(integer, numeric)') is not null,
     'integrations', to_regclass('public.integrations') is not null,
@@ -1865,6 +1873,7 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "channels": False,
         "watch": False,
         "retention": False,
+        "waitlist": False,
         "spend": False,
         "integrations": False,
         "simulation": False,
@@ -1941,6 +1950,8 @@ def wanted_definers(job: Mapping[str, Any]) -> dict[str, str | tuple[str, ...]]:
         wanted.update(WATCH_SIGS)
     if job.get("retention"):
         wanted.update(RETENTION_SIGS)
+    if job.get("waitlist"):
+        wanted.update(WAITLIST_SIGS)
     return wanted
 
 
@@ -3036,6 +3047,8 @@ def test_public_and_private_hold_no_other_function(
         expected |= set(WATCH_SIGS)
     if facts["job"].get("retention"):
         expected |= set(RETENTION_SIGS)
+    if facts["job"].get("waitlist"):
+        expected |= set(WAITLIST_SIGS)
     assert {sig for s, sig in found if s == "private"} == expected
     assert [f for f in function_findings(facts) if "[F3]" in f] == []
 

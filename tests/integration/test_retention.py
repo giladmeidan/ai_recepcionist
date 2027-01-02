@@ -33,6 +33,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.integration.test_businesses import AuthUsers, settings_for, worker_engine
+from tests.integration.test_large_tables import connection
 from tests.support.retention_world import DAYS, HASH_LIVE, KINDS, Salon, World
 from tests.support.throwaway_db import (
     JobPrincipal,
@@ -931,6 +932,69 @@ async def test_the_file_mark_looks_again_that_the_source_is_due(rig: Rig) -> Non
 
 
 # The queue's finished jobs, and who is due a look -------------------------------------
+
+
+async def test_waiting_requests_that_are_over_go_with_the_switch_off(rig: Rig) -> None:
+    """T394, criterion 10. Nothing else goes, and nothing of another salon."""
+    world = rig.world
+    salon, other = world.salon(), world.salon()
+    cut = uuid.uuid4()
+
+    def visited(of: Salon, number: int, **fields: Any) -> uuid.UUID:
+        """Written three days ago, by a number that was here yesterday for the cut."""
+        phone = f"+97250111111{number}"
+        world.diary(of, ended=1 + number / 20, phone=phone, service=cut)
+        wait: dict[str, Any] = {"made": 3, "any_time": True, "service": cut}
+        return world.waits(of, phone=phone, **{**wait, **fields})
+
+    for one in (salon, other):
+        world.waits(one, last=-1)
+        visited(one, 1)
+    kept = {
+        world.waits(salon, last=0),  # its last day is today
+        visited(salon, 2, any_time=False),  # chose days
+        visited(salon, 3, service=uuid.uuid4()),  # waits for another treatment
+        visited(salon, 4, made=0.5),  # written after the visit
+    }
+    coming = {"phone": "+972502222222", "service": cut}
+    world.diary(salon, ended=-3, **coming)  # type: ignore[arg-type]
+    kept.add(world.waits(salon, made=3, any_time=True, **coming))  # type: ignore[arg-type]
+    world.chat(salon, world.customer(salon), days=900)
+    before = rows(world, other)
+
+    def left(of: Salon) -> set[str]:
+        return set(
+            world.sql(
+                "select id from public.diary_waitlist "
+                f"where business_id = '{of.business}'"
+            )
+        )
+
+    # One that is in use stays for another day, and nobody waits for it.
+    with connection(world.database) as busy:
+        busy.execute(
+            "select from public.diary_waitlist where last_day < now() for update"
+        )
+        await rig.clean(salon)
+    assert len(left(salon)) == len(kept) + 1
+    await rig.clean(salon)
+    assert left(salon) == {str(one) for one in kept}
+    assert rows(world, other) == before
+    assert world.count("public.conversations") == 1  # T384's switch is off
+    world.switch()
+    await rig.clean(other)
+    assert left(other) == set()
+
+
+async def test_a_time_zone_the_database_does_not_know_deletes_nothing_early(
+    rig: Rig,
+) -> None:
+    salon = rig.world.salon()
+    rig.world.waits(salon, last=-3)
+    stays = rig.world.waits(salon, last=0)
+    rig.world.sql("update public.businesses set time_zone = 'No/Where'")
+    await rig.clean(salon)
+    assert rig.world.sql("select id from public.diary_waitlist") == [str(stays)]
 
 
 async def test_finished_jobs_go_by_their_last_event_and_no_other(rig: Rig) -> None:

@@ -47,6 +47,7 @@ from tests.integration.test_whatsapp_returning_customer import (
     told,
 )
 from tests.integration.test_whatsapp_turn import (  # noqa: F401
+    VERIFIED_PHONE,
     Chat,
     api_engine,
     engine,
@@ -589,6 +590,30 @@ async def test_a_booking_asked_for_again_is_told_as_the_diary_has_it(
     assert salon.refusals() == ["question_not_asked"]
     assert salon.total("bookings") == 2
     assert salon.appointments() == ["01 10 נועה booked", "01 10 נועה cancelled"]
+
+
+async def test_her_booking_takes_her_off_the_waiting_list(salon: Salon) -> None:
+    """T394: in the same transaction, as the worker's own role."""
+    waits = (
+        "insert into public.diary_waitlist (business_id, customer_name, phone, "
+        "service_id, any_time, first_day, last_day) values "
+        f"('{salon.business}', 'x', '{{phone}}', '{HAIRCUT}', true, "
+        f"'{TUESDAY}', '{TUESDAY}')"
+    )
+    for phone in (VERIFIED_PHONE, "+972507777777"):
+        salon.target.sql(waits.format(phone=phone))
+    await salon.read_back("נועה")
+    assert salon.total("diary_waitlist") == 2
+    await salon.turn("כן", create("נועה"), booked())
+    assert salon.appointments() == ["01 10 נועה booked"]
+    assert salon.target.sql(
+        "select phone from public.diary_waitlist "
+        f"where business_id = '{salon.business}'"
+    ) == ["+972507777777"]
+    assert salon.target.sql(
+        "select payload ->> 'waitlist_ended' from public.audit_events where action = "
+        f"'diary_appointment.added' and business_id = '{salon.business}'"
+    ) == ["1"]
 
 
 # --- criterion 6: the answers ---------------------------------------------------------

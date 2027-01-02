@@ -1,7 +1,7 @@
 """The clean-up's database side (T384, ADR-053): one function here for each function of
-`..._retention.sql` that a role of ours may call. What is due, the switch, the floor of
-30 days and the salon are checked there, not here; no table is read or written from
-Python."""
+`..._retention.sql` that a role of ours may call, and the waiting list's own (T394).
+What is due, the switch, the floor of 30 days and the salon are checked there, not here;
+no table is read or written from Python."""
 
 import json
 import uuid
@@ -94,6 +94,12 @@ async def finish(session: AsyncSession) -> dict[str, int]:
     result = await _run(session, "select private.retention_finish()")
     counts: dict[str, int] = result.scalar_one()
     return counts
+
+
+async def clean_waitlist(session: AsyncSession) -> int:
+    """How many waiting requests were over and went (T394): whatever the switch says."""
+    result = await _run(session, "select private.waitlist_clean()")
+    return int(result.scalar_one())
 
 
 # --- across salons, on the worker's login ---------------------------------------------

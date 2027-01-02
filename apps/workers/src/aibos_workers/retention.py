@@ -6,6 +6,9 @@ the job counts what would go and writes the counts; on, it deletes. What is old,
 it is and whether the switch is on is decided in the database (`..._retention.sql`);
 this file chooses the order, the size of a step and when to stop.
 
+THE WAITING LIST COMES FIRST, in a transaction of its own and with the switch on or off
+(T394): a request that is over is no old data, it goes at once (ADR-053's note).
+
 THE ORDER puts what points at something before what it points at: chats and messages,
 practice chats, simulations, drafts, appointments, customers, versions, suggestions,
 files. Each step is a short side transaction of its own, so a run that is cut leaves
@@ -146,6 +149,13 @@ async def handle_retention_clean(
 ) -> None:
     days = periods()
     business = str(context.business_id)
+    async with context.side_transaction() as session:
+        over = await retention_store.clean_waitlist(session)
+    if over:
+        logger.info(
+            "waiting requests that were over are deleted",
+            extra={"fields": {"business_id": business, "requests": over}},
+        )
     async with context.side_transaction() as session:
         look = await retention_store.start(session, days)
     if look.mode == "count":

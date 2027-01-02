@@ -2471,6 +2471,8 @@ OTHER_CASES: dict[str, str] = {
         (
             f"POST {DIARY}/waitlist body:body.service_id",
             f"POST {DIARY}/waitlist body:body.staff_id",
+            f"POST {DIARY}/appointments body:body.waitlist_id",
+            f"POST {DIARY}/appointments/{{appointment_id}}/move body:body.waitlist_id",
         ),
         "test_b_naming_a_s_ids_on_the_waiting_list_is_answered_as_a_random_id",
     ),
@@ -3069,6 +3071,32 @@ async def test_b_naming_a_s_ids_on_the_waiting_list_is_answered_as_a_random_id(
             error.pop("request_id")
             answers.append(error)
         assert answers[0] == answers[1] and "private" not in str(answers)
+    # A booking and a move in B's diary, saved from A's request.
+    (request_a,) = target.sql(
+        f"select id from public.diary_waitlist where business_id = '{a}'"
+    )
+    (appointment,) = target.sql(
+        f"select id from public.diary_appointments where business_id = '{b}'"
+    )
+    at = {"starts_at": SOON.isoformat(), "outside_rules": True}
+    booking = {
+        **at,
+        "request_key": str(uuid.uuid4()),
+        "staff_id": str(b),
+        "service_id": service_b,
+        "customer_name": "x",
+        "phone": "+972508888888",
+    }
+    for path, body in (("", booking), (f"/{appointment}/move", at)):
+        url = f"/v1/businesses/{b}/diary/appointments{path}"
+        for named in (request_a, str(uuid.uuid4())):
+            answer = await http.post(
+                url,
+                json={**body, "waitlist_id": named},
+                headers=bearer(auth_users[1]),
+            )
+            assert answer.status_code == 409, answer.text
+            assert answer.json()["error"]["code"] == "waitlist_gone"
     assert [everything_of(target, registry_names, x) for x in (a, b)] == before
     own = await add(staff_id=str(b))
     assert own.status_code == 201 and own.json()["replaced"] is True, own.text
