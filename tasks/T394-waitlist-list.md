@@ -109,8 +109,14 @@ Needed: yes (`schema`, `security`) · Given on: 2027-01-02 11:01 UTC, "Yes, buil
 
 ## Build log — written by `builder`
 
-What was built · decisions and deviations from the brief · commands run and their result lines · not
-done and open questions.
+**Step 1 (2027-01-02), the list and the matching.** Built: the table, the switch and its grant; `waitlist_match.py`; the service, six routes, contracts, isolation.
+- Not in the migration yet: the three worker functions, `erase_customer` (`test_retention_erase.py` seeds no request yet) and the clean-up. Step 2 adds them to the same file and uses `inside()` of `waitlist_match.py`.
+- Decided: `waiting` in the count is everybody, those who fit included; `created_at` is the app's clock; working days ignore the hours asked for and time off, as both may open.
+- Deviation, point 10: starts that touch, or are one step apart, are one stretch. By "before the end" a 30-minute treatment on a 30-minute step would make every start "another time". Marks that touch join, so one undo takes both.
+- Outside the listed files: `diary/free.py` (`busy_times`), `diary/draft.py` (one exclusion), and `web/src/chat/failure.ts` with its test (the new code `waitlist_off`; the web does not compile without it). `busy_between` now gives one row a person, for speed.
+- Full salon (200 requests, 50 people, 23,250 appointments): `GET` 0.36 s alone here; the test holds it under 1 s.
+- `make lint typecheck imports contract-check` pass. `make test`: 11,001 passed, 2 pinned lists fixed and rerun green; web 6,647 passed, 1 pinned list the same. Integration: the diary, erasing, audit and job-role files, 395, then `test_whatsapp_diary.py`; 3 failures fixed and rerun green.
+- `make tenant-isolation`: 2,407 passed, **14 failed, all `[real]`**: the shared database here has no `waitlist` column until the migration is applied. Every throwaway case passes; CI's fresh database is the proof.
 
 ---
 
