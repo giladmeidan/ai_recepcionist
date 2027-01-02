@@ -23,7 +23,7 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 
 ## The shared local stack
 
-- All worktrees use one stack. A worktree has no `.env` until `make up` runs in it. Never run `make down`: a hook
+- All worktrees use one stack, unless one ran `make up STACK=second` (T391; `docs/runbooks/local-stack.md`). A worktree has no `.env` until `make up` runs in it. Never run `make down`: a hook
   refuses it, and a restart is the owner's (`docs/runbooks/local-stack.md`, "Restart").
 - Never a bare `supabase start`; `make up` supplies the per-machine secrets. `supabase status` fails in a
   worktree; use `make status`.
@@ -91,7 +91,7 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 - The worker sweeps stalled jobs at its start and every 60 s (T066): a test that leaves a job `doing` with a dead worker
   row sees it run again at the next start. Tests that start a worker on purpose against a stale job set the heartbeat
   themselves (`tests/integration/test_worker_process.py`).
-- Applying a migration to the shared stack (take the slot first, workflow.md "Working in parallel"): apply it; run the zero-skip suite with the
+- Applying a migration to the shared stack (the main one: `make up STACK=main` first in a worktree that used the second; take the slot first, workflow.md "Working in parallel"): apply it; run the zero-skip suite with the
   `REQUIRE_*` flags ([testing](testing.md)), with `JWT_SECRET` exported from
   `~/.config/aibos/stack-ai_recepcionist.env` and never printed; merge; release the slot (the next `make flow` or new session shows it is free).
 

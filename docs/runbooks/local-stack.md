@@ -9,6 +9,23 @@ Last verified: 2026-11-28 (T020 and T039, CLI 3.4.0, on probe stacks). Reference
 (PostgREST), Studio, pg_meta, Storage's S3 endpoint, realtime, edge runtime, analytics, the pooler.
 `make status` prints one line per check and ends `STACK: up`, or `STACK: unhealthy` with the reason.
 
+## The second stack (T391)
+
+The same stack once more beside the main one, for tests: Supabase project `aibos_second`, every port 2000 higher (`56321` gateway, `56322`
+Postgres, `56324` mail, `56328` files), with its own data, keys (`~/.config/aibos/*-aibos_second*`) and containers. `scripts/stacks.txt` lists both.
+`supabase/config.jsonc` is never edited for it: the CLI takes the other name and ports from its `SUPABASE_*` overrides.
+
+- **Use it in a worktree:** take its slot (workflow.md, "Working in parallel"), then `make up STACK=second`. That writes the second stack's addresses and
+  `AIBOS_STACK=second` into that worktree's `.env`, and its name and ports into `supabase/.env.local`, so tests, evals and a manual `supabase migration up` all follow.
+  Later `make up` and `make status` there need no `STACK`. `make status` names the stack in its first line.
+- **Back to the main one:** `make up STACK=main` in that worktree.
+- **The first start ever** applies the migrations of the checkout it runs in, so do it from one that is on `main`. Afterwards, when `main` has a new
+  migration: `pnpm exec supabase --agent no migration up` in a worktree that uses it. Never an unmerged one: tests make throwaway databases for those.
+- **Not in the main checkout:** the owner's app runs there. `make start` has fixed ports (3000, 8010) and Google returns to 3000, so one app runs at a time.
+- **A key for paid tests** is not copied: a worktree's `.env` gets it from the owner, whichever stack it uses.
+- **Memory:** about 400 MB for each idle stack on a cloud machine (Linux). On the Mac: not measured yet.
+- **Stop it:** the owner runs `make down STACK=second`; data is kept. A hook refuses it to an agent, like the main one.
+
 ## The file server for documents (T378)
 
 Uploaded documents do not go to Supabase. `make up` also runs an S3 server of our own, Versity S3 Gateway, in the

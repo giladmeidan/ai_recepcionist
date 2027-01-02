@@ -8,6 +8,7 @@ import { newBusiness } from "./support/details";
 import { en, he, msg, type Locale } from "./support/messages";
 import { ports, webUrl } from "./support/ports";
 import { shot } from "./support/shots";
+import { storagePort } from "./support/stack";
 
 // The uploaded documents in a real browser (T206, T378): the "מקורות" tab of "מוח עסקי" and the setup's מקורות step.
 // The file goes from the browser straight to `make up`'s own file server, which is real here, as are the queue, the job
@@ -24,7 +25,7 @@ const FIXTURES = path.resolve(__dirname, "../../apps/api/tests/fixtures/document
 const PDF = readFileSync(path.join(FIXTURES, "salon_chrome.pdf"));
 const SCAN = readFileSync(path.join(__dirname, "support/files/scan.pdf"));
 // The file server of `make up` (`scripts/storage.sh`).
-const STORAGE_PORT = "54328";
+const STORAGE_PORT = storagePort();
 
 // The limits the sentences are made with (`web/src/sources/limits.ts`).
 const LIMITS = { size: "10", pages: "30", characters: "60,000", count: "50" };
