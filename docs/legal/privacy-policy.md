@@ -1,6 +1,6 @@
 # Privacy policy — AI Business OS (test app)
 
-Last updated: 2026-12-17
+Last updated: 2027-01-01
 
 AI Business OS is a test project, not yet a public service. It lets a business answer its
 customers on WhatsApp with an AI receptionist that can answer questions and book appointments.
@@ -20,6 +20,21 @@ We do not sell your data, use it for advertising, or share it with anyone else.
 ## How long we keep it
 The data is kept on a development machine for testing and is deleted when the test ends.
 
+For a longer use these periods are set. **Automatic deletion is not on yet**, so until it is, data may be kept longer.
+- A chat, its messages, your name and your number: 12 months after the last message. Longer only while an appointment
+  of yours is still kept, or while the business blocks your number.
+- An appointment: 24 months after it ended.
+
 ## Deleting your data
 To ask us to delete your messages, open an issue at
-https://github.com/giladmeidan/ai_recepcionist/issues or ask the business you wrote to.
+https://github.com/giladmeidan/ai_recepcionist/issues or ask the business you wrote to. Do not
+write your phone number there, as it is public.
+
+We then delete your chats, messages, name, number and past appointments from this app. If you also used another number,
+such as an old one, tell us: what was left under it is found only by that number.
+
+We cannot do it while you have an appointment to come, or while the business blocks your number. The appointment must
+be cancelled, or the block ended, first.
+
+This does not remove what another customer wrote about you, an event in the business's own Google Calendar, or a backup
+made before. Records for billing keep a code of the appointment, without your name or number.

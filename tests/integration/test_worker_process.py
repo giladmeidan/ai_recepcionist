@@ -527,12 +527,13 @@ async def test_drain_runs_three_queued_jobs_and_exits_zero(
         "billing.save_card",
         "calendar.reconcile",
         "channels.whatsapp_turn",
+        "retention.clean",
         "sample.ping",
         "simulation.scenario",
         "sources.extract",
         "sources.read_website",
     ]  # T206 extract, T207 website, T315 WhatsApp, T306 simulation, billing,
-    # T331 calendar.reconcile
+    # T331 calendar.reconcile, T384 retention
     assert started["concurrency"] == 1
     assert started["shutdown_timeout_seconds"] == SHUTDOWN_SECONDS
     assert "://" not in str(started)

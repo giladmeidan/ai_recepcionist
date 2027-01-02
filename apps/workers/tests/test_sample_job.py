@@ -91,6 +91,7 @@ def test_every_job_waits_in_the_lane_and_order_the_design_gives_it() -> None:
         "calendar.reconcile": ("background", 10),
         "sample.ping": ("background", 10),
         "simulation.scenario": ("background", 0),
+        "retention.clean": ("background", 0),
     }
     assert [d.name for d in DEFINITIONS if d.spread_by is not None] == [
         "channels.whatsapp_turn"

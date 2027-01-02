@@ -1,0 +1,29 @@
+T384 verifier, d24bd6a, 2027-01-01: who may call what, as each login
+as the job of X: chats 3
+as the job of X: messages 1
+as the job of X: practice 2
+as the job of X: simulations 2
+as the job of X: drafts 3
+as the job of X: appointments 3
+as the job of X: contacts 3
+as the job of X: versions 1
+as the job of X: suggestions 4
+X due after: {'files': 2} | Y's rows before/after: [15, 25, 6, 9, 7, 8] [15, 25, 6, 9, 7, 8]
+job, period 1 days: {'chats': 'refused 22023', 'messages': 'refused 22023', 'practice': 'refused 22023', 'simulations': 'refused 22023', 'drafts': 'refused 22023', 'appointments': 'refused 22023', 'contacts': 'refused 22023', 'versions': 'refused 22023', 'suggestions': 'refused 22023'}
+job, period 29 days: {'chats': 'refused 22023', 'messages': 'refused 22023', 'practice': 'refused 22023', 'simulations': 'refused 22023', 'drafts': 'refused 22023', 'appointments': 'refused 22023', 'contacts': 'refused 22023', 'versions': 'refused 22023', 'suggestions': 'refused 22023'}
+job, period 29.99 days: {'chats': 'refused 22023', 'messages': 'refused 22023', 'practice': 'refused 22023', 'simulations': 'refused 22023', 'drafts': 'refused 22023', 'appointments': 'refused 22023', 'contacts': 'refused 22023', 'versions': 'refused 22023', 'suggestions': 'refused 22023'}
+27 functions; who may EXECUTE:
+   aibos_job ['private.retention_delete', 'private.retention_file_deleted', 'private.retention_files', 'private.retention_finish', 'private.retention_start']
+   aibos_worker ['private.retention_due', 'private.retention_jobs']
+   aibos_api []
+   authenticated []
+   anon []
+   service_role []
+   aibos_queue []
+   job of X | erase: refused 42501 | clean-up: - | switch on: refused 42501 | delete chats: refused 42501 | other salon's count: refused 42501
+   worker login | erase: refused 42501 | clean-up: refused 42501 | switch on: refused 42501 | delete chats: refused 42501 | other salon's count: refused 42501
+   api login | erase: refused 42501 | clean-up: refused 42501 | switch on: refused 42501 | delete chats: refused 42501 | other salon's count: refused 42501
+   signed-in user | erase: refused 42501 | clean-up: refused 42501 | switch on: refused 42501 | delete chats: refused 42501 | other salon's count: refused 42501
+no job set: refused 42501 | job of Y set outside its own transaction: refused 42501
+who holds DELETE on tenant tables: ['aibos_job:booking_claims', 'authenticated:brain_nones', 'authenticated:business_hours', 'authenticated:business_locations', 'authenticated:channel_credentials', 'authenticated:diary_staff_hours', 'authenticated:diary_staff_services', 'authenticated:diary_time_off', 'authenticated:employees', 'authenticated:faqs', 'authenticated:integration_connect_attempts', 'authenticated:integration_credentials', 'authenticated:integrations', 'authenticated:policies', 'authenticated:preferences', 'authenticated:receptionist_configuration', 'authenticated:services']
+Y's rows: [15, 25, 6, 9, 7, 8]

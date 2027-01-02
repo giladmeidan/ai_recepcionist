@@ -54,7 +54,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from aibos_api.core import db
+from aibos_api.core import db, retention_store
 from aibos_api.core.alerts import build_alerts
 from aibos_api.core.db import UnsafeDatabaseRole
 from aibos_api.core.jobs.business import JOB_ROLE, open_business_scope
@@ -83,7 +83,7 @@ from aibos_api.modules.llm import DatabasePlatformSpend
 from aibos_api.modules.tools import calendar_due_businesses
 from pydantic import ValidationError
 
-from aibos_workers import watch
+from aibos_workers import retention, watch
 from aibos_workers.billing import (
     BILLING_CLOSE,
     BILLING_CLOSE_LOCK,
@@ -320,6 +320,37 @@ async def calendar_reconcile_tick(
         return job is not None
 
     return await enqueue_reconciles(due, enqueue_one)
+
+
+async def retention_tick(
+    session_factory: db.SessionFactory,
+    queue: ProcrastinateJobQueue,
+    scope: BusinessScope,
+) -> int:
+    """One tick of the clean-up of old data (T384, ADR-053): a run for each salon that
+    is due, queued as the reconciler's, then the queue's own finished jobs. How many
+    runs were queued."""
+
+    async def due() -> Sequence[UUID]:
+        async with db.session_scope(session_factory) as session:
+            return await retention_store.due_salons(session, retention.SALONS_PER_TICK)
+
+    async def enqueue_one(business_id: UUID) -> bool:
+        async with scope(business_id) as session:
+            job = await queue.enqueue_once(
+                session,
+                retention.RETENTION_CLEAN,
+                business_id=business_id,
+                payload=retention.CleanPayload(),
+                queueing_lock=retention.RETENTION_LOCK,
+            )
+        return job is not None
+
+    queued = await retention.queue_due(due, enqueue_one)
+    await retention.tidy_finished_jobs(
+        lambda: db.session_scope(session_factory), retention.periods()
+    )
+    return queued
 
 
 async def tick_forever(
@@ -684,6 +715,7 @@ async def _run(
         sweeper: asyncio.Future[None] | None = None
         biller: asyncio.Future[None] | None = None
         reconciler: asyncio.Future[None] | None = None
+        cleaner: asyncio.Future[None] | None = None
         watching: watch.Watch | None = None
         watchers: list[asyncio.Future[None]] = []
         stop_ticking = asyncio.Event()
@@ -747,6 +779,16 @@ async def _run(
                             what="calendar reconcile",
                         )
                     )
+                if any(b.definition == retention.RETENTION_CLEAN for b in served):
+                    # T384: a loop of its own too, and a serving worker only.
+                    cleaner = asyncio.ensure_future(
+                        tick_forever(
+                            lambda: retention_tick(factory, queue, scope),
+                            retention.TICK_SECONDS,
+                            stop_ticking,
+                            what="old data",
+                        )
+                    )
                 # T381: every serving process, whatever its lane.
                 watching, watchers = watch_loops(
                     settings,
@@ -794,6 +836,8 @@ async def _run(
                 await stop_ticks(biller, stop_ticking)
             if reconciler is not None:
                 await stop_ticks(reconciler, stop_ticking)
+            if cleaner is not None:
+                await stop_ticks(cleaner, stop_ticking)
             for watcher in watchers:
                 await stop_ticks(watcher, stop_ticking)
             if watching is not None:
@@ -807,6 +851,8 @@ async def _run(
                 await stop_ticks(biller, stop_ticking)
             if reconciler is not None:
                 await stop_ticks(reconciler, stop_ticking)
+            if cleaner is not None:
+                await stop_ticks(cleaner, stop_ticking)
             for watcher in watchers:
                 await stop_ticks(watcher, stop_ticking)
             await lookup_engine.dispose()

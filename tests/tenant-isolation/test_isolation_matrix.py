@@ -495,6 +495,14 @@ def count_rows(target: Target, entry: Entry, business: uuid.UUID) -> int:
     )
 
 
+def t384_applied(target: Target, entry: Entry) -> bool:
+    """False for a source's table on a database without T384's migration, where a member
+    still holds UPDATE on the whole table (the merge window applies it)."""
+    return entry.table != "public.knowledge_sources" or target.sql(
+        "select to_regclass('private.retention_switch') is not null"
+    ) == ["t"]
+
+
 async def test_update_is_refused_while_not_granted_and_attacked_when_granted(
     target: Target, factory: SessionFactory, auth_users: AuthUsers, entry: Entry
 ) -> None:
@@ -551,9 +559,8 @@ async def test_update_is_refused_while_not_granted_and_attacked_when_granted(
             assert moved.message is not None, label
             # A table whose UPDATE is granted on some columns only, `business_id` not
             # among them, refuses the move before any policy (T303 review S1).
-            refusal = (
-                "row-level security" if entry.key_updatable else "permission denied"
-            )
+            by_policy = entry.key_updatable or not t384_applied(target, entry)
+            refusal = "row-level security" if by_policy else "permission denied"
             assert refusal in moved.message, (label, moved.message)
     assert snapshot(target, entry, [business_a])[1] == before[1][:1]
     # The controls: each user's own row can be updated, so the 0 and the 42501 above
