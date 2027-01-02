@@ -23414,7 +23414,7 @@
                 }
               }
             },
-            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+            "description": "auth_unavailable or database_unavailable; unavailable: this user is reading too many lists at the same moment."
           },
           "default": {
             "content": {
@@ -23630,7 +23630,7 @@
                 }
               }
             },
-            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+            "description": "auth_unavailable or database_unavailable; unavailable: this user is reading too many lists at the same moment."
           },
           "default": {
             "content": {

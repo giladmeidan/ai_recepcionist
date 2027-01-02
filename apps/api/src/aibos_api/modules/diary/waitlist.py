@@ -106,9 +106,16 @@ class _Salon:
     rules: DiarySettings
     services: Mapping[uuid.UUID, ServiceEntry]
 
-    def minutes(self, one: Waiting) -> int | None:
-        service = self.services.get(one.service_id)
-        return None if service is None else service.duration_minutes
+    def minutes(self, row: _Row) -> int | None:
+        """How long a start must be free: as long as the appointment there already,
+        which the salon would move (it keeps its length), else as the treatment."""
+        service = self.services.get(row.waiting.service_id)
+        if service is None:
+            return None
+        if row.coming is not None:
+            there = row.coming
+            return (there.ends_at - there.starts_at) // timedelta(minutes=1)
+        return service.duration_minutes
 
 
 def _is_on(rules: DiarySettings) -> bool:
@@ -244,7 +251,7 @@ def _openings(people: Sequence[Person], salon: _Salon, now: datetime) -> Opening
 
 def _view(row: _Row, openings: Openings, salon: _Salon) -> WaitlistRow:
     one = row.waiting
-    fit = openings.first(one, salon.minutes(one), row.coming)
+    fit = openings.first(one, salon.minutes(row), row.coming)
     return WaitlistRow(
         id=one.id,
         customer_name=row.customer_name,
@@ -475,29 +482,33 @@ async def mark_called(
 ) -> WaitlistRow:
     """Mark the whole free stretch the shown start is in as phoned about, or take that
     mark back. A time that has gone meanwhile is marked all the same. Stretches that
-    have passed are dropped."""
+    have passed are dropped. The hour of a call is stored once for the row, so after a
+    mark is taken back nobody knows whose it was: it goes."""
     salon = await _open_to_write(session, business_id)
     row = await _find(session, business_id, waitlist_id, now, salon.zone)
     one = row.waiting
     if data.called and not inside(one, data.starts_at, salon.zone):
         raise invalid("starts_at", "outside", "not a time the customer waits for")
     people = await _people(session, business_id, {one.service_id}, now, salon.zone)
+    called_at = row.called_at
     if data.called:
         stretch = await asyncio.to_thread(
             lambda: _openings(people, salon, now).stretch(
-                one, salon.minutes(one), row.coming, data.starts_at
+                one, salon.minutes(row), row.coming, data.starts_at
             )
         )
-        called = [*one.called, stretch]
+        called, called_at = [*one.called, stretch], now
     else:
         called = [c for c in one.called if not c.start <= data.starts_at < c.end]
+        if len(called) < len(one.called):
+            called_at = None
     called = [c for c in called if c.end > now]
     await _save_called(
         session,
         business_id,
         one.id,
         called,
-        called_at=now if data.called else row.called_at if called else None,
+        called_at=called_at if called else None,
         now=now,
     )
     await record(

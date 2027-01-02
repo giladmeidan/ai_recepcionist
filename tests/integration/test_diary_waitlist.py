@@ -4,17 +4,18 @@ database: the real app, two real users and a clock the test moves. It starts on 
 in `apps/api/tests/test_diary_waitlist_match.py`; here is what is stored, who may, and
 that the list follows the diary with nothing else done."""
 
+import asyncio
 import json
 import logging
 import time
 import traceback
 import uuid
 from collections.abc import AsyncIterator
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from aibos_api.modules.diary import waitlist
+from aibos_api.modules.diary import waitlist, waitlist_gate
 from aibos_api.modules.diary.waitlist_models import WaitlistRequest
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from sqlalchemy import text
@@ -290,6 +291,105 @@ async def test_who_has_an_appointment_is_offered_a_move_and_the_order_holds(
     shown = await salon.listed()
     assert [row["id"] for row in shown] == [plain["id"], chosen["id"]]
     assert shown[1]["appointment"] is None
+
+
+async def test_only_the_appointment_that_stands_and_is_next_counts(
+    salon: Salon,
+) -> None:
+    noa = await salon.person(service_ids=[str(salon.cut), str(salon.color)])
+    mine = {"phone": "050-123-4567", "outside_rules": True}
+    gone = await salon.book(noa, clock("10:00", 10), **mine)
+    await salon.ok("POST", f"/appointments/{gone['id']}/cancel")
+    await salon.add(any_time=True)
+    (row,) = await salon.listed()
+    assert row["appointment"] is None and await salon.fit() == "10 09:00"
+    # It would have started, had it not been cancelled: she waits on.
+    salon.now = datetime.fromisoformat(clock("12:00", 10))
+    (row,) = await salon.listed()
+    assert row["appointment"] is None
+    # The earliest coming one of the treatment she waits for, whichever was made first.
+    await salon.book(noa, clock("10:00", 15), **mine)
+    next_one = await salon.book(noa, clock("10:00", 13), **mine)
+    other = {**mine, "service_id": str(salon.color), "duration_minutes": 60}
+    await salon.book(noa, clock("10:00", 12), **other)
+    assert await salon.listed() == []  # the first booking was what she waited for
+    await salon.add(any_time=True)
+    (row,) = await salon.listed()
+    assert row["appointment"]["id"] == next_one["id"]
+
+
+async def test_a_visit_that_started_before_the_request_does_not_end_it(
+    salon: Salon,
+) -> None:
+    noa = await salon.person()
+    older = (await salon.add(any_time=True, phone="050-765-4321"))["row"]["id"]
+    await salon.book(noa, clock("10:00"), phone="050-123-4567")
+    salon.now = datetime.fromisoformat(clock("10:30"))
+    mine = (await salon.add(any_time=True))["row"]["id"]
+    assert {row["id"] for row in await salon.listed()} == {older, mine}
+    await salon.book(noa, clock("10:00", 12), phone="050-123-4567")
+    salon.now = datetime.fromisoformat(clock("10:00", 12))
+    assert [row["id"] for row in await salon.listed()] == [older]
+
+
+async def test_today_is_the_salon_s_day(salon: Salon) -> None:
+    await salon.person()
+    # 00:30 on the 11th; the app's own clock is in UTC, where it is still the 10th.
+    salon.now = datetime.fromisoformat(clock("00:30")).astimezone(UTC)
+    row = (await salon.add(any_time=True))["row"]
+    assert (row["first_day"], row["last_day"]) == ("2027-01-11", "2027-02-10")
+
+
+async def test_a_row_with_an_appointment_shows_a_time_the_move_form_has(
+    salon: Salon,
+) -> None:
+    """Hers takes 80 minutes and the treatment 60: it is moved with its own length."""
+    noa = await salon.person(hours=MONDAYS)
+    hers = await salon.book(
+        noa,
+        clock("10:00", 20),
+        phone="050-123-4567",
+        duration_minutes=80,
+        outside_rules=True,
+    )
+    await salon.add(last_day="2027-01-11")
+    form = {"for_customer": "false", "moving": hers["id"]}
+    assert await salon.fit() is None and not any((await salon.free(**form)).values())
+    hours = [{**MONDAYS[0], "ends_at": "11:20"}]
+    team = {"name": "נועה", "service_ids": [str(salon.cut)], "hours": hours}
+    await salon.ok("PUT", f"/staff/{noa}", {**team, "is_active": True})
+    (row,) = await salon.listed()
+    fit = row["fit"]
+    assert (short(fit["starts_at"]), short(fit["ends_at"])) == ("11 10:00", "11 11:20")
+    assert "10:00" in (await salon.free(**form))[fit["staff_id"]]
+    press = {"starts_at": fit["starts_at"], "called": True}
+    marked = await salon.ok("POST", f"/waitlist/{row['id']}/called", press)
+    assert short(marked["called"][0]["ends_at"]) == "11 11:20"
+    moved = {"starts_at": fit["starts_at"], "waitlist_id": row["id"]}
+    await salon.ok("POST", f"/appointments/{hers['id']}/move", moved)
+    assert salon.stored() == 0
+
+
+async def test_taking_back_one_of_two_marks_leaves_the_other_without_an_hour(
+    salon: Salon,
+) -> None:
+    """One hour is stored for the row: after an undo nobody knows whose it was."""
+    await salon.person(hours=MONDAYS)
+    path = f"/waitlist/{(await salon.add())['row']['id']}/called"
+
+    async def press(day: int, called: bool) -> tuple[list[str], str | None]:
+        body = {"starts_at": clock("10:00", day), "called": called}
+        row = await salon.ok("POST", path, body)
+        return [short(c["starts_at"]) for c in row["called"]], row["called_at"]
+
+    await press(11, True)
+    salon.now += timedelta(hours=2)
+    both, at = await press(18, True)
+    assert both == ["11 10:00", "18 10:00"]
+    assert at is not None and datetime.fromisoformat(at) == salon.now
+    assert await press(25, False) == (both, at)  # nothing was marked there
+    assert await press(18, False) == (["11 10:00"], None)
+    assert await salon.fit() == "18 10:00"
 
 
 async def test_a_phone_call_marks_the_stretch_until_another_time_opens(
@@ -630,12 +730,78 @@ async def test_a_full_salon_is_listed_within_a_second(salon: Salon) -> None:
         """
     )
     await salon.ok("GET", "/waitlist/count")  # the first request opens the connection
-    spent: list[float] = []
-    for _ in range(3):
-        began = time.perf_counter()
-        shown = await salon.ok("GET", "/waitlist")
-        spent.append(time.perf_counter() - began)
-    assert len(shown["rows"]) == 200
-    assert 0 < sum(row["fit"] is None for row in shown["rows"]) < 200
-    print(f"\n200 requests: {min(spent):.2f} s")
-    assert min(spent) < 1
+
+    async def look(hours: str) -> int:
+        """How many of the 200 fit nothing."""
+        spent: list[float] = []
+        for _ in range(3):
+            began = time.perf_counter()
+            shown = await salon.ok("GET", "/waitlist")
+            spent.append(time.perf_counter() - began)
+        print(f"\n200 requests, {hours}: {min(spent):.2f} s")
+        assert len(shown["rows"]) == 200
+        assert min(spent) < 1
+        return sum(row["fit"] is None for row in shown["rows"])
+
+    assert 0 < await look("some fit") < 200
+    # Nobody fits, so every day of every person is looked at to its end; treatments as
+    # short as the quarter hours between the appointments make the most of them.
+    salon.target.sql(
+        f"update public.services set duration_minutes = 15 where business_id = '{b}'"
+    )
+    for only in ("until_time = '08:30', from_time = null", "from_time = '19:55'"):
+        salon.target.sql(
+            "update public.diary_waitlist set until_time = null; "
+            f"update public.diary_waitlist set {only} where business_id = '{b}'"
+        )
+        assert await look(only) == 200
+
+
+async def test_one_user_s_many_looks_leave_room_for_the_others(
+    salon: Salon, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two are worked out at once; the rest wait without a database connection, and
+    another user's goes straight in. Too long or behind too many: a 503."""
+    looking, go_on = 0, asyncio.Event()
+    real = waitlist._rows
+
+    async def slow(*args: Any) -> Any:
+        nonlocal looking
+        looking += 1
+        await go_on.wait()
+        return await real(*args)
+
+    async def settled(expected: int) -> None:
+        async with asyncio.timeout(20):  # a busy machine is slow, not wrong
+            while looking < expected:
+                await asyncio.sleep(0.02)
+        await asyncio.sleep(0.3)  # nobody else gets in
+        assert looking == expected
+
+    salon.target.sql(
+        "insert into public.business_members (business_id, user_id, role) values "
+        f"('{salon.business}', '{salon.users[1].id}', 'viewer')"
+    )
+    # Six tabs of "יומן" and of "סקירה" drawn at one moment, and the list's own page.
+    paths = ["/waitlist/count"] * 12 + ["/waitlist"]
+    with monkeypatch.context() as patch:
+        patch.setattr(waitlist, "_rows", slow)
+        many = [asyncio.create_task(salon.call("GET", path)) for path in paths]
+        await settled(2)
+        pool = salon.factory.kw["bind"].pool
+        assert pool.checkedout() == 2
+        other = asyncio.create_task(
+            salon.call("GET", "/waitlist/count", user=salon.users[1])
+        )
+        await settled(3)
+        patch.setattr(waitlist_gate, "WAIT_SECONDS", 0.05)
+        late = await salon.call("GET", "/waitlist/count")
+        assert code(late)[:2] == (503, "unavailable")
+        patch.setattr(waitlist_gate, "WAIT_SECONDS", 5.0)
+        patch.setattr(waitlist_gate, "WAITING_AT_MOST", 11)  # as many as wait now
+        full = await asyncio.wait_for(salon.call("GET", "/waitlist"), 4)
+        assert code(full)[:2] == (503, "unavailable")
+        go_on.set()
+        answers = await asyncio.gather(*many, other)
+    assert [a.status_code for a in answers] == [200] * 14
+    assert await salon.ok("GET", "/waitlist") == {"on": True, "rows": []}

@@ -20,6 +20,7 @@ from aibos_api.core.openapi import (
 from aibos_api.core.settings import Settings
 from aibos_api.modules.diary import waitlist
 from aibos_api.modules.diary.models import DiarySettings
+from aibos_api.modules.diary.waitlist_gate import LOOK_RESPONSES, OneWaitlistLook
 from aibos_api.modules.diary.waitlist_models import (
     WaitlistAdded,
     WaitlistCallRequest,
@@ -53,17 +54,23 @@ def _now(request: Request) -> datetime:
     return now
 
 
-@router.get("", responses=BUSINESS_RESPONSES)
+@router.get("", responses=LOOK_RESPONSES)
 async def list_diary_waitlist(
-    business_id: uuid.UUID, request: Request, session: UserSessionDep
+    business_id: uuid.UUID,
+    request: Request,
+    place: OneWaitlistLook,  # before the session: it waits without a connection
+    session: UserSessionDep,
 ) -> WaitlistView:
     """Who waits, compared with the free times as they are now. Any member."""
     return await waitlist.read_waitlist(session, business_id, _now(request))
 
 
-@router.get("/count", responses=BUSINESS_RESPONSES)
+@router.get("/count", responses=LOOK_RESPONSES)
 async def count_diary_waitlist(
-    business_id: uuid.UUID, request: Request, session: UserSessionDep
+    business_id: uuid.UUID,
+    request: Request,
+    place: OneWaitlistLook,
+    session: UserSessionDep,
 ) -> WaitlistCount:
     """How many wait, and how many of them fit a free time nobody phoned them about.
     Any member."""
