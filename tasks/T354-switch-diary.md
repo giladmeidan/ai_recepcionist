@@ -6,7 +6,7 @@ track: full
 tags: schema, security, ui
 depends: T353, T386, T390
 touches: supabase/migrations/, apps/api/src/aibos_api/modules/diary/, apps/api/src/aibos_api/modules/integrations/, apps/api/src/aibos_api/modules/tools/contact_bookings.py, apps/api/src/aibos_api/modules/snapshots/gates.py, packages/api-contracts/, apps/web/, tests/, docs/
-status: building
+status: verifying
 lane: project
 branch: task/T354-switch-diary
 pr: 257
