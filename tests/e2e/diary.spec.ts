@@ -429,11 +429,13 @@ test("יומן: block, no-show, add, move and cancel by the business's clock", a
   await expect.soft(page.getByRole("main")).toContainText(d("results.unblocked"));
   await expect(grid.locator('[data-busy="blocked"]')).toHaveCount(0);
 
-  // Google: the page says so and offers nothing.
+  // Google, with appointments of our diary still ahead: they stay to read, and nothing is offered (T354).
+  await expect(button(page, d("day.block"))).toBeVisible();
   setDiaryMode(id, "google");
   await page.reload();
-  await expect(page.getByRole("main")).toContainText(d("day.google"));
-  await expect(page.getByRole("main").getByRole("button")).toHaveCount(0);
+  await expect(page.locator('[data-locked="before"]')).toContainText(d("day.before"));
+  await expect(button(page, d("day.add"))).toHaveCount(0);
+  await expect(button(page, d("day.block"))).toHaveCount(0);
   await expect(entry).toHaveCount(0);
 });
 

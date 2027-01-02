@@ -117,13 +117,18 @@ scenarios; the API's queue knows `simulation.scenario` so that a run can be star
 
 T360: `POST /__e2e/fail-once?path=...[&filter=...]` makes the next GET of that path
 (with that `filter`) answer 503, once, so a spec can break one read of a redraw.
+
+T354: `POST /__e2e/google` sets the fake Google's one calendar for the spec of the
+switch, which every connected business of the run shares: `events` takes the place of
+all that is there, `edit` is the owner changing one of them, `fail` and `slow` are about
+the next calls of an operation. `GET` answers what stands in it.
 """
 
 import asyncio
 import json
 import re
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -138,6 +143,7 @@ from aibos_api.modules.billing.jobs import CARD_JOBS
 from aibos_api.modules.channels.jobs import CHANNEL_JOBS
 from aibos_api.modules.integrations.calendars import CalendarDirectory
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
+from aibos_api.modules.integrations.fake_google import FakeEvent, FakeGoogle
 from aibos_api.modules.llm.budget import Budget
 from aibos_api.modules.llm.errors import ProviderOverloaded
 from aibos_api.modules.llm.fake import DEFAULT_TEST_MODEL, scripted_reply
@@ -154,6 +160,7 @@ from aibos_api.modules.simulation.jobs import SIMULATION_JOBS
 from aibos_api.modules.sources.jobs import SOURCE_JOBS
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
 PIECE_CHARS = 6
 PIECE_SECONDS = 0.08
@@ -780,8 +787,15 @@ def build_app() -> FastAPI:
     # server) and the real job queue, which `e2e_worker.py` drains with a scripted model
     # of its own (T206).
     settings = load_settings()
+    # The one `create_app` would make by itself, made here so that a spec can reach it.
+    google = (
+        FakeGoogle(redirect_uri=settings.google_calendar_redirect_uri)
+        if settings.google_calendar_fake
+        else None
+    )
     app = create_app(
         settings,
+        google_http=None if google is None else google.client(),
         llm=_Model(),
         storage=s3_storage(load_upload_storage_settings()),
         jobs=ProcrastinateJobQueue(
@@ -795,6 +809,8 @@ def build_app() -> FastAPI:
         lambda _business: FakeCalendar(), google=app.state.google
     )
     _fail_once(app)
+    if google is not None:
+        _google_door(app, google)
     return app
 
 
@@ -814,6 +830,75 @@ def _fail_once(app: FastAPI) -> None:
     @app.post("/__e2e/fail-once", include_in_schema=False)
     async def arm(path: str, filter: str | None = None) -> None:
         armed.append((path, filter))
+
+
+class _Event(BaseModel):
+    id: str
+    start: datetime
+    end: datetime
+    summary: str = ""
+    recurrence: tuple[str, ...] = ()
+
+
+class _Edit(BaseModel):
+    id: str
+    start: datetime | None = None
+    end: datetime | None = None
+    cancelled: bool = False
+
+
+class _GoogleDoor(BaseModel):
+    events: list[_Event] | None = None
+    edit: _Edit | None = None
+    # What `FakeGoogle.fail` takes: an operation, a kind and for how many calls.
+    fail: tuple[str, str, int] | None = None
+    # An operation and the seconds each call of it takes from now on.
+    slow: tuple[str, float] | None = None
+
+
+def _google_door(app: FastAPI, google: FakeGoogle) -> None:
+    waits: dict[str, float] = {}
+
+    async def before(operation: str) -> None:
+        await asyncio.sleep(waits.get(operation, 0))
+
+    google.before = before
+
+    @app.post("/__e2e/google", include_in_schema=False)
+    async def script(said: _GoogleDoor) -> None:
+        if said.events is not None:
+            waits.clear()
+            google.events = {
+                one.id: FakeEvent(
+                    one.id,
+                    one.start,
+                    one.end,
+                    one.summary,
+                    "Asia/Jerusalem",
+                    recurrence=one.recurrence,
+                )
+                for one in said.events
+            }
+        if said.edit is not None:
+            changes = said.edit.model_dump(exclude={"id"}, exclude_defaults=True)
+            google.events[said.edit.id].edit(**changes)
+        if said.fail is not None:
+            operation, kind, times = said.fail
+            google.fail(operation, kind, times=times)
+        if said.slow is not None:
+            waits[said.slow[0]] = said.slow[1]
+
+    @app.get("/__e2e/google", include_in_schema=False)
+    async def standing() -> list[dict[str, str]]:
+        return [
+            {
+                "id": one.event_id,
+                "summary": one.summary,
+                "start": one.start.astimezone(UTC).isoformat(),
+            }
+            for one in google.events.values()
+            if not one.cancelled
+        ]
 
 
 __all__: list[str] = ["build_app"]
