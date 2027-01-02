@@ -38,6 +38,7 @@ Json = dict[str, Any]
 # 10:00 to before 15:00.
 DAYS = {"first_day": "2037-01-12", "last_day": "2037-01-13"}
 HOURS = {"from_time": "10:00", "until_time": "15:00"}
+ANY_TIME: Json = {"any_time": True, **dict.fromkeys((*DAYS, *HOURS))}
 
 
 class Waited(Salon):
@@ -143,7 +144,7 @@ async def test_who_waits_for_any_time_and_has_one_waits_for_something_sooner(
     far_key, far = await salon.book(salon.noa, ahead("16:00", 20))
     off = (await salon.desk(ahead("10:00"))).json()["id"]
     await salon.diary.ok("POST", f"/appointments/{off}/cancel")
-    mine = await salon.waits(any_time=True, **dict.fromkeys((*DAYS, *HOURS)))
+    mine = await salon.waits(**ANY_TIME)
     start = ahead("11:00", day)
     if path == "desk":
         assert (await salon.desk(start)).status_code == 201
@@ -163,11 +164,10 @@ async def test_who_waits_for_any_time_and_has_one_waits_for_something_sooner(
 
 async def test_saved_from_the_row_a_later_time_ends_it_too(salon: Waited) -> None:
     made = (await salon.desk(ahead("10:00", 15))).json()["id"]
-    any_time = {"any_time": True, **dict.fromkeys((*DAYS, *HOURS))}
-    mine = await salon.waits(**any_time)
+    mine = await salon.waits(**ANY_TIME)
     booked = await salon.desk(ahead("10:00", 19), waitlist_id=mine)
     assert booked.status_code == 201 and salon.waiting() == []
-    mine = await salon.waits(**any_time)
+    mine = await salon.waits(**ANY_TIME)
     moved = await salon.desk_move(made, ahead("10:00", 20), waitlist_id=mine)
     assert moved.status_code == 200 and salon.waiting() == []
 

@@ -6,10 +6,10 @@ track: full
 tags: schema, security, ui
 depends: T354, T373, T384
 touches: supabase/migrations/, apps/api/src/aibos_api/modules/diary/, apps/api/src/aibos_api/modules/audit/service.py, apps/api/src/aibos_api/core/, apps/workers/src/aibos_workers/retention.py, packages/api-contracts/, apps/web/, tests/, docs/
-status: review
+status: verifying
 lane: project
 branch: task/T394-waitlist-list
-pr:
+pr: 261
 done:
 waits:
 spend:
@@ -196,12 +196,42 @@ Verdict of all four: changes needed. The fixes were checked against the findings
 
 ## Verification — written by `verifier` (full track only)
 
-Per acceptance criterion: the command or steps, and the output lines that prove it.
+2027-01-02, head 811cfdb, migration on throwaway databases only. Result: all 15 criteria seen working, but **CI is red on this head** (below).
+Commands: **I** = `uv run pytest tests/integration/test_diary_waitlist.py tests/integration/test_diary_waitlist_end.py apps/api/tests/test_diary_waitlist_match.py -q -rA`: `114 passed in 94.19s`. **R** = `uv run pytest` on `tests/tenant-isolation`, `test_job_role.py`, `test_retention.py`, `test_retention_erase.py`, `test_whatsapp_diary.py`, `apps/workers/tests/test_retention.py`, `apps/api/tests/test_audit.py`, `-k "waitlist or waiting or job_role or retention or erase or whatsapp_diary"`: `367 passed, 22 skipped` (skipped: the table is not on the shared database). **E** = `uv run python tests/e2e/support/throwaway_run.py "--trace off diary-waitlist.spec.ts"`: `1 passed (38.9s)`. **H** = my own temporary browser run on the same kind of database (real API and worker, scripted model; removed after).
+
+- AC 1: met. H, every route: stranger `404 not_found` on all six; viewer `GET 200`, `POST`, `called`, `DELETE`, `PUT switch` `403 forbidden`; operator `POST 201`, `PUT switch 403`. R: `test_b_naming_a_s_ids_on_the_waiting_list_is_answered_as_a_random_id[throwaway]`, `test_the_job_login_holds_no_privilege_on_any_tenant_table[throwaway-public.diary_waitlist]` PASSED; I: `test_the_worker_s_functions_give_days_and_end_only_what_they_may` PASSED.
+- AC 2: met. I: `test_the_days_that_are_stored_are_the_ones_the_answer_says`, `test_what_cannot_be_waited_for_is_refused_and_nothing_is_written` PASSED. E: a last day 45 days ahead is cut and said.
+- AC 3: met. I: `test_one_request_for_each_number_and_treatment_the_last_one` PASSED. Demo salon, 050-555-0191 then +972505550191: "כבר הייתה בקשה מאותו מספר לאותו טיפול. החדשה החליפה אותה.", one row.
+- AC 4: met. I: all of `test_diary_waitlist_match.py`, with `test_on_the_two_clock_changes` (2), `test_over_random_diaries_the_starts_are_free_starts_own`; `test_the_shortest_notice_does_not_hide_a_time_and_the_horizon_does` PASSED.
+- AC 5: met. I: `test_the_list_follows_the_diary_with_nothing_else_done` PASSED. E: a cancellation, and the diary, "סקירה" and the list say 2 fit. H: the salon closed for 40 days: `{"waiting":4,"fits":0}` at the next look.
+- AC 6: met. I: `test_who_has_an_appointment_is_offered_a_move_and_the_order_holds`, `test_the_order_is_the_day_it_ends_then_who_waits_longest` PASSED. E: the row whose own appointment is first is on top, with "להעביר".
+- AC 7: met. I: `test_a_phone_call_marks_the_stretch_until_another_time_opens` PASSED. H at 390x700: after "התקשרתי" and after its undo the row's name has the focus, in view (top 218 to 436 of 700), and the message is announced; `verify-called-390.png`. Minor: the message itself is drawn at the top of the page, 659 px above the view, so a sighted phone user sees only the row change.
+- AC 8: met. I: `test_what_is_inside_the_request_ends_it_and_nothing_else` (44), `test_a_failure_after_the_write_keeps_the_request_and_makes_nothing` (4) PASSED. H, in the diary screen: an any-time customer's appointment moved later, the row stays; earlier, the row is gone. H, WhatsApp through the webhook and the worker: number typed by somebody else, both requests still wait; from the channel's own number, only that one ended, audit `diary_appointment.added|1`.
+- AC 9: met. I: `test_one_row_in_two_tabs_and_two_rows_for_one_time`, `test_a_move_saved_from_the_row_ends_it_and_can_be_sent_again`, `test_saved_from_the_row_it_always_ends_and_once_gone_nothing_is_booked` PASSED. E: `status=409 code=time_taken` and `status=409 code=waitlist_gone`, what was typed stays.
+- AC 10: met. I: `test_a_request_is_not_listed_from_the_midnight_after_its_last_day`; R: `test_waiting_requests_that_are_over_go_with_the_switch_off`, `test_a_request_is_over_at_the_salon_s_midnight` (2), `test_nothing_of_her_is_left_in_any_column_and_the_log_says_only_how_much` PASSED.
+- AC 11: met. H: off: `{"on":false,"rows":[]}`, `{"waiting":0,"fits":0}`, `409 waitlist_off`, no button, no line, 3 rows kept; on again: the same 3 ids. Paused (`paused_at` set by SQL, as the way back does): the same, `409 diary_paused`, the list says why with "לסיום המעבר" (`verify-paused-390.png`), the same ids after. On Google: E. Minor: while paused the settings card still shows a live switch; pressing it saves nothing and says why.
+- AC 12: met. I: `test_no_name_or_number_in_the_audit_a_log_or_a_database_error`, `test_an_error_while_a_request_ends_says_nothing_of_the_customer` PASSED.
+- AC 13: met here. `pytest tests/integration/test_diary_waitlist.py -k within_a_second -s`: `200 requests, some fit: 0.31 s`, `until_time = '08:30'...: 0.28 s`, `from_time = '19:55': 0.31 s`. Not verified on CI's machine: that stage stopped before its tests. "סקירה" drawn while the count is held: E.
+- AC 14: met. `git diff --name-only origin/task/T354-switch-diary...HEAD -- <the paths> | wc -l`: `0`. Receptionist and WhatsApp cassettes with the prompt tests: `112 passed, 5 skipped`.
+- AC 15: met. E at 390, 768, 1024, 1280, Hebrew and English, empty state, keyboard. H: English settings card and "סקירה" (`verify-en-settings-card.png`, `verify-en-overview-1280.png`), a viewer's list, diary and settings with no button and the switch disabled (`verify-viewer-list-1280.png`), booking and moving from a row at 390 (`verify-move-390.png`). Today is a Saturday: "השבוע" gives 2.1 to 2.1, "השבוע הבא" 3.1 to 9.1, "החודש הקרוב" 2.1 to 1.2. Web: `vitest run waitlist diary overview business-dashboard`: `1029 passed`. The load error was seen only in component tests, not in the browser.
+
+**CI, run 53302743345 on 811cfdb: failure.** All six integration legs stop at `mypy tests/integration`, before any test; the same locally: `tests/integration/test_diary_waitlist_end.py:146`, `:167`, `:170`: `incompatible type "**dict[str, ...]"; expected "str"  [arg-type]`, `Found 3 errors in 1 file`. Checks, e2e and both isolation legs are green.
+
+**Not in the brief, tried:** a 97-character name with a British number and a double press on save at 390: one row, no sideways scroll. Booking from a row: the focus goes to the message.
+
+**Runbook** (`docs/runbooks/waitlist.md`): steps 2 to 4 and add, phone, undo, book, remove were done on `make demo-salon`, `make demo-gift` and `make start` against a throwaway database; the button and card names match the screens. "Somebody cancels" and "להעביר" were done in E and H, not on the demo salon. Not run: step 1's migration on the shared database (not allowed here), and a real phone call.
+
+**Definition of done, not met:** "CI is green on the latest push". The other lines that apply hold, as far as they can be checked before the merge.
 
 ---
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #261. Lands after #257 (T354); the Mac applies `20270102120000_diary_waitlist.sql` right before the merge. Without it every booking in our diary fails.
+- After the verification: the three typing errors in `test_diary_waitlist_end.py` are fixed (test file only, 67 of its tests rerun).
+- GitGuardian's red mark is a false alarm: two invented test words, `("private", "mine")`, beside the word `user` in `test_isolation_matrix.py`. `make secrets` passes.
+- Left as they are (two minors of the verification): on a phone the message after "התקשרתי" is above the view, while the row in view shows the change; while the diary is paused, the switch in the settings can be pressed, saves nothing and says why.
+- To know: a request ends by itself only when the channel gave the customer's own number. Who books for somebody else with a typed number leaves the request, and the salon sees the appointment on its row.
+- Added to `BEFORE_PILOT.md`: nothing.
+- Docs, rules or skills changed because of what we learned: one line in `.claude/rules/database.md` (the waiting list's deletions); ADR-046, ADR-053, `docs/runbooks/waitlist.md`.
+- Not built: the receptionist's part (its own yes), messages to customers.
