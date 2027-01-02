@@ -56,5 +56,5 @@ the inbox: the diary's price (₪49 a month is only a suggestion) and whether th
 ## Known issues (not blocking)
 
 - CI on GitHub's machines: `make up` port clash (again on #207 and #217); "Install Playwright's Linux libraries" hung 14 minutes on #209 and has no time limit of its own in `ci.yml` (Guarded; no task yet). A re-run passed both times. The declined-card browser test (`billing.spec.ts:271`) timed out on #249 and #258, then passed; cause unknown, and the log now shows the page (T393).
-- The eval-tool tests fail in a worktree whose `.env` has no `APP_ENV=local` (one also wants a model key); CI passes them.
+- The eval-tool tests fail in a worktree whose `.env` has no `APP_ENV=local` (one also wants a model key); CI passes them. On the Mac, three tests in `test_schema_self_check.py` fail until T354 merges, for every branch without it: its database change is already there.
 - T223: "בטלефון" (Cyrillic in Hebrew) seen once; a not-known turn showed a sources panel; `make demo-brain FRESH=1` empties the demo account.
