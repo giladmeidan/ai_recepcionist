@@ -55,7 +55,7 @@ Applying it to the shared database needs the slot: `python3 scripts/flow.py slot
    random one" case. Until it is applied to the shared database the entry says `absent_on=frozenset({"real"})`.
 5. If the change alters what the receptionist can know or do, update the snapshot schema in
    `packages/domain-schemas` and the snapshot compiler in the same task.
-6. Never apply an unmerged migration to the shared database: test it on a throwaway database
+6. Never apply an unmerged migration to the shared database, nor to the second test stack (T391): test it on a throwaway database
    (`tests/support/throwaway_db.py`, used by `tests/integration/test_businesses.py` and the
    tenant-isolation harness). It refuses a migration that holds a cluster-wide statement (a
    role, a role membership, a grant on a database or parameter, a psql backslash command)

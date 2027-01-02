@@ -24,7 +24,7 @@ public.ecr.aws/supabase/kong:2.8.1 kong@sha256:e21b0b793879ab96720ed4188f9441260
 public.ecr.aws/supabase/mailpit:v1.31.3 axllent/mailpit@sha256:13de4ffbd28f3089be6dff32afbc8210edb5a593d738fa877ae7272cc73aeb67
 '
 STORAGE_IMAGES=scripts/storage-images.txt # the S3 servers of `make up` and of the tests (T378)
-STACK_PORTS=54320-54329 # as in ci.yml, "Reserve the stack's ports"
+STACK_PORTS=54320-54329,56320-56329 # as in ci.yml, "Reserve the stack's ports", and the second stack's (T391)
 BUDGET=240
 START=$(date +%s)
 

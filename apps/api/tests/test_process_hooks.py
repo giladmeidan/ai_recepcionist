@@ -109,6 +109,7 @@ def hooks(tmp_path: Path) -> Hooks:
     # The guard reads the shared stack's name from its own checkout.
     (tmp_path / "supabase").mkdir()
     shutil.copy(REPO_ROOT / "supabase" / "config.jsonc", tmp_path / "supabase")
+    shutil.copy(REPO_ROOT / "scripts" / "stacks.txt", tmp_path / "scripts")
     (tmp_path / "home").mkdir()
     return Hooks(tmp_path)
 
@@ -157,6 +158,13 @@ def rules(hooks: Hooks) -> list[str]:
         "scripts/stack.sh down",
         "pnpm exec supabase stop --project-id ai_recepcionist",
         "supabase stop --project-id=$P",
+        # The second stack (T391): another task may be testing on it.
+        "make down STACK=second",
+        "supabase stop --project-id aibos_second",
+        "docker stop supabase_db_aibos_second",
+        "cd /tmp/s2 && make down STACK=second",
+        "cd /tmp/s2 && pnpm exec supabase stop --project-id aibos_second",
+        "docker rm -f aibos_storage_ai_recepcionist",
         "supabase stop --all --project-id aibos_t214_probe",
         "docker stop $(docker ps -q -f label=com.supabase.cli.project=ai_recepcionist)",
     ],

@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { en, he } from "./support/messages";
 import { webUrl } from "./support/ports";
+import { stackPort } from "./support/stack";
 
 // T215 E1. "Continue with Google" against the stack's own Auth, in the production build. CI has no
 // Google client id or secret, so Auth says `google: false` and only the "off" group runs there. On
@@ -24,13 +25,9 @@ import { webUrl } from "./support/ports";
 
 const FLOW = "0123456789abcdef0123456789abcdef";
 
-// The stack's Auth address: `api.port` of supabase/config.jsonc, read the way `support/mailpit.ts`
-// reads the mail catcher's port. No new variable.
+// The stack's Auth address: `api.port` of supabase/config.jsonc on the stack this checkout uses.
 function authUrl(): string {
-  const config = readFileSync(path.resolve(__dirname, "../../supabase/config.jsonc"), "utf8");
-  const found = /"api"\s*:\s*\{[^}]*?"port"\s*:\s*(\d+)/.exec(config);
-  if (found === null) throw new Error("no api.port in supabase/config.jsonc");
-  return `http://127.0.0.1:${found[1]}`;
+  return `http://127.0.0.1:${stackPort("api")}`;
 }
 
 // What Auth says about Google right now. The settings are public (no key needed).

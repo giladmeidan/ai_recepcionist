@@ -117,6 +117,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 demo_salon: Any = importlib.import_module("demo_salon")
+stacks: Any = importlib.import_module("stacks")
 interview_evals: Any = importlib.import_module("interview_evals")
 document_evals: Any = importlib.import_module("document_evals")
 website_evals: Any = importlib.import_module("website_evals")
@@ -1839,12 +1840,9 @@ async def execute(cases: Sequence[Case], ctx: Ctx) -> None:
 
 
 def db_container() -> str:
-    """The local stack's database container (`supabase/config.jsonc`'s project)."""
-    config = (REPO_ROOT / "supabase/config.jsonc").read_text(encoding="utf-8")
-    project = re.search(r'"project_id"\s*:\s*"([^"]+)"', config)
-    if project is None:
-        raise EvalError("supabase/config.jsonc has no project_id.")
-    return f"supabase_db_{project.group(1)}"
+    """The database container of the local stack this checkout uses (T391)."""
+    container: str = stacks.db_container(REPO_ROOT)
+    return container
 
 
 def admin_sql(sql: str, database: str = "postgres") -> list[str]:
